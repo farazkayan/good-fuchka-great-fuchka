@@ -219,67 +219,74 @@ export class MainMenuScene extends Phaser.Scene {
     ctx.lineCap = 'round';
     ctx.miterLimit = 2;
 
-    const drawStyledLine = (opts: {
-      text: string;
-      y: number;
-      fontSize: number;
-      topColor: string;
-      bottomColor: string;
-      outerStroke: number;
-      innerStroke: number;
-    }): void => {
-      ctx.font = `700 ${opts.fontSize}px ${FONTS.TITLE}`;
-      const cx = logicalW / 2;
+    const cx = logicalW / 2;
+    const lines = [
+      {
+        text: 'GOOD FUCHKA,',
+        y: 72,
+        fontSize: 60,
+        outerStroke: 21,
+        innerStroke: 0,
+        stops: [
+          [0, '#FFD291'],
+          [0.52, '#F69A76'],
+          [1, '#E2686A'],
+        ] as readonly (readonly [number, string])[],
+      },
+      {
+        text: 'GREAT FUCHKA',
+        y: 141,
+        fontSize: 78,
+        outerStroke: 24,
+        innerStroke: 5.5,
+        stops: [
+          [0, '#FF854A'],
+          [0.55, '#E94B43'],
+          [1, '#CA2E45'],
+        ] as readonly (readonly [number, string])[],
+      },
+    ] as const;
 
-      // Grounded drop shadow
-      ctx.save();
-      ctx.strokeStyle = 'rgba(77, 36, 39, 0.28)';
-      ctx.lineWidth = opts.outerStroke;
-      ctx.strokeText(opts.text, cx, opts.y + 6);
-      ctx.restore();
+    // Pass 1: Unified soft plum drop shadow so the whole logo lifts off the emblem
+    ctx.save();
+    ctx.strokeStyle = 'rgba(77, 36, 39, 0.34)';
+    for (const line of lines) {
+      ctx.font = `700 ${line.fontSize}px ${FONTS.TITLE}`;
+      ctx.lineWidth = line.outerStroke;
+      ctx.strokeText(line.text, cx, line.y + 6);
+    }
+    ctx.restore();
 
-      // Thick crisp plum-brown outer sticker contour
-      ctx.strokeStyle = COLORS.PLUM_INK_HEX;
-      ctx.lineWidth = opts.outerStroke;
-      ctx.strokeText(opts.text, cx, opts.y);
+    // Pass 2: Unified thick plum-brown sticker contour behind both lines
+    ctx.strokeStyle = COLORS.PLUM_INK_HEX;
+    for (const line of lines) {
+      ctx.font = `700 ${line.fontSize}px ${FONTS.TITLE}`;
+      ctx.lineWidth = line.outerStroke;
+      ctx.strokeText(line.text, cx, line.y);
+    }
 
-      // Crisp warm cream inner halo
-      ctx.strokeStyle = '#FFF9F0';
-      ctx.lineWidth = opts.innerStroke;
-      ctx.strokeText(opts.text, cx, opts.y);
+    // Pass 3: Optional thin cream highlight rim (hero line only) + saturated gradient fill
+    for (const line of lines) {
+      ctx.font = `700 ${line.fontSize}px ${FONTS.TITLE}`;
 
-      // Smooth vertical warm gradient fill
+      if (line.innerStroke > 0) {
+        ctx.strokeStyle = '#FFF8EE';
+        ctx.lineWidth = line.innerStroke;
+        ctx.strokeText(line.text, cx, line.y);
+      }
+
       const grad = ctx.createLinearGradient(
         0,
-        opts.y - opts.fontSize * 0.48,
+        line.y - line.fontSize * 0.44,
         0,
-        opts.y + opts.fontSize * 0.48,
+        line.y + line.fontSize * 0.44,
       );
-      grad.addColorStop(0, opts.topColor);
-      grad.addColorStop(1, opts.bottomColor);
+      for (const [offset, color] of line.stops) {
+        grad.addColorStop(offset, color);
+      }
       ctx.fillStyle = grad;
-      ctx.fillText(opts.text, cx, opts.y);
-    };
-
-    drawStyledLine({
-      text: 'GOOD FUCHKA,',
-      y: 68,
-      fontSize: 62,
-      topColor: '#FFF9E6',
-      bottomColor: '#F5C97B',
-      outerStroke: 20,
-      innerStroke: 8,
-    });
-
-    drawStyledLine({
-      text: 'GREAT FUCHKA',
-      y: 146,
-      fontSize: 80,
-      topColor: '#FFAC54',
-      bottomColor: '#E55A3B',
-      outerStroke: 22,
-      innerStroke: 9,
-    });
+      ctx.fillText(line.text, cx, line.y);
+    }
 
     ctx.restore();
     canvasTex.refresh();
