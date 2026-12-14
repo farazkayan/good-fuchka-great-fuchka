@@ -1,0 +1,5 @@
+{
+  "name": "Good Fuchka, Great Fuchka",
+  "description": "A cozy 2D Bangladeshi fuchka restaurant simulator built with Phaser 4.3.0, TypeScript, and Vite.",
+  "requestFramePermissions": []
+}
