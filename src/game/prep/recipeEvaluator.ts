@@ -1,0 +1,283 @@
+import type { PlateState } from './prepState';
+import type { FuchkaOrderSpec, SpicePreference } from './recipes';
+import { getCustomerById } from '../customers/customerRoster';
+import type { PatienceTier } from '../patience/patienceConfig';
+import { calculatePatienceAdjustedTip } from '../patience/patienceEngine';
+import { getPatienceAdjustedReactionDialogue } from '../patience/patienceReactions';
+
+export type OrderEvaluationTier = 'perfect' | 'good' | 'needs_work';
+
+export interface OrderEvaluationResult {
+  readonly tier: OrderEvaluationTier;
+  readonly accuracyPercent: number;
+  readonly issues: readonly string[];
+  readonly reactionDialogue: string;
+  readonly customerExpression: 'happy' | 'explaining' | 'neutral';
+  /** Gross billed menu price before refunds. */
+  readonly salesAmount: number;
+  /** Refund returned to customer if order was unsatisfied (0 for perfect/good). */
+  readonly refundAmount: number;
+  /** Net payment kept from sale (salesAmount - refundAmount). */
+  readonly basePayment: number;
+  readonly tipAmount: number;
+  /** Net cash added to register (salesAmount - refundAmount + tipAmount). */
+  readonly totalPayout: number;
+  readonly satisfactionDelta: number;
+}
+
+const PERFECT_COMPLIMENTS: readonly string[] = [
+  'These are AMAZING! That tamarind pani is perfect!',
+  "Exactly how I wanted them. I'll definitely be back!",
+  'Finally, proper fuchka! Every shell has the best crunch!',
+  'Oh, that crunch is perfection! Best fuchka in the neighborhood!',
+  'Spot-on spice and tangy tok—thank you so much!',
+];
+
+const GOOD_REACTIONS: readonly string[] = [
+  'Mmm, still pretty tasty! Just one small thing—',
+  'Close to my favorite! Almost nailed it, though ',
+  'Not bad at all! Next time just watch out because ',
+];
+
+const NEEDS_WORK_REACTIONS: readonly string[] = [
+  "Hmm, this isn't really what I ordered—",
+  "Oh dear, something feels off here—",
+  "Wait a second, this plate isn't quite right—",
+];
+
+function expectedChiliLevel(spice: SpicePreference): 0 | 1 | 2 {
+  switch (spice) {
+    case 'mild':
+      return 0;
+    case 'medium':
+      return 1;
+    case 'spicy':
+      return 2;
+  }
+}
+
+function roundCurrency(value: number): number {
+  return Math.round(value * 100) / 100;
+}
+
+export interface EvaluationShopModifiers {
+  readonly fillingBonusPerPlate?: number;
+  readonly tipBonusRatio?: number;
+}
+
+/**
+ * Pure recipe evaluation comparing the player's assembled PlateState against
+ * the active customer's FuchkaOrderSpec, returning character-authentic reaction,
+ * satisfaction change, and transparent sales/tip/refund accounting.
+ * Food accuracy is evaluated strictly independently of patience; patience modulates tip & service tone.
+ */
+export function evaluateFuchkaPlate(
+  plate: PlateState,
+  spec: FuchkaOrderSpec,
+  _customerName: string,
+  orderId = 1,
+  customerId?: string,
+  patienceTier: PatienceTier = 'happy',
+  shopModifiers?: EvaluationShopModifiers,
+): OrderEvaluationResult {
+  const issues: string[] = [];
+  let passedChecks = 0;
+  let totalChecks = 6;
+
+  const placedShells = plate.slots.filter((slot) => slot.stage !== 'empty');
+  const filledShells = placedShells.filter((slot) => slot.stage === 'filled');
+
+  // 1. Shell quantity
+  if (plate.hasPlate && placedShells.length === spec.pieceCount) {
+    passedChecks += 1;
+  } else {
+    issues.push(
+      `I asked for ${spec.pieceCount} fuchka shells, not ${placedShells.length}`,
+    );
+  }
+
+  // 2. All placed shells cracked and filled with potato & chickpea masala
+  if (placedShells.length > 0 && filledShells.length === placedShells.length) {
+    passedChecks += 1;
+  } else {
+    const unfinished = placedShells.length - filledShells.length;
+    issues.push(
+      unfinished === 1
+        ? 'one shell is missing the Aloo & Chola filling'
+        : `${unfinished} shells weren't cracked and filled with Aloo & Chola`,
+    );
+  }
+
+  // 3. Red onion preference
+  const onionCount = filledShells.filter((slot) => slot.hasOnion).length;
+  const onionMatches =
+    filledShells.length > 0 &&
+    (spec.includeOnion ? onionCount === filledShells.length : onionCount === 0);
+  if (onionMatches) {
+    passedChecks += 1;
+  } else if (spec.includeOnion) {
+    issues.push('some shells are missing diced red onions');
+  } else {
+    issues.push('there are red onions on here when I asked for none');
+  }
+
+  // 4. Fresh cilantro preference
+  const cilantroCount = filledShells.filter((slot) => slot.hasCilantro).length;
+  const cilantroMatches =
+    filledShells.length > 0 &&
+    (spec.includeCilantro
+      ? cilantroCount === filledShells.length
+      : cilantroCount === 0);
+  if (cilantroMatches) {
+    passedChecks += 1;
+  } else if (spec.includeCilantro) {
+    issues.push('fresh cilantro is missing on some shells');
+  } else {
+    issues.push('there is cilantro on here when I asked to skip it');
+  }
+
+  // 5. Spice level preference
+  const targetChili = expectedChiliLevel(spec.spiceLevel);
+  const spiceMatches =
+    filledShells.length > 0 &&
+    filledShells.every((slot) => slot.chiliLevel === targetChili);
+  if (spiceMatches) {
+    passedChecks += 1;
+  } else {
+    issues.push(`the spice level isn't ${spec.spiceLevel} like I asked`);
+  }
+
+  // 6. Tamarind tok preference
+  const targetTok = spec.tokLevel === 'extra' ? 2 : 1;
+  if (plate.tokLevel === targetTok) {
+    passedChecks += 1;
+  } else if (plate.tokLevel === 0) {
+    issues.push('you forgot the tamarind tok in the center bowl');
+  } else if (spec.tokLevel === 'extra') {
+    issues.push('I asked for extra tangy tamarind tok');
+  } else {
+    issues.push('this has extra tok when I wanted regular');
+  }
+
+  // 7. Optional unlocked seasoning: Bhaja Masala
+  if (spec.includeBhajaMasala) {
+    totalChecks += 1;
+    const masalaCount = filledShells.filter((slot) => slot.hasBhajaMasala).length;
+    if (filledShells.length > 0 && masalaCount === filledShells.length) {
+      passedChecks += 1;
+    } else {
+      issues.push('some shells are missing the roasted Bhaja Masala');
+    }
+  }
+
+  // 8. Optional unlocked seasoning: Bit Lobon (Black Salt)
+  if (spec.includeBlackSalt) {
+    totalChecks += 1;
+    const saltCount = filledShells.filter((slot) => slot.hasBlackSalt).length;
+    if (filledShells.length > 0 && saltCount === filledShells.length) {
+      passedChecks += 1;
+    } else {
+      issues.push('some shells are missing a pinch of Bit Lobon');
+    }
+  }
+
+  const accuracyPercent = Math.round((passedChecks / totalChecks) * 100);
+  const seasoningBonus =
+    (spec.includeBhajaMasala ? 1.5 : 0) + (spec.includeBlackSalt ? 1.25 : 0);
+  const fillingCraftBonus =
+    placedShells.length > 0 && filledShells.length === placedShells.length
+      ? (shopModifiers?.fillingBonusPerPlate ?? 0)
+      : 0;
+  const basePrice = roundCurrency(
+    (spec.pieceCount >= 6 ? 8.0 : 6.0) + seasoningBonus + fillingCraftBonus,
+  );
+  const safeIdx = Math.max(0, orderId - 1);
+
+  const character = customerId ? getCustomerById(customerId) : null;
+  const tipMult = character ? character.tipMultiplier : 1;
+  const tipUpgradeFactor = Math.max(0.5, 1 + (shopModifiers?.tipBonusRatio ?? 0));
+  const perfectPool = character?.reactions.perfect ?? PERFECT_COMPLIMENTS;
+  const goodPool = character?.reactions.good ?? GOOD_REACTIONS;
+  const needsWorkPool = character?.reactions.needsWork ?? NEEDS_WORK_REACTIONS;
+
+  if (issues.length === 0) {
+    const rawTip = (spec.pieceCount >= 6 ? 2.5 : 2.0) * tipMult * tipUpgradeFactor;
+    const tipAmount = calculatePatienceAdjustedTip(rawTip, patienceTier);
+    const baseDialogue = perfectPool[safeIdx % perfectPool.length]!;
+    const reactionDialogue = getPatienceAdjustedReactionDialogue(
+      'perfect',
+      patienceTier,
+      baseDialogue,
+      orderId,
+    );
+    const expression =
+      patienceTier === 'very_impatient' ? 'explaining' : 'happy';
+
+    return {
+      tier: 'perfect',
+      accuracyPercent: 100,
+      issues: [],
+      customerExpression: expression,
+      reactionDialogue,
+      salesAmount: basePrice,
+      refundAmount: 0,
+      basePayment: basePrice,
+      tipAmount,
+      totalPayout: roundCurrency(basePrice + tipAmount),
+      satisfactionDelta: patienceTier === 'very_impatient' ? 1 : 4,
+    };
+  }
+
+  const goodThreshold = Math.max(4, totalChecks - 2);
+  if (passedChecks >= goodThreshold) {
+    const primaryIssue = issues[0] ?? 'one tiny detail was off';
+    const prefix = goodPool[safeIdx % goodPool.length]!;
+    const rawTip = 0.75 * tipMult * tipUpgradeFactor;
+    const tipAmount = calculatePatienceAdjustedTip(rawTip, patienceTier);
+    const baseDialogue = `${prefix}${primaryIssue}.`;
+    const reactionDialogue = getPatienceAdjustedReactionDialogue(
+      'good',
+      patienceTier,
+      baseDialogue,
+      orderId,
+    );
+    return {
+      tier: 'good',
+      accuracyPercent,
+      issues,
+      customerExpression: 'explaining',
+      reactionDialogue,
+      salesAmount: basePrice,
+      refundAmount: 0,
+      basePayment: basePrice,
+      tipAmount,
+      totalPayout: roundCurrency(basePrice + tipAmount),
+      satisfactionDelta: -4,
+    };
+  }
+
+  const topNote = issues[0] ?? 'several ingredients are missing';
+  const prefix = needsWorkPool[safeIdx % needsWorkPool.length]!;
+  const partialPayment = passedChecks >= 2 ? roundCurrency(basePrice * 0.5) : 0;
+  const refundAmount = roundCurrency(basePrice - partialPayment);
+  const baseDialogue = `${prefix}${topNote}.`;
+  const reactionDialogue = getPatienceAdjustedReactionDialogue(
+    'needs_work',
+    patienceTier,
+    baseDialogue,
+    orderId,
+  );
+  return {
+    tier: 'needs_work',
+    accuracyPercent,
+    issues,
+    customerExpression: 'neutral',
+    reactionDialogue,
+    salesAmount: basePrice,
+    refundAmount,
+    basePayment: partialPayment,
+    tipAmount: 0,
+    totalPayout: partialPayment,
+    satisfactionDelta: passedChecks >= 2 ? -12 : -18,
+  };
+}

@@ -1,18 +1,48 @@
 import type {
   AppDomScene,
   AppDomState,
+  DayPhase,
   OrderStatus,
   RestaurantViewMode,
 } from '../types';
+import type { PatienceTier } from '../patience/patienceConfig';
 
 export interface DomStatePatch {
   state?: AppDomState;
   scene?: AppDomScene;
   view?: RestaurantViewMode;
+  dayPhase?: DayPhase;
+  dayNumber?: number;
+  timeLabel?: string;
+  closingReached?: boolean;
+  paused?: boolean;
   orderState?: OrderStatus;
   transitioning?: boolean;
   loadProgress?: number;
   loadError?: boolean;
+  plateHasPlate?: boolean;
+  plateShells?: number;
+  plateFilled?: number;
+  plateTok?: number;
+  evaluationTier?: string;
+  customerId?: number;
+  customerKey?: string;
+  customerName?: string;
+  money?: number;
+  happiness?: number;
+  patiencePercent?: number;
+  patienceTier?: PatienceTier;
+  patienceAbandoned?: boolean;
+  customersServedToday?: number;
+  netProfitToday?: number;
+  shopOpen?: boolean;
+  shopTab?: string;
+  shopFeedback?: string;
+  upgradesInstalled?: number;
+  unlockedIngredients?: string;
+  equippedInterior?: string;
+  equippedCounter?: string;
+  repairsNeeded?: number;
 }
 
 export function syncDomGameState(patch: DomStatePatch): void {
@@ -30,6 +60,21 @@ export function syncDomGameState(patch: DomStatePatch): void {
   if (patch.view !== undefined) {
     dataset.view = patch.view;
   }
+  if (patch.dayPhase !== undefined) {
+    dataset.dayPhase = patch.dayPhase;
+  }
+  if (patch.dayNumber !== undefined) {
+    dataset.dayNumber = String(patch.dayNumber);
+  }
+  if (patch.timeLabel !== undefined) {
+    dataset.timeLabel = patch.timeLabel;
+  }
+  if (patch.closingReached !== undefined) {
+    dataset.closingReached = patch.closingReached ? 'true' : 'false';
+  }
+  if (patch.paused !== undefined) {
+    dataset.paused = patch.paused ? 'true' : 'false';
+  }
   if (patch.orderState !== undefined) {
     dataset.orderState = patch.orderState;
   }
@@ -37,10 +82,81 @@ export function syncDomGameState(patch: DomStatePatch): void {
     dataset.transitioning = patch.transitioning ? 'true' : 'false';
   }
   if (patch.loadProgress !== undefined) {
-    dataset.loadProgress = String(Math.round(Math.max(0, Math.min(1, patch.loadProgress)) * 100));
+    dataset.loadProgress = String(
+      Math.round(Math.max(0, Math.min(1, patch.loadProgress)) * 100),
+    );
   }
   if (patch.loadError !== undefined) {
     dataset.loadError = patch.loadError ? 'true' : 'false';
+  }
+  if (patch.plateHasPlate !== undefined) {
+    dataset.plateHasPlate = patch.plateHasPlate ? 'true' : 'false';
+  }
+  if (patch.plateShells !== undefined) {
+    dataset.plateShells = String(patch.plateShells);
+  }
+  if (patch.plateFilled !== undefined) {
+    dataset.plateFilled = String(patch.plateFilled);
+  }
+  if (patch.plateTok !== undefined) {
+    dataset.plateTok = String(patch.plateTok);
+  }
+  if (patch.evaluationTier !== undefined) {
+    dataset.evaluationTier = patch.evaluationTier;
+  }
+  if (patch.customerId !== undefined) {
+    dataset.customerId = String(patch.customerId);
+  }
+  if (patch.customerKey !== undefined) {
+    dataset.customerKey = patch.customerKey;
+  }
+  if (patch.customerName !== undefined) {
+    dataset.customerName = patch.customerName;
+  }
+  if (patch.money !== undefined) {
+    dataset.money = patch.money.toFixed(2);
+  }
+  if (patch.happiness !== undefined) {
+    dataset.happiness = String(patch.happiness);
+  }
+  if (patch.patiencePercent !== undefined) {
+    dataset.patiencePercent = String(patch.patiencePercent);
+  }
+  if (patch.patienceTier !== undefined) {
+    dataset.patienceTier = patch.patienceTier;
+  }
+  if (patch.patienceAbandoned !== undefined) {
+    dataset.patienceAbandoned = patch.patienceAbandoned ? 'true' : 'false';
+  }
+  if (patch.customersServedToday !== undefined) {
+    dataset.customersServedToday = String(patch.customersServedToday);
+  }
+  if (patch.netProfitToday !== undefined) {
+    dataset.netProfitToday = patch.netProfitToday.toFixed(2);
+  }
+  if (patch.shopOpen !== undefined) {
+    dataset.shopOpen = patch.shopOpen ? 'true' : 'false';
+  }
+  if (patch.shopTab !== undefined) {
+    dataset.shopTab = patch.shopTab;
+  }
+  if (patch.shopFeedback !== undefined) {
+    dataset.shopFeedback = patch.shopFeedback;
+  }
+  if (patch.upgradesInstalled !== undefined) {
+    dataset.upgradesInstalled = String(patch.upgradesInstalled);
+  }
+  if (patch.unlockedIngredients !== undefined) {
+    dataset.unlockedIngredients = patch.unlockedIngredients;
+  }
+  if (patch.equippedInterior !== undefined) {
+    dataset.equippedInterior = patch.equippedInterior;
+  }
+  if (patch.equippedCounter !== undefined) {
+    dataset.equippedCounter = patch.equippedCounter;
+  }
+  if (patch.repairsNeeded !== undefined) {
+    dataset.repairsNeeded = String(patch.repairsNeeded);
   }
 }
 
@@ -64,4 +180,55 @@ export function shouldAutostartFromQuery(): boolean {
   }
   const params = new URLSearchParams(window.location.search);
   return params.get('autostart') === '1';
+}
+
+export function getClockSpeedFromQuery(): number {
+  if (typeof window === 'undefined') {
+    return 1;
+  }
+  const params = new URLSearchParams(window.location.search);
+  const raw = params.get('clockScale');
+  if (!raw) {
+    return 1;
+  }
+  const parsed = Number(raw);
+  if (!Number.isFinite(parsed) || parsed <= 0) {
+    return 1;
+  }
+  return Math.min(40, Math.max(0.25, parsed));
+}
+
+export function getPatienceSpeedFromQuery(): number {
+  if (typeof window === 'undefined') {
+    return 1;
+  }
+  const params = new URLSearchParams(window.location.search);
+  const raw = params.get('patienceScale');
+  if (!raw) {
+    return 1;
+  }
+  const parsed = Number(raw);
+  if (!Number.isFinite(parsed) || parsed <= 0) {
+    return 1;
+  }
+  return Math.min(600, Math.max(0.1, parsed));
+}
+
+export interface ShopTestQueryParams {
+  readonly openShop: boolean;
+  readonly bonusFunds: number;
+  readonly testRepair: boolean;
+}
+
+export function getShopTestQueryParams(): ShopTestQueryParams {
+  if (typeof window === 'undefined') {
+    return { openShop: false, bonusFunds: 0, testRepair: false };
+  }
+  const params = new URLSearchParams(window.location.search);
+  const openShop = params.get('openShop') === '1';
+  const rawBonus = Number(params.get('bonusFunds') ?? '0');
+  const bonusFunds =
+    Number.isFinite(rawBonus) && rawBonus > 0 ? Math.min(500, rawBonus) : 0;
+  const testRepair = params.get('testRepair') === '1';
+  return { openShop, bonusFunds, testRepair };
 }

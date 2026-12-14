@@ -1,40 +1,137 @@
 import { SCENE_KEYS } from './constants';
+import type { CustomerVisitRecord } from './customers/customerTypes';
+import type { DailyStats, DayReceiptSummary } from './day/dailyStats';
+import type { IngredientExpenseType } from './day/economy';
+import type { CustomerPatienceState } from './patience/patienceTypes';
+import type { PlateState } from './prep/prepState';
+import type { FuchkaOrderSpec } from './prep/recipes';
+import type { OrderEvaluationResult } from './prep/recipeEvaluator';
+import type {
+  DecorationId,
+  EquipmentId,
+  ShopIngredientId,
+  ShopProgressState,
+  ShopTabId,
+  UpgradeId,
+} from './shop/shopTypes';
 
 export type SceneKey = (typeof SCENE_KEYS)[keyof typeof SCENE_KEYS];
 
 export type RestaurantViewMode = 'counter' | 'prep';
 
-export type OrderStatus = 'pending' | 'accepted';
+export type DayPhase = 'opening' | 'open' | 'closing' | 'day_end';
 
-export type DialogueStage = 'initial' | 'clarified' | 'accepted';
+export type OrderStatus =
+  | 'pending'
+  | 'accepted'
+  | 'ready_to_serve'
+  | 'reacting'
+  | 'abandoned'
+  | 'leaving';
+
+export type DialogueStage =
+  | 'initial'
+  | 'clarified'
+  | 'accepted'
+  | 'ready_to_serve'
+  | 'reacting'
+  | 'abandoned'
+  | 'leaving';
 
 export interface CustomerOrder {
   readonly id: number;
+  readonly customerId: string;
   readonly customerName: string;
+  readonly customerTag: string;
+  readonly isReturningCustomer: boolean;
   readonly summary: string;
   readonly requestDialogue: string;
   readonly clarificationDialogue: string;
   readonly waitingDialogue: string;
+  readonly readyDialogue: string;
+  readonly spec: FuchkaOrderSpec;
 }
 
 export interface RestaurantState {
+  readonly dayPhase: DayPhase;
+  readonly isPaused: boolean;
   readonly activeView: RestaurantViewMode;
   readonly targetView: RestaurantViewMode;
   readonly orderStatus: OrderStatus;
   readonly dialogueStage: DialogueStage;
   readonly isTransitioning: boolean;
   readonly dayNumber: number;
+  readonly clockMinutes: number;
   readonly timeLabel: string;
+  readonly isClosingTimeReached: boolean;
   readonly customerHappiness: number;
+  readonly customerPatience: CustomerPatienceState;
+  readonly upgradePatienceDecayMultiplier: number;
+  readonly abandonmentDialogue: string | null;
   readonly money: number;
+  readonly completedOrderCount: number;
+  readonly totalOrdersCompleted: number;
   readonly activeOrder: CustomerOrder;
+  readonly preparedPlate: PlateState | null;
+  readonly evaluation: OrderEvaluationResult | null;
+  readonly orderEvaluated: boolean;
+  readonly lastPayout: number | null;
+  readonly dailyStats: DailyStats;
+  readonly customerRecords: Readonly<Record<string, CustomerVisitRecord>>;
+  readonly recentCustomerIds: readonly string[];
+  readonly unlocks: readonly string[];
+  readonly soundEnabled: boolean;
+  readonly shopProgress: ShopProgressState;
+  readonly isShopOpen: boolean;
+  readonly activeShopTab: ShopTabId;
+  readonly lastCompletedDayReceipt: DayReceiptSummary | null;
+  readonly lastShopFeedback: string | null;
 }
 
 export type RestaurantAction =
+  | { readonly type: 'FINISH_DAY_OPENING' }
+  | { readonly type: 'SET_PAUSED'; readonly paused: boolean }
+  | {
+      readonly type: 'TICK_CLOCK';
+      readonly deltaMs: number;
+      readonly speedMultiplier?: number;
+    }
+  | {
+      readonly type: 'TICK_PATIENCE';
+      readonly deltaMs: number;
+      readonly speedMultiplier?: number;
+    }
+  | { readonly type: 'ABANDON_ORDER' }
+  | {
+      readonly type: 'RECORD_INGREDIENT_COST';
+      readonly ingredient: IngredientExpenseType;
+    }
   | { readonly type: 'CLARIFY_ORDER' }
   | { readonly type: 'ACCEPT_ORDER' }
   | { readonly type: 'OPEN_PREP' }
   | { readonly type: 'RETURN_TO_COUNTER' }
+  | { readonly type: 'BRING_PLATE_TO_COUNTER'; readonly plate: PlateState }
+  | { readonly type: 'HANDOFF_PLATE' }
+  | { readonly type: 'BEGIN_CUSTOMER_LEAVE' }
+  | { readonly type: 'SPAWN_NEXT_CUSTOMER'; readonly random?: () => number }
+  | { readonly type: 'FINALIZE_DAY_END' }
+  | { readonly type: 'OPEN_AFTER_HOURS_SHOP'; readonly tab?: ShopTabId }
+  | { readonly type: 'SET_SHOP_TAB'; readonly tab: ShopTabId }
+  | { readonly type: 'PURCHASE_UPGRADE'; readonly upgradeId: UpgradeId }
+  | {
+      readonly type: 'PURCHASE_INGREDIENT';
+      readonly ingredientId: ShopIngredientId;
+    }
+  | {
+      readonly type: 'PURCHASE_DECORATION';
+      readonly decorationId: DecorationId;
+    }
+  | {
+      readonly type: 'EQUIP_DECORATION';
+      readonly decorationId: DecorationId;
+    }
+  | { readonly type: 'REPAIR_EQUIPMENT'; readonly equipmentId: EquipmentId }
+  | { readonly type: 'START_NEXT_DAY'; readonly random?: () => number }
   | { readonly type: 'COMPLETE_TRANSITION' };
 
 export type AppDomState = 'boot' | 'preload' | 'title' | 'playing';

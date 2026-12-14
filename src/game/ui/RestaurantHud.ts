@@ -1,6 +1,8 @@
 import Phaser from 'phaser';
 import { ASSET_KEYS } from '../assets/assetManifest';
 import { COLORS, FONTS, GAME_WIDTH, TEXT_RESOLUTION } from '../constants';
+import { formatTaka } from '../day/economy';
+import type { PatienceTier } from '../patience/patienceConfig';
 import type { RestaurantState } from '../types';
 
 const PLAQUE_FILL = 0x733f3b;
@@ -9,22 +11,77 @@ const PLAQUE_HEIGHT = 54;
 const PLAQUE_Y = 14;
 const PLAQUE_RADIUS = 13;
 
+interface PatienceVisualStyle {
+  readonly barColor: number;
+  readonly tintColor: number;
+  readonly tintAlpha: number;
+  readonly textColor: string;
+}
+
+const PATIENCE_TIER_STYLES: Readonly<Record<PatienceTier, PatienceVisualStyle>> = {
+  happy: {
+    barColor: 0x7cc160,
+    tintColor: 0x7cc160,
+    tintAlpha: 0.14,
+    textColor: '#FFF9EE',
+  },
+  waiting: {
+    barColor: 0xe5ae46,
+    tintColor: 0xe5ae46,
+    tintAlpha: 0.15,
+    textColor: '#FFF9EE',
+  },
+  impatient: {
+    barColor: 0xe37c39,
+    tintColor: 0xe37c39,
+    tintAlpha: 0.2,
+    textColor: '#FFE5BD',
+  },
+  very_impatient: {
+    barColor: 0xd94b45,
+    tintColor: 0xd94b45,
+    tintAlpha: 0.28,
+    textColor: '#FFD1CA',
+  },
+  left: {
+    barColor: 0xa64945,
+    tintColor: 0xa64945,
+    tintAlpha: 0.24,
+    textColor: '#E8B2AC',
+  },
+};
+
 /**
  * Clean, understated top HUD inspired by Good Pizza, Great Pizza and Good Coffee, Great Coffee.
- * Displays Day & Time, Customer Happiness, and Available Money without obstructing the dining room.
+ * Displays Day & Time, live Customer Patience inside the existing mood plaque, and Available Money.
  */
 export class RestaurantHud {
+  private readonly scene: Phaser.Scene;
   private readonly dayText: Phaser.GameObjects.Text;
   private readonly timeText: Phaser.GameObjects.Text;
   private readonly happinessText: Phaser.GameObjects.Text;
   private readonly moneyText: Phaser.GameObjects.Text;
+  private readonly moodIcon: Phaser.GameObjects.Image;
+  private readonly patienceMeterGraphics: Phaser.GameObjects.Graphics;
+  private readonly moodX: number;
+  private readonly moodW = 128;
+  private readonly moodIconBaseX: number;
+  private readonly moodIconBaseY: number;
+
+  private targetRatio = 1;
+  private displayedRatio = 1;
+  private currentTier: PatienceTier = 'happy';
+  private isPaused = false;
+  private pulseClockMs = 0;
+  private lastCustomerOrderId = -1;
 
   public constructor(scene: Phaser.Scene, initialState: RestaurantState, offsetX = 0) {
+    this.scene = scene;
     const ox = offsetX;
 
     // 1. Top-Left Plaque: Day & Time
     const dayX = ox + 20;
-    const dayW = 192;
+    const dayW = 206;
     this.drawPlaque(scene, dayX, PLAQUE_Y, dayW, PLAQUE_HEIGHT);
 
     scene.add
@@ -55,19 +112,22 @@ export class RestaurantHud {
       .setOrigin(0, 0)
       .setDepth(52);
 
-    // 2. Adjacent Top-Left Plaque: Customer Happiness
-    const moodX = dayX + dayW + 14;
-    const moodW = 128;
-    this.drawPlaque(scene, moodX, PLAQUE_Y, moodW, PLAQUE_HEIGHT);
+    // 2. Adjacent Top-Left Plaque: Customer Patience Meter (reusing existing mood plaque)
+    this.moodX = dayX + dayW + 14;
+    this.drawPlaque(scene, this.moodX, PLAQUE_Y, this.moodW, PLAQUE_HEIGHT);
 
-    scene.add
-      .image(moodX + 30, PLAQUE_Y + PLAQUE_HEIGHT / 2, ASSET_KEYS.HUD_ICON_MOOD)
+    this.patienceMeterGraphics = scene.add.graphics().setDepth(51);
+
+    this.moodIconBaseX = this.moodX + 30;
+    this.moodIconBaseY = PLAQUE_Y + PLAQUE_HEIGHT / 2 - 3;
+    this.moodIcon = scene.add
+      .image(this.moodIconBaseX, this.moodIconBaseY, ASSET_KEYS.HUD_ICON_MOOD)
       .setOrigin(0.5)
       .setScale(0.32)
       .setDepth(52);
 
     this.happinessText = scene.add
-      .text(moodX + 60, PLAQUE_Y + PLAQUE_HEIGHT / 2, '', {
+      .text(this.moodX + 58, PLAQUE_Y + PLAQUE_HEIGHT / 2 - 3, '', {
         fontFamily: FONTS.TITLE,
         fontSize: '21px',
         fontStyle: 'bold',
@@ -104,10 +164,202 @@ export class RestaurantHud {
   }
 
   public syncWithState(state: RestaurantState): void {
-    this.dayText.setText(`DAY ${state.dayNumber}`);
+    const dayPrefix = state.isClosingTimeReached
+      ? `DAY ${state.dayNumber} · CLOSING`
+      : `DAY ${state.dayNumber}`;
+    this.dayText.setText(dayPrefix);
+    this.dayText.setColor(state.isClosingTimeReached ? '#FFB49B' : '#FAD79B');
     this.timeText.setText(state.timeLabel);
-    this.happinessText.setText(`${state.customerHappiness}%`);
-    this.moneyText.setText(`$${state.money.toFixed(2)}`);
+    this.timeText.setColor(state.isClosingTimeReached ? '#FFE0B5' : '#FFF9EE');
+
+    this.syncPatienceOnly(state);
+
+    this.moneyText.setText(formatTaka(state.money));
+  }
+
+  /**
+   * Lightweight frame-safe update of only the patience plaque target & percentage text.
+   */
+  public syncPatienceOnly(state: RestaurantState): void {
+    const patience = state.customerPatience;
+    const nextRatio = Math.max(0, Math.min(1, patience.current / 100));
+    const orderChanged = this.lastCustomerOrderId !== state.activeOrder.id;
+    this.lastCustomerOrderId = state.activeOrder.id;
+
+    this.targetRatio = nextRatio;
+    this.currentTier = patience.tier;
+    this.isPaused = state.isPaused || state.dayPhase !== 'open';
+
+    // Snap immediately when a fresh customer arrives or patience increases
+    if (orderChanged || nextRatio > this.displayedRatio) {
+      this.displayedRatio = nextRatio;
+    }
+
+    const style = PATIENCE_TIER_STYLES[patience.tier];
+    this.happinessText.setText(`${patience.displayPercent}%`);
+    this.happinessText.setColor(style.textColor);
+    this.redrawPatienceGauge(0);
+  }
+
+  /**
+   * Smoothly animates the inset patience bar fill and low-patience warning pulse.
+   */
+  public update(deltaMs: number): void {
+    const safeDeltaMs = Math.min(100, Math.max(0, deltaMs));
+    let needsRedraw = false;
+
+    const diff = this.targetRatio - this.displayedRatio;
+    if (Math.abs(diff) > 0.0008) {
+      const lerpAlpha = 1 - Math.exp((-safeDeltaMs / 1000) * 11);
+      this.displayedRatio += diff * lerpAlpha;
+      if (Math.abs(this.targetRatio - this.displayedRatio) <= 0.0008) {
+        this.displayedRatio = this.targetRatio;
+      }
+      needsRedraw = true;
+    }
+
+    if (
+      !this.isPaused &&
+      (this.currentTier === 'very_impatient' || this.currentTier === 'impatient')
+    ) {
+      this.pulseClockMs += safeDeltaMs;
+      const isUrgent = this.currentTier === 'very_impatient';
+      const pulsePhase =
+        (Math.sin((this.pulseClockMs / (isUrgent ? 210 : 460)) * Math.PI * 2) + 1) * 0.5;
+      const scaleBoost = isUrgent ? 0.032 * pulsePhase : 0.012 * pulsePhase;
+      this.moodIcon.setScale(0.32 + scaleBoost);
+      this.moodIcon.setAngle(
+        isUrgent ? Math.sin(this.pulseClockMs / 95) * 6 : Math.sin(this.pulseClockMs / 240) * 2.5,
+      );
+      needsRedraw = true;
+    } else {
+      this.pulseClockMs = 0;
+      if (this.moodIcon.scaleX !== 0.32 || this.moodIcon.angle !== 0) {
+        this.moodIcon.setScale(0.32);
+        this.moodIcon.setAngle(0);
+        needsRedraw = true;
+      }
+    }
+
+    if (needsRedraw) {
+      const warningPulse =
+        !this.isPaused && this.currentTier === 'very_impatient'
+          ? (Math.sin((this.pulseClockMs / 210) * Math.PI * 2) + 1) * 0.5
+          : 0;
+      this.redrawPatienceGauge(warningPulse);
+    }
+  }
+
+  /**
+   * Subtle immediate visual feedback beneath the existing patience plaque when asking "What?".
+   */
+  public playClarificationDropFeedback(penaltyAmount: number): void {
+    this.scene.tweens.killTweensOf(this.moodIcon);
+    this.moodIcon.setPosition(this.moodIconBaseX, this.moodIconBaseY);
+    this.scene.tweens.add({
+      targets: this.moodIcon,
+      x: this.moodIconBaseX + 3,
+      duration: 55,
+      yoyo: true,
+      repeat: 2,
+      ease: 'Sine.easeInOut',
+      onComplete: () => {
+        this.moodIcon.setPosition(this.moodIconBaseX, this.moodIconBaseY);
+      },
+    });
+
+    const badgeText = this.scene.add
+      .text(0, 0, `-${Math.round(penaltyAmount)}%`, {
+        fontFamily: FONTS.TITLE,
+        fontSize: '14px',
+        fontStyle: 'bold',
+        color: '#FFFDF7',
+        resolution: TEXT_RESOLUTION,
+      })
+      .setOrigin(0.5);
+
+    const w = Math.max(54, badgeText.width + 16);
+    const h = 24;
+    const badgeBg = this.scene.add.graphics();
+    badgeBg.fillStyle(0xcf5648, 0.96);
+    badgeBg.fillRoundedRect(-w / 2, -h / 2, w, h, 9);
+    badgeBg.lineStyle(2, COLORS.PLUM_INK, 0.95);
+    badgeBg.strokeRoundedRect(-w / 2, -h / 2, w, h, 9);
+
+    const pop = this.scene.add
+      .container(
+        this.moodX + this.moodW / 2,
+        PLAQUE_Y + PLAQUE_HEIGHT + 16,
+        [badgeBg, badgeText],
+      )
+      .setDepth(56)
+      .setScale(0.82)
+      .setAlpha(0);
+
+    this.scene.tweens.add({
+      targets: pop,
+      y: PLAQUE_Y + PLAQUE_HEIGHT + 24,
+      scaleX: 1,
+      scaleY: 1,
+      alpha: 1,
+      duration: 150,
+      ease: 'Back.easeOut',
+      onComplete: () => {
+        this.scene.tweens.add({
+          targets: pop,
+          y: PLAQUE_Y + PLAQUE_HEIGHT + 36,
+          alpha: 0,
+          delay: 460,
+          duration: 260,
+          ease: 'Cubic.easeIn',
+          onComplete: () => pop.destroy(),
+        });
+      },
+    });
+  }
+
+  private redrawPatienceGauge(warningPulse: number): void {
+    const g = this.patienceMeterGraphics;
+    const style = PATIENCE_TIER_STYLES[this.currentTier];
+    const x = this.moodX;
+    const y = PLAQUE_Y;
+    const w = this.moodW;
+    const h = PLAQUE_HEIGHT;
+
+    g.clear();
+
+    // Subtle interior tint shift reflecting current patience state inside the existing plaque
+    const tintAlpha = style.tintAlpha + warningPulse * 0.16;
+    g.fillStyle(style.tintColor, tintAlpha);
+    g.fillRoundedRect(x + 3, y + 3, w - 6, h - 6, PLAQUE_RADIUS - 2);
+
+    // Crisp recessed progress gauge tucked cleanly along the lower interior edge of the plaque
+    const barX = x + 10;
+    const barY = y + h - 11;
+    const barW = w - 20;
+    const barH = 6;
+    const barRadius = 3;
+
+    g.fillStyle(0x451f22, 0.78);
+    g.fillRoundedRect(barX, barY, barW, barH, barRadius);
+
+    const fillW = Math.max(0, Math.min(barW, barW * this.displayedRatio));
+    if (fillW > 1) {
+      g.fillStyle(style.barColor, 0.98);
+      g.fillRoundedRect(
+        barX,
+        barY,
+        fillW,
+        barH,
+        Math.min(barRadius, fillW / 2),
+      );
+    }
+
+    // Subtle pulsing warning border highlight only in very_impatient (<= 25%) state
+    if (this.currentTier === 'very_impatient') {
+      g.lineStyle(2.4, 0xff8a7a, 0.32 + warningPulse * 0.52);
+      g.strokeRoundedRect(x + 2, y + 2, w - 4, h - 4, PLAQUE_RADIUS - 1);
+    }
   }
 
   private drawPlaque(

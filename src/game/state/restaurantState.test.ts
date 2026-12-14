@@ -110,3 +110,126 @@ test('camera scroll offsets align to logical 1280px view panels', () => {
   assert.equal(getCameraScrollXForView('prep'), GAME_WIDTH);
   assert.equal(GAME_WIDTH, 1280);
 });
+
+test('pressing Serve returns to counter with plate preserved without auto-evaluating or paying', () => {
+  let state = createInitialRestaurantState();
+  state = transitionRestaurantState(state, { type: 'ACCEPT_ORDER' });
+  state = transitionRestaurantState(state, { type: 'COMPLETE_TRANSITION' });
+
+  const perfectPlate = {
+    hasPlate: true,
+    tokLevel: 2 as const,
+    slots: Array.from({ length: 6 }, (_, index) => ({
+      index,
+      stage: 'filled' as const,
+      hasOnion: true,
+      hasCilantro: true,
+      chiliLevel: 1 as const,
+    })),
+  };
+
+  state = transitionRestaurantState(state, {
+    type: 'BRING_PLATE_TO_COUNTER',
+    plate: perfectPlate,
+  });
+
+  assert.equal(state.orderStatus, 'ready_to_serve');
+  assert.equal(state.dialogueStage, 'ready_to_serve');
+  assert.equal(state.targetView, 'counter');
+  assert.equal(state.isTransitioning, true);
+  assert.equal(state.preparedPlate, perfectPlate);
+  assert.equal(state.evaluation, null);
+  assert.equal(state.orderEvaluated, false);
+  assert.equal(state.money, 25.0);
+
+  // Finish camera return to counter
+  state = transitionRestaurantState(state, { type: 'COMPLETE_TRANSITION' });
+  assert.equal(state.activeView, 'counter');
+  assert.equal(state.isTransitioning, false);
+  assert.equal(state.orderStatus, 'ready_to_serve');
+
+  // Cannot spawn next customer before handoff and exit
+  const blockedEarlySpawn = transitionRestaurantState(state, {
+    type: 'SPAWN_NEXT_CUSTOMER',
+  });
+  assert.equal(blockedEarlySpawn, state);
+
+  // Physical handoff evaluates once and awards payment + tip once
+  const reacted = transitionRestaurantState(state, { type: 'HANDOFF_PLATE' });
+  assert.equal(reacted.orderStatus, 'reacting');
+  assert.equal(reacted.orderEvaluated, true);
+  assert.equal(reacted.evaluation?.tier, 'perfect');
+  assert.equal(reacted.evaluation?.totalPayout, 10.5);
+  assert.equal(reacted.money, 35.5);
+
+  // Duplicate handoff is a strict no-op (no double payment!)
+  const duplicateHandoff = transitionRestaurantState(reacted, {
+    type: 'HANDOFF_PLATE',
+  });
+  assert.equal(duplicateHandoff, reacted);
+  assert.equal(duplicateHandoff.money, 35.5);
+
+  // Next customer cannot spawn while current customer is still reacting
+  const blockedDuringReaction = transitionRestaurantState(reacted, {
+    type: 'SPAWN_NEXT_CUSTOMER',
+  });
+  assert.equal(blockedDuringReaction, reacted);
+
+  // Customer leaves, clearing prepared plate
+  const leaving = transitionRestaurantState(reacted, {
+    type: 'BEGIN_CUSTOMER_LEAVE',
+  });
+  assert.equal(leaving.orderStatus, 'leaving');
+  assert.equal(leaving.preparedPlate, null);
+
+  // Next customer spawns only after leaving begins/completes
+  const nextCustomer = transitionRestaurantState(leaving, {
+    type: 'SPAWN_NEXT_CUSTOMER',
+  });
+  assert.equal(nextCustomer.orderStatus, 'pending');
+  assert.equal(nextCustomer.dialogueStage, 'initial');
+  assert.equal(nextCustomer.activeOrder.id, 2);
+  assert.notEqual(nextCustomer.activeOrder.customerName, 'Clara');
+  assert.equal(nextCustomer.completedOrderCount, 1);
+  assert.equal(nextCustomer.timeLabel, '12:00 PM');
+  assert.equal(nextCustomer.money, 35.5);
+
+  // Duplicate spawn is blocked once next customer is active
+  const duplicateSpawn = transitionRestaurantState(nextCustomer, {
+    type: 'SPAWN_NEXT_CUSTOMER',
+  });
+  assert.equal(duplicateSpawn, nextCustomer);
+});
+
+test('incomplete or incorrect orders lower satisfaction and skip perfect compliments', () => {
+  let state = createInitialRestaurantState();
+  state = transitionRestaurantState(state, { type: 'ACCEPT_ORDER' });
+  state = transitionRestaurantState(state, { type: 'COMPLETE_TRANSITION' });
+
+  // Only 2 uncracked shells and no tok
+  const badPlate = {
+    hasPlate: true,
+    tokLevel: 0 as const,
+    slots: Array.from({ length: 6 }, (_, index) => ({
+      index,
+      stage: index < 2 ? ('whole' as const) : ('empty' as const),
+      hasOnion: false,
+      hasCilantro: false,
+      chiliLevel: 0 as const,
+    })),
+  };
+
+  state = transitionRestaurantState(state, {
+    type: 'BRING_PLATE_TO_COUNTER',
+    plate: badPlate,
+  });
+  state = transitionRestaurantState(state, { type: 'COMPLETE_TRANSITION' });
+  state = transitionRestaurantState(state, { type: 'HANDOFF_PLATE' });
+
+  assert.equal(state.evaluation?.tier, 'needs_work');
+  assert.equal(state.evaluation?.customerExpression, 'neutral');
+  assert.equal(state.evaluation?.tipAmount, 0);
+  assert.equal(state.evaluation?.totalPayout, 0);
+  assert.equal(state.money, 25.0);
+  assert.ok(state.customerHappiness < 100);
+});

@@ -1,32 +1,178 @@
 import Phaser from 'phaser';
+import { COLORS, FONTS, GAME_HEIGHT, GAME_WIDTH, TEXT_RESOLUTION } from '../constants';
+import { getCustomerById } from '../customers/customerRoster';
+import { getDayProgressRatio } from '../day/dayClock';
+import { formatTaka } from '../day/economy';
+import {
+  getPatienceAwareReadyDialogue,
+  getPatienceAwareWaitingDialogue,
+} from '../patience/patienceReactions';
+import { getActiveShopModifiers } from '../state/restaurantState';
 import type { RestaurantState } from '../types';
 import { RestaurantBackdrop } from './RestaurantBackdrop';
 import { CustomerSprite } from './CustomerSprite';
 import { DialogueBubble } from '../ui/DialogueBubble';
 import { RestaurantHud } from '../ui/RestaurantHud';
+import { FuchkaPlateView } from '../prep/FuchkaPlateView';
+import { uiSound } from '../utils/audio';
 
 export interface CounterViewCallbacks {
   onPrimaryAction: () => void;
   onClarifyAction: () => void;
+  onPlateHandedOver: () => void;
 }
 
+const PLATE_REST_X = 574;
+const PLATE_REST_Y = 524;
+const PLATE_REST_SCALE = 0.42;
+const PLATE_LIFT_SCALE = 0.5;
+const PLATE_REST_DEPTH = 35;
+const PLATE_DRAG_DEPTH = 75;
+
+const HANDOFF_CENTER_X = 272;
+const HANDOFF_CENTER_Y = 394;
+
+/**
+ * Front restaurant counter view where customers order, wait, physically receive
+ * the dragged fuchka plate, react honestly, depart, and yield to the next customer.
+ */
 export class CounterView {
+  private readonly scene: Phaser.Scene;
+  private readonly callbacks: CounterViewCallbacks;
+  private readonly backdrop: RestaurantBackdrop;
   private readonly hud: RestaurantHud;
   private readonly customer: CustomerSprite;
   private readonly dialogueBubble: DialogueBubble;
+  private readonly counterPlateView: FuchkaPlateView;
+  private readonly dragShadow: Phaser.GameObjects.Ellipse;
+  private readonly plateHitZone: Phaser.GameObjects.Zone;
+  private readonly dragPrompt: Phaser.GameObjects.Container;
+  private readonly dragPromptText: Phaser.GameObjects.Text;
+  private readonly handoffZoneVisual: Phaser.GameObjects.Container;
+  private readonly handoffZoneRing: Phaser.GameObjects.Graphics;
+  private readonly handoffZoneLabel: Phaser.GameObjects.Text;
+  private readonly eveningTint: Phaser.GameObjects.Rectangle;
+
+  private canDragPlate = false;
+  private isDraggingPlate = false;
+  private isHandoffAnimating = false;
+  private isOverHandoffZone = false;
+  private handoffZoneBonusPx = 0;
+  private lastShownPayoutOrderId = -1;
+  private lastDisappointedOrderId = -1;
+  private activeCustomerName = '';
+  private renderedCustomerId = '';
 
   public constructor(
     scene: Phaser.Scene,
     initialState: RestaurantState,
     callbacks: CounterViewCallbacks,
   ) {
-    new RestaurantBackdrop(scene, 0);
+    this.scene = scene;
+    this.callbacks = callbacks;
+
+    this.backdrop = new RestaurantBackdrop(scene, 0);
+    // Subtle golden-hour to dusk ambient lighting overlay that deepens gently near 9:00 PM
+    this.eveningTint = scene.add
+      .rectangle(GAME_WIDTH / 2, GAME_HEIGHT / 2, GAME_WIDTH, GAME_HEIGHT, 0x3b234d, 0)
+      .setDepth(16);
     this.hud = new RestaurantHud(scene, initialState, 0);
 
-    // Position Clara naturally on the left third, waist tucked cleanly behind the foreground counter slab
-    this.customer = new CustomerSprite(scene, 272, 578);
+    // Position customer naturally on the left third, waist tucked cleanly behind the foreground counter slab
+    const initialCustomer = getCustomerById(initialState.activeOrder.customerId);
+    this.renderedCustomerId = initialCustomer.id;
+    this.customer = new CustomerSprite(scene, 272, 578, initialCustomer);
+    if (initialState.dayPhase === 'opening') {
+      this.customer.hideOffscreen();
+    } else {
+      this.customer.playEntranceAnimation();
+    }
 
-    // Position the speech bubble cleanly to Clara's right with floating Okay / What? reply buttons
+    // Soft floating shadow shown beneath the plate while carried across the counter
+    this.dragShadow = scene.add
+      .ellipse(PLATE_REST_X, PLATE_REST_Y + 34, 152, 42, COLORS.PLUM_INK, 0.24)
+      .setDepth(PLATE_DRAG_DEPTH - 1)
+      .setVisible(false);
+
+    // Visual handoff zone indicator shown around the waiting customer while dragging the plate
+    this.handoffZoneRing = scene.add.graphics();
+    this.handoffZoneLabel = scene.add
+      .text(0, 118, 'Hand to Clara', {
+        fontFamily: FONTS.TITLE,
+        fontSize: '15px',
+        fontStyle: 'bold',
+        color: COLORS.PLUM_INK_HEX,
+        resolution: TEXT_RESOLUTION,
+      })
+      .setOrigin(0.5);
+
+    const handoffPillBg = scene.add.graphics();
+    handoffPillBg.fillStyle(0xfff9ee, 0.96);
+    handoffPillBg.fillRoundedRect(-86, 102, 172, 32, 12);
+    handoffPillBg.lineStyle(2.6, COLORS.PLUM_INK, 1);
+    handoffPillBg.strokeRoundedRect(-86, 102, 172, 32, 12);
+
+    this.handoffZoneVisual = scene.add
+      .container(HANDOFF_CENTER_X, HANDOFF_CENTER_Y, [
+        this.handoffZoneRing,
+        handoffPillBg,
+        this.handoffZoneLabel,
+      ])
+      .setDepth(45)
+      .setAlpha(0)
+      .setVisible(false);
+    this.drawHandoffRing(false);
+
+    // Compact finished fuchka plate resting on the front counter waiting to be picked up
+    this.counterPlateView = new FuchkaPlateView(scene, {
+      x: PLATE_REST_X,
+      y: PLATE_REST_Y,
+      scale: PLATE_REST_SCALE,
+      depth: PLATE_REST_DEPTH,
+      interactive: false,
+    });
+
+    // Inviting floating prompt tucked cleanly above the waiting plate
+    this.dragPromptText = scene.add
+      .text(0, 0, 'Drag to Clara', {
+        fontFamily: FONTS.TITLE,
+        fontSize: '14px',
+        fontStyle: 'bold',
+        color: COLORS.PLUM_INK_HEX,
+        resolution: TEXT_RESOLUTION,
+      })
+      .setOrigin(0.5);
+
+    const promptBg = scene.add.graphics();
+    promptBg.fillStyle(COLORS.PLUM_INK, 0.2);
+    promptBg.fillRoundedRect(-76, -15 + 3, 152, 30, 11);
+    promptBg.fillStyle(0xfff6db, 0.98);
+    promptBg.fillRoundedRect(-76, -15, 152, 30, 11);
+    promptBg.lineStyle(2.4, COLORS.PLUM_INK, 1);
+    promptBg.strokeRoundedRect(-76, -15, 152, 30, 11);
+
+    this.dragPrompt = scene.add
+      .container(PLATE_REST_X, PLATE_REST_Y - 76, [promptBg, this.dragPromptText])
+      .setDepth(42)
+      .setVisible(false);
+
+    scene.tweens.add({
+      targets: this.dragPrompt,
+      y: PLATE_REST_Y - 84,
+      duration: 950,
+      yoyo: true,
+      repeat: -1,
+      ease: 'Sine.easeInOut',
+    });
+
+    // Generous mouse & touch pickup zone covering the waiting counter plate
+    this.plateHitZone = scene.add
+      .zone(PLATE_REST_X, PLATE_REST_Y, 184, 146)
+      .setOrigin(0.5)
+      .setDepth(PLATE_REST_DEPTH + 1)
+      .setInteractive({ useHandCursor: true });
+
+    // Speech bubble cleanly positioned to the customer's right
     this.dialogueBubble = new DialogueBubble(scene, {
       x: 842,
       y: 184,
@@ -38,19 +184,189 @@ export class CounterView {
       onSecondaryAction: callbacks.onClarifyAction,
     });
 
+    this.bindPlateDragEvents();
     this.syncWithState(initialState);
   }
 
+  public updateHud(deltaMs: number): void {
+    this.hud.update(deltaMs);
+  }
+
+  public syncPatienceMeter(state: RestaurantState): void {
+    this.hud.syncPatienceOnly(state);
+  }
+
+  public playClarificationPenaltyFeedback(penaltyAmount: number): void {
+    this.hud.playClarificationDropFeedback(penaltyAmount);
+  }
+
   public syncWithState(state: RestaurantState): void {
-    const isInteractive = !state.isTransitioning && state.activeView === 'counter';
+    const isInteractive =
+      state.dayPhase === 'open' &&
+      !state.isPaused &&
+      !state.isTransitioning &&
+      state.activeView === 'counter' &&
+      !state.customerPatience.abandoned;
+    this.activeCustomerName = state.activeOrder.customerName;
+
+    if (this.renderedCustomerId !== state.activeOrder.customerId) {
+      this.renderedCustomerId = state.activeOrder.customerId;
+      this.customer.setCustomer(getCustomerById(state.activeOrder.customerId));
+    }
+
+    // Apply equipped decorations visibly to the dining room, counter, and served plate
+    const modifiers = getActiveShopModifiers(state);
+    this.handoffZoneBonusPx = modifiers.counterHandoffBonusPx;
+    this.backdrop.applyDecorations(state.shopProgress.equippedDecorations);
+    this.counterPlateView.setPlateStyle(
+      state.shopProgress.equippedDecorations.tabletop,
+    );
+
+    // Gentle golden-dusk ambiance as evening approaches
+    const dayProgress = getDayProgressRatio(
+      state.clockMinutes,
+      modifiers.extraShiftMinutes,
+    );
+    const duskAlpha =
+      dayProgress > 0.72
+        ? Math.min(0.16, ((dayProgress - 0.72) / 0.28) * 0.16)
+        : 0;
+    this.eveningTint.setAlpha(duskAlpha);
 
     this.hud.syncWithState(state);
 
-    if (state.dialogueStage === 'accepted') {
-      this.customer.setExpression('happy');
+    // 0. Day Opening / Closing / Day-End phases: hide counter dialogue & disable plate dragging
+    if (state.dayPhase !== 'open') {
+      this.canDragPlate = false;
+      this.isDraggingPlate = false;
+      this.plateHitZone.setVisible(false);
+      this.dragPrompt.setVisible(false);
+      this.hideHandoffZone(false);
+      this.resetPlateVisibility(false);
+      this.dialogueBubble.setBubbleVisible(false, false);
+      return;
+    }
+
+    // 1. Leaving phase: hide bubble and counter plate while customer walks out
+    if (state.orderStatus === 'leaving') {
+      this.canDragPlate = false;
+      this.isDraggingPlate = false;
+      this.plateHitZone.setVisible(false);
+      this.dragPrompt.setVisible(false);
+      this.hideHandoffZone(false);
+      this.resetPlateVisibility(false);
+      this.customer.setPatienceTier('left');
+      return;
+    }
+
+    // 1b. Abandoned phase (0% patience): disappointed reaction + departure message, no handoff
+    if (state.orderStatus === 'abandoned') {
+      this.canDragPlate = false;
+      this.isDraggingPlate = false;
+      this.isHandoffAnimating = false;
+      this.plateHitZone.setVisible(false);
+      this.dragPrompt.setVisible(false);
+      this.hideHandoffZone(false);
+      this.resetPlateVisibility(false);
+
+      this.customer.setPatienceTier('left');
+      this.customer.setExpression('neutral');
+      if (this.lastDisappointedOrderId !== state.activeOrder.id) {
+        this.lastDisappointedOrderId = state.activeOrder.id;
+        this.customer.playDisappointedAnimation();
+      }
       this.dialogueBubble.updateContent({
         speakerName: state.activeOrder.customerName,
-        dialogue: state.activeOrder.waitingDialogue,
+        dialogue:
+          state.abandonmentDialogue ??
+          "I've been waiting way too long—sorry, I have to go!",
+        enabled: false,
+      });
+      return;
+    }
+
+    // 2. Reacting phase: customer just received plate, shows honest reaction & payout pop
+    if (state.orderStatus === 'reacting' && state.evaluation) {
+      this.canDragPlate = false;
+      this.isHandoffAnimating = false;
+      this.plateHitZone.setVisible(false);
+      this.dragPrompt.setVisible(false);
+      this.hideHandoffZone(true);
+      this.resetPlateVisibility(false);
+
+      this.customer.setPatienceTier('happy');
+      this.customer.setExpression(state.evaluation.customerExpression);
+      this.dialogueBubble.updateContent({
+        speakerName: state.activeOrder.customerName,
+        dialogue: state.evaluation.reactionDialogue,
+        enabled: false,
+      });
+
+      if (
+        state.lastPayout !== null &&
+        this.lastShownPayoutOrderId !== state.activeOrder.id
+      ) {
+        this.lastShownPayoutOrderId = state.activeOrder.id;
+        this.playPayoutPopup(state.lastPayout, state.evaluation.tier === 'perfect');
+      }
+      return;
+    }
+
+    const patienceTier = state.customerPatience.tier;
+    const isVisiblyImpatient =
+      patienceTier === 'impatient' || patienceTier === 'very_impatient';
+    this.customer.setPatienceTier(patienceTier);
+
+    // 3. Ready to serve: finished plate sits on counter waiting for physical pickup & drag!
+    if (state.orderStatus === 'ready_to_serve' && state.preparedPlate) {
+      this.canDragPlate = isInteractive && !this.isHandoffAnimating;
+      this.dragPromptText.setText(`Drag to ${state.activeOrder.customerName}`);
+      this.handoffZoneLabel.setText(`Hand to ${state.activeOrder.customerName}`);
+
+      if (!this.isDraggingPlate && !this.isHandoffAnimating) {
+        this.counterPlateView.setPosition(PLATE_REST_X, PLATE_REST_Y);
+        this.counterPlateView.setScale(PLATE_REST_SCALE);
+        this.counterPlateView.setAlpha(1);
+        this.counterPlateView.setDepth(PLATE_REST_DEPTH);
+        this.counterPlateView.syncState(state.preparedPlate, false);
+        this.plateHitZone.setVisible(true);
+        if (this.plateHitZone.input) {
+          this.plateHitZone.input.cursor = this.canDragPlate ? 'grab' : 'default';
+        }
+        this.dragPrompt.setVisible(this.canDragPlate);
+      }
+
+      this.customer.setExpression(isVisiblyImpatient ? 'explaining' : 'happy');
+      this.dialogueBubble.updateContent({
+        speakerName: state.activeOrder.customerName,
+        dialogue: getPatienceAwareReadyDialogue(
+          state.activeOrder.readyDialogue,
+          patienceTier,
+          state.activeOrder.id,
+        ),
+        enabled: false,
+      });
+      return;
+    }
+
+    // 4. Waiting / Clarifying / Pending order phases
+    this.canDragPlate = false;
+    this.isDraggingPlate = false;
+    this.isHandoffAnimating = false;
+    this.plateHitZone.setVisible(false);
+    this.dragPrompt.setVisible(false);
+    this.hideHandoffZone(false);
+    this.resetPlateVisibility(false);
+
+    if (state.dialogueStage === 'accepted') {
+      this.customer.setExpression(isVisiblyImpatient ? 'explaining' : 'happy');
+      this.dialogueBubble.updateContent({
+        speakerName: state.activeOrder.customerName,
+        dialogue: getPatienceAwareWaitingDialogue(
+          state.activeOrder.waitingDialogue,
+          patienceTier,
+          state.activeOrder.id,
+        ),
         primaryLabel: 'To Kitchen',
         enabled: isInteractive,
       });
@@ -68,7 +384,7 @@ export class CounterView {
       return;
     }
 
-    this.customer.setExpression('neutral');
+    this.customer.setExpression(isVisiblyImpatient ? 'explaining' : 'neutral');
     this.dialogueBubble.updateContent({
       speakerName: state.activeOrder.customerName,
       dialogue: state.activeOrder.requestDialogue,
@@ -76,5 +392,280 @@ export class CounterView {
       secondaryLabel: 'What?',
       enabled: isInteractive,
     });
+  }
+
+  public prepareForDayOpening(customerId: string): void {
+    this.renderedCustomerId = customerId;
+    this.customer.setCustomer(getCustomerById(customerId));
+    this.customer.hideOffscreen();
+    this.dialogueBubble.setBubbleVisible(false, false);
+    this.lastShownPayoutOrderId = -1;
+    this.lastDisappointedOrderId = -1;
+  }
+
+  public playCustomerLeave(onComplete: () => void): void {
+    this.dialogueBubble.setBubbleVisible(false, true);
+    this.customer.playLeaveAnimation(onComplete);
+  }
+
+  public playNextCustomerEntrance(customerId?: string): void {
+    if (customerId) {
+      this.renderedCustomerId = customerId;
+      this.customer.setCustomer(getCustomerById(customerId));
+    }
+    this.customer.playEntranceAnimation();
+    this.dialogueBubble.setBubbleVisible(true, true);
+  }
+
+  private bindPlateDragEvents(): void {
+    this.plateHitZone.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
+      if (!this.canDragPlate || this.isDraggingPlate || this.isHandoffAnimating) {
+        return;
+      }
+
+      this.isDraggingPlate = true;
+      this.isOverHandoffZone = false;
+      this.dragPrompt.setVisible(false);
+      this.plateHitZone.setVisible(false);
+
+      uiSound.playPlatePickup();
+
+      // Tactile pickup lift animation
+      this.scene.tweens.killTweensOf(this.counterPlateView);
+      this.counterPlateView.setDepth(PLATE_DRAG_DEPTH);
+      this.scene.tweens.add({
+        targets: this.counterPlateView,
+        scaleX: PLATE_LIFT_SCALE,
+        scaleY: PLATE_LIFT_SCALE,
+        duration: 120,
+        ease: 'Back.easeOut',
+      });
+
+      this.dragShadow
+        .setPosition(pointer.worldX + 6, pointer.worldY + 34)
+        .setVisible(true);
+      this.counterPlateView.setPosition(pointer.worldX, pointer.worldY - 12);
+
+      this.showHandoffZone();
+    });
+
+    const onMove = (pointer: Phaser.Input.Pointer): void => {
+      if (!this.isDraggingPlate) return;
+
+      const targetX = Phaser.Math.Clamp(pointer.worldX, 76, 1204);
+      const targetY = Phaser.Math.Clamp(pointer.worldY - 12, 92, 650);
+      this.counterPlateView.setPosition(targetX, targetY);
+      this.dragShadow.setPosition(targetX + 6, targetY + 46);
+
+      const overZone = this.isPointInHandoffZone(pointer.worldX, pointer.worldY);
+      if (overZone !== this.isOverHandoffZone) {
+        this.isOverHandoffZone = overZone;
+        this.drawHandoffRing(overZone);
+        this.scene.tweens.killTweensOf(this.handoffZoneVisual);
+        this.scene.tweens.add({
+          targets: this.handoffZoneVisual,
+          scaleX: overZone ? 1.05 : 1,
+          scaleY: overZone ? 1.05 : 1,
+          duration: 110,
+          ease: 'Back.easeOut',
+        });
+      }
+    };
+
+    const onUp = (pointer: Phaser.Input.Pointer): void => {
+      if (!this.isDraggingPlate) return;
+      this.isDraggingPlate = false;
+      this.dragShadow.setVisible(false);
+
+      const droppedOnCustomer = this.isPointInHandoffZone(
+        pointer.worldX,
+        pointer.worldY,
+      );
+
+      if (droppedOnCustomer) {
+        this.completePhysicalHandoff();
+      } else {
+        this.snapPlateBackToCounter();
+      }
+    };
+
+    this.scene.input.on('pointermove', onMove);
+    this.scene.input.on('pointerup', onUp);
+
+    this.scene.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      this.scene.input.off('pointermove', onMove);
+      this.scene.input.off('pointerup', onUp);
+    });
+  }
+
+  private completePhysicalHandoff(): void {
+    this.isHandoffAnimating = true;
+    this.canDragPlate = false;
+    this.hideHandoffZone(true);
+
+    uiSound.playPlateHandoff();
+    this.customer.playReceiveAnimation();
+
+    // Smooth physical handoff glide into the customer's hands
+    this.scene.tweens.killTweensOf(this.counterPlateView);
+    this.scene.tweens.add({
+      targets: this.counterPlateView,
+      x: HANDOFF_CENTER_X,
+      y: 468,
+      scaleX: 0.34,
+      scaleY: 0.34,
+      alpha: 0,
+      duration: 240,
+      ease: 'Cubic.easeInOut',
+      onComplete: () => {
+        this.counterPlateView.setVisible(false);
+        this.isHandoffAnimating = false;
+        this.callbacks.onPlateHandedOver();
+      },
+    });
+  }
+
+  private snapPlateBackToCounter(): void {
+    this.hideHandoffZone(true);
+    this.scene.tweens.killTweensOf(this.counterPlateView);
+    this.scene.tweens.add({
+      targets: this.counterPlateView,
+      x: PLATE_REST_X,
+      y: PLATE_REST_Y,
+      scaleX: PLATE_REST_SCALE,
+      scaleY: PLATE_REST_SCALE,
+      duration: 220,
+      ease: 'Back.easeOut',
+      onComplete: () => {
+        this.counterPlateView.setDepth(PLATE_REST_DEPTH);
+        if (this.canDragPlate) {
+          this.plateHitZone.setVisible(true);
+          this.dragPrompt.setVisible(true);
+        }
+      },
+    });
+  }
+
+  private isPointInHandoffZone(worldX: number, worldY: number): boolean {
+    const pad = this.handoffZoneBonusPx;
+    return (
+      worldX >= 76 - pad * 0.5 &&
+      worldX <= 462 + pad &&
+      worldY >= 148 - pad * 0.5 &&
+      worldY <= 576 + pad * 0.5
+    );
+  }
+
+  private showHandoffZone(): void {
+    this.handoffZoneLabel.setText(`Hand to ${this.activeCustomerName}`);
+    this.drawHandoffRing(false);
+    this.handoffZoneVisual.setVisible(true).setScale(0.95);
+    this.scene.tweens.killTweensOf(this.handoffZoneVisual);
+    this.scene.tweens.add({
+      targets: this.handoffZoneVisual,
+      alpha: 1,
+      scaleX: 1,
+      scaleY: 1,
+      duration: 150,
+      ease: 'Cubic.easeOut',
+    });
+  }
+
+  private hideHandoffZone(animate: boolean): void {
+    this.isOverHandoffZone = false;
+    this.scene.tweens.killTweensOf(this.handoffZoneVisual);
+    if (!animate) {
+      this.handoffZoneVisual.setAlpha(0).setVisible(false);
+      return;
+    }
+    this.scene.tweens.add({
+      targets: this.handoffZoneVisual,
+      alpha: 0,
+      duration: 130,
+      ease: 'Quad.easeOut',
+      onComplete: () => {
+        this.handoffZoneVisual.setVisible(false);
+      },
+    });
+  }
+
+  private drawHandoffRing(isActive: boolean): void {
+    const g = this.handoffZoneRing;
+    const w = 256;
+    const h = 236;
+    const hw = w / 2;
+    const hh = h / 2;
+    const r = 34;
+
+    g.clear();
+    g.fillStyle(isActive ? 0xd9f2b8 : 0xfff3cf, isActive ? 0.34 : 0.22);
+    g.fillRoundedRect(-hw, -hh, w, h, r);
+
+    g.lineStyle(
+      isActive ? 4.2 : 3.2,
+      isActive ? 0x5c943e : COLORS.MARIGOLD,
+      isActive ? 0.95 : 0.85,
+    );
+    g.strokeRoundedRect(-hw, -hh, w, h, r);
+  }
+
+  private playPayoutPopup(amount: number, isPerfect: boolean): void {
+    const label =
+      amount > 0
+        ? `${formatTaka(amount, true)}${isPerfect ? ' ★' : ''}`
+        : 'No Payment';
+    const bgFill = amount > 0 ? (isPerfect ? 0x7cb25a : 0xd69b3a) : 0xc75c4a;
+
+    const text = this.scene.add
+      .text(0, 0, label, {
+        fontFamily: FONTS.TITLE,
+        fontSize: '20px',
+        fontStyle: 'bold',
+        color: '#FFFDF7',
+        resolution: TEXT_RESOLUTION,
+      })
+      .setOrigin(0.5);
+
+    const w = Math.max(104, text.width + 26);
+    const h = 38;
+    const bg = this.scene.add.graphics();
+    bg.fillStyle(COLORS.PLUM_INK, 0.22);
+    bg.fillRoundedRect(-w / 2 + 1, -h / 2 + 4, w, h, 14);
+    bg.fillStyle(bgFill, 1);
+    bg.fillRoundedRect(-w / 2, -h / 2, w, h, 14);
+    bg.lineStyle(2.8, COLORS.PLUM_INK, 1);
+    bg.strokeRoundedRect(-w / 2, -h / 2, w, h, 14);
+
+    const pop = this.scene.add
+      .container(432, 464, [bg, text])
+      .setDepth(82)
+      .setScale(0.75)
+      .setAlpha(0);
+
+    this.scene.tweens.add({
+      targets: pop,
+      y: 410,
+      scaleX: 1,
+      scaleY: 1,
+      alpha: 1,
+      duration: 240,
+      ease: 'Back.easeOut',
+      onComplete: () => {
+        this.scene.tweens.add({
+          targets: pop,
+          y: 374,
+          alpha: 0,
+          delay: 1050,
+          duration: 360,
+          ease: 'Cubic.easeIn',
+          onComplete: () => pop.destroy(),
+        });
+      },
+    });
+  }
+
+  private resetPlateVisibility(visible: boolean): void {
+    this.dragShadow.setVisible(false);
+    this.counterPlateView.setVisible(visible);
   }
 }

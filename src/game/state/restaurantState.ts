@@ -1,37 +1,220 @@
 import type {
   CustomerOrder,
+  DayPhase,
   RestaurantAction,
   RestaurantState,
   RestaurantViewMode,
 } from '../types';
 import { GAME_WIDTH } from '../constants';
+import { getCustomerById } from '../customers/customerRoster';
+import {
+  recordCustomerVisit,
+  spawnNextCustomerOrder,
+} from '../customers/customerSpawner';
+import {
+  DAY_CLOCK_CONFIG,
+  advanceDayClock,
+  formatClockMinutes,
+  getEffectiveCloseMinutes,
+  isClosingTime,
+} from '../day/dayClock';
+import {
+  createInitialDailyStats,
+  getDayReceiptSummary,
+  recordIngredientExpense,
+  recordOrderAbandonment,
+  recordOrderOutcome,
+  settleDayOperatingExpenses,
+} from '../day/dailyStats';
+import { STARTING_BALANCE, roundCurrency } from '../day/economy';
+import { PATIENCE_CONFIG } from '../patience/patienceConfig';
+import {
+  applyClarificationPatiencePenalty,
+  createCustomerPatienceState,
+  markPatienceAbandoned,
+  markPatienceFrozen,
+  tickCustomerPatience,
+} from '../patience/patienceEngine';
+import { getAbandonmentDialogue } from '../patience/patienceReactions';
+import { canServePlate } from '../prep/prepState';
+import { evaluateFuchkaPlate } from '../prep/recipeEvaluator';
+import { applyDailyEquipmentWear } from '../shop/equipmentManager';
+import {
+  createInitialShopProgress,
+  equipDecoration,
+  purchaseDecoration,
+  purchaseIngredient,
+  purchaseUpgrade,
+  repairEquipment,
+} from '../shop/shopManager';
+import type { DerivedUpgradeModifiers, ShopProgressState } from '../shop/shopTypes';
+import { computeUpgradeModifiers } from '../shop/upgradeCatalog';
+import { DEFAULT_CUSTOMER_ORDER } from './customerOrders';
+import type { SaveGameData } from './saveStorage';
 
-export const DEFAULT_CUSTOMER_ORDER: CustomerOrder = {
-  id: 1,
-  customerName: 'Clara',
-  summary: '1× Classic Crispy Fuchka · Extra Tamarind Tok',
-  requestDialogue:
-    "Hi! I've been craving your fuchka all week—can I get a classic plate with extra tangy tamarind tok?",
-  clarificationDialogue:
-    'Six crispy shells stuffed with spiced potato & chickpeas, fresh cilantro, and plenty of that sour-spicy tamarind tok!',
-  waitingDialogue:
-    'Awesome, thank you so much! Take your time—it always smells amazing in here.',
-};
+export { DEFAULT_CUSTOMER_ORDER };
+
+export function getActiveShopModifiers(
+  state: Pick<RestaurantState, 'shopProgress'>,
+): DerivedUpgradeModifiers {
+  return computeUpgradeModifiers(
+    state.shopProgress.upgradeLevels,
+    state.shopProgress.equipment,
+  );
+}
+
+function clampHappiness(value: number): number {
+  return Math.max(0, Math.min(100, Math.round(value)));
+}
+
+function isOrderActivelyWaiting(state: RestaurantState): boolean {
+  return (
+    state.dayPhase === 'open' &&
+    !state.isPaused &&
+    !state.customerPatience.abandoned &&
+    (state.orderStatus === 'pending' ||
+      state.orderStatus === 'accepted' ||
+      state.orderStatus === 'ready_to_serve')
+  );
+}
+
+function buildAbandonmentTransition(state: RestaurantState): RestaurantState {
+  if (
+    state.customerPatience.abandoned ||
+    state.orderStatus === 'abandoned' ||
+    state.orderStatus === 'reacting' ||
+    state.orderStatus === 'leaving'
+  ) {
+    return state;
+  }
+
+  const abandonedPatience = markPatienceAbandoned(state.customerPatience);
+  const nextDailyStats = recordOrderAbandonment(state.dailyStats);
+  const nextCustomerRecords = recordCustomerVisit(
+    state.customerRecords,
+    state.activeOrder.customerId,
+    'needs_work',
+    state.dayNumber,
+  );
+  const returningFromPrep =
+    state.activeView === 'prep' || state.targetView === 'prep';
+
+  return {
+    ...state,
+    orderStatus: 'abandoned',
+    dialogueStage: 'abandoned',
+    customerPatience: abandonedPatience,
+    abandonmentDialogue: getAbandonmentDialogue(
+      state.activeOrder.customerId,
+      state.activeOrder.id,
+    ),
+    preparedPlate: null,
+    evaluation: null,
+    orderEvaluated: true,
+    lastPayout: 0,
+    customerHappiness: clampHappiness(
+      state.customerHappiness + PATIENCE_CONFIG.ABANDONMENT_HAPPINESS_DELTA,
+    ),
+    dailyStats: nextDailyStats,
+    customerRecords: nextCustomerRecords,
+    targetView: 'counter',
+    isTransitioning: returningFromPrep ? true : state.isTransitioning,
+  };
+}
+
+export interface CreateStateOptions {
+  readonly initialOrder?: CustomerOrder;
+  readonly savedData?: SaveGameData;
+  readonly initialDayPhase?: DayPhase;
+  readonly upgradePatienceDecayMultiplier?: number;
+  readonly shopProgress?: ShopProgressState;
+  readonly random?: () => number;
+}
 
 export function createInitialRestaurantState(
-  order: CustomerOrder = DEFAULT_CUSTOMER_ORDER,
+  orderOrOptions?: CustomerOrder | CreateStateOptions,
 ): RestaurantState {
+  const isOrderArg =
+    orderOrOptions !== undefined &&
+    'spec' in orderOrOptions &&
+    'customerName' in orderOrOptions;
+
+  const opts: CreateStateOptions = isOrderArg
+    ? { initialOrder: orderOrOptions }
+    : (orderOrOptions ?? {});
+
+  const saved = opts.savedData;
+  const dayNumber = saved?.dayNumber ?? 1;
+  const money = saved?.money ?? STARTING_BALANCE;
+  const happiness = saved?.customerHappiness ?? 100;
+  const totalOrdersCompleted = saved?.totalOrdersCompleted ?? 0;
+  const customerRecords = saved?.customerRecords ?? {};
+  const unlocks = saved?.unlocks ?? ['classic_fuchka'];
+  const soundEnabled = saved?.settings.soundEnabled ?? true;
+  const shopProgress =
+    opts.shopProgress ?? saved?.shopProgress ?? createInitialShopProgress();
+  const modifiers = computeUpgradeModifiers(
+    shopProgress.upgradeLevels,
+    shopProgress.equipment,
+  );
+  const upgradePatienceDecayMultiplier =
+    opts.upgradePatienceDecayMultiplier ?? modifiers.patienceDecayMultiplier;
+
+  const firstOrder =
+    opts.initialOrder ??
+    spawnNextCustomerOrder({
+      orderId: totalOrdersCompleted + 1,
+      dayNumber,
+      recentCustomerIds: [],
+      visitRecords: customerRecords,
+      forceCustomerId:
+        dayNumber === 1 && totalOrdersCompleted === 0 ? 'clara' : undefined,
+      unlockedIngredients: shopProgress.unlockedIngredients,
+      foodieSpawnBonus: modifiers.foodieSpawnBonus,
+      random: opts.random,
+    });
+
+  const firstCustomer = getCustomerById(firstOrder.customerId);
+  const startMinutes = DAY_CLOCK_CONFIG.OPEN_MINUTES;
+
   return {
+    dayPhase: opts.initialDayPhase ?? 'open',
+    isPaused: false,
     activeView: 'counter',
     targetView: 'counter',
     orderStatus: 'pending',
     dialogueStage: 'initial',
     isTransitioning: false,
-    dayNumber: 1,
-    timeLabel: '12:00 PM',
-    customerHappiness: 100,
-    money: 25.0,
-    activeOrder: order,
+    dayNumber,
+    clockMinutes: startMinutes,
+    timeLabel: formatClockMinutes(startMinutes, undefined, modifiers.extraShiftMinutes),
+    isClosingTimeReached: false,
+    customerHappiness: happiness,
+    customerPatience: createCustomerPatienceState(
+      firstOrder.spec,
+      firstCustomer,
+      { upgradeDecayMultiplier: upgradePatienceDecayMultiplier },
+    ),
+    upgradePatienceDecayMultiplier,
+    abandonmentDialogue: null,
+    money: roundCurrency(money),
+    completedOrderCount: 0,
+    totalOrdersCompleted,
+    activeOrder: firstOrder,
+    preparedPlate: null,
+    evaluation: null,
+    orderEvaluated: false,
+    lastPayout: null,
+    dailyStats: createInitialDailyStats(dayNumber, money),
+    customerRecords,
+    recentCustomerIds: [firstOrder.customerId],
+    unlocks,
+    soundEnabled,
+    shopProgress,
+    isShopOpen: false,
+    activeShopTab: 'results',
+    lastCompletedDayReceipt: null,
+    lastShopFeedback: null,
   };
 }
 
@@ -41,31 +224,96 @@ export function getCameraScrollXForView(view: RestaurantViewMode): number {
 
 export function canClarifyOrder(state: RestaurantState): boolean {
   return (
+    state.dayPhase === 'open' &&
+    !state.isPaused &&
     !state.isTransitioning &&
     state.activeView === 'counter' &&
     state.orderStatus === 'pending' &&
-    state.dialogueStage === 'initial'
+    state.dialogueStage === 'initial' &&
+    !state.customerPatience.clarificationPenaltyApplied &&
+    !state.customerPatience.abandoned
   );
 }
 
 export function canAcceptOrder(state: RestaurantState): boolean {
   return (
+    state.dayPhase === 'open' &&
+    !state.isPaused &&
     !state.isTransitioning &&
     state.activeView === 'counter' &&
-    state.orderStatus === 'pending'
+    state.orderStatus === 'pending' &&
+    !state.customerPatience.abandoned
   );
 }
 
 export function canOpenPrep(state: RestaurantState): boolean {
   return (
+    state.dayPhase === 'open' &&
+    !state.isPaused &&
     !state.isTransitioning &&
     state.activeView === 'counter' &&
-    state.orderStatus === 'accepted'
+    state.orderStatus === 'accepted' &&
+    !state.customerPatience.abandoned
   );
 }
 
 export function canReturnToCounter(state: RestaurantState): boolean {
-  return !state.isTransitioning && state.activeView === 'prep';
+  return (
+    state.dayPhase === 'open' &&
+    !state.isPaused &&
+    !state.isTransitioning &&
+    state.activeView === 'prep'
+  );
+}
+
+export function canBringPlateToCounter(state: RestaurantState): boolean {
+  return (
+    state.dayPhase === 'open' &&
+    !state.isPaused &&
+    !state.isTransitioning &&
+    state.activeView === 'prep' &&
+    state.orderStatus === 'accepted' &&
+    !state.customerPatience.abandoned
+  );
+}
+
+export function canHandoffPlate(state: RestaurantState): boolean {
+  return (
+    state.dayPhase === 'open' &&
+    !state.isPaused &&
+    !state.isTransitioning &&
+    state.activeView === 'counter' &&
+    state.orderStatus === 'ready_to_serve' &&
+    !state.orderEvaluated &&
+    !state.customerPatience.abandoned &&
+    state.preparedPlate !== null
+  );
+}
+
+export function canBeginCustomerLeave(state: RestaurantState): boolean {
+  return (
+    state.dayPhase === 'open' &&
+    !state.isTransitioning &&
+    state.activeView === 'counter' &&
+    (state.orderStatus === 'reacting' || state.orderStatus === 'abandoned')
+  );
+}
+
+export function canSpawnNextCustomer(state: RestaurantState): boolean {
+  return (
+    state.dayPhase === 'open' &&
+    !state.isTransitioning &&
+    state.activeView === 'counter' &&
+    state.orderStatus === 'leaving'
+  );
+}
+
+export function canFinalizeDayEnd(state: RestaurantState): boolean {
+  return state.dayPhase === 'closing' && !state.dailyStats.settled;
+}
+
+export function canStartNextDay(state: RestaurantState): boolean {
+  return state.dayPhase === 'day_end' && state.dailyStats.settled;
 }
 
 export function transitionRestaurantState(
@@ -73,14 +321,123 @@ export function transitionRestaurantState(
   action: RestaurantAction,
 ): RestaurantState {
   switch (action.type) {
-    case 'CLARIFY_ORDER': {
-      if (!canClarifyOrder(state)) {
+    case 'FINISH_DAY_OPENING': {
+      if (state.dayPhase !== 'opening') {
         return state;
       }
       return {
         ...state,
-        dialogueStage: 'clarified',
+        dayPhase: 'open',
       };
+    }
+
+    case 'SET_PAUSED': {
+      if (state.isPaused === action.paused) {
+        return state;
+      }
+      return {
+        ...state,
+        isPaused: action.paused,
+      };
+    }
+
+    case 'TICK_CLOCK': {
+      if (state.dayPhase !== 'open' || state.isPaused) {
+        return state;
+      }
+      const modifiers = getActiveShopModifiers(state);
+      const nextMinutes = advanceDayClock(
+        state.clockMinutes,
+        action.deltaMs,
+        action.speedMultiplier ?? 1,
+        modifiers.extraShiftMinutes,
+      );
+      if (nextMinutes === state.clockMinutes) {
+        return state;
+      }
+      const closingReached = isClosingTime(
+        nextMinutes,
+        modifiers.extraShiftMinutes,
+      );
+      return {
+        ...state,
+        clockMinutes: nextMinutes,
+        timeLabel: formatClockMinutes(
+          nextMinutes,
+          undefined,
+          modifiers.extraShiftMinutes,
+        ),
+        isClosingTimeReached: closingReached,
+      };
+    }
+
+    case 'TICK_PATIENCE': {
+      if (!isOrderActivelyWaiting(state)) {
+        return state;
+      }
+      const nextPatience = tickCustomerPatience(
+        state.customerPatience,
+        action.deltaMs,
+        action.speedMultiplier ?? 1,
+      );
+      if (nextPatience === state.customerPatience) {
+        return state;
+      }
+      if (nextPatience.current <= 0) {
+        return buildAbandonmentTransition({
+          ...state,
+          customerPatience: nextPatience,
+        });
+      }
+      return {
+        ...state,
+        customerPatience: nextPatience,
+      };
+    }
+
+    case 'ABANDON_ORDER': {
+      if (state.dayPhase !== 'open') {
+        return state;
+      }
+      return buildAbandonmentTransition(state);
+    }
+
+    case 'RECORD_INGREDIENT_COST': {
+      if (state.dayPhase !== 'open' || state.isPaused) {
+        return state;
+      }
+      const modifiers = getActiveShopModifiers(state);
+      const extraMult =
+        action.ingredient === 'aloo_chola' ? modifiers.fillingCostMultiplier : 1;
+      const totalMultiplier = modifiers.ingredientCostMultiplier * extraMult;
+      const { stats, cost } = recordIngredientExpense(
+        state.dailyStats,
+        action.ingredient,
+        totalMultiplier,
+      );
+      return {
+        ...state,
+        money: roundCurrency(state.money - cost),
+        dailyStats: stats,
+      };
+    }
+
+    case 'CLARIFY_ORDER': {
+      if (!canClarifyOrder(state)) {
+        return state;
+      }
+      const { patience: penalizedPatience } = applyClarificationPatiencePenalty(
+        state.customerPatience,
+      );
+      const nextState: RestaurantState = {
+        ...state,
+        dialogueStage: 'clarified',
+        customerPatience: penalizedPatience,
+      };
+      if (penalizedPatience.current <= 0) {
+        return buildAbandonmentTransition(nextState);
+      }
+      return nextState;
     }
 
     case 'ACCEPT_ORDER': {
@@ -115,6 +472,356 @@ export function transitionRestaurantState(
         ...state,
         targetView: 'counter',
         isTransitioning: true,
+      };
+    }
+
+    case 'BRING_PLATE_TO_COUNTER': {
+      if (!canBringPlateToCounter(state) || !canServePlate(action.plate)) {
+        return state;
+      }
+      // Pressing Serve brings the finished plate back to the counter without resetting patience or paying yet
+      return {
+        ...state,
+        orderStatus: 'ready_to_serve',
+        dialogueStage: 'ready_to_serve',
+        preparedPlate: action.plate,
+        evaluation: null,
+        orderEvaluated: false,
+        lastPayout: null,
+        targetView: 'counter',
+        isTransitioning: true,
+      };
+    }
+
+    case 'HANDOFF_PLATE': {
+      if (!canHandoffPlate(state) || !state.preparedPlate) {
+        return state;
+      }
+      const modifiers = getActiveShopModifiers(state);
+      const evaluation = evaluateFuchkaPlate(
+        state.preparedPlate,
+        state.activeOrder.spec,
+        state.activeOrder.customerName,
+        state.activeOrder.id,
+        state.activeOrder.customerId,
+        state.customerPatience.tier,
+        {
+          fillingBonusPerPlate: modifiers.fillingBonusPerPlate,
+          tipBonusRatio: modifiers.tipBonusRatio,
+        },
+      );
+      const nextDailyStats = recordOrderOutcome(state.dailyStats, evaluation);
+      const nextCustomerRecords = recordCustomerVisit(
+        state.customerRecords,
+        state.activeOrder.customerId,
+        evaluation.tier,
+        state.dayNumber,
+      );
+
+      return {
+        ...state,
+        orderStatus: 'reacting',
+        dialogueStage: 'reacting',
+        customerPatience: markPatienceFrozen(state.customerPatience, true),
+        evaluation,
+        orderEvaluated: true,
+        lastPayout: evaluation.totalPayout,
+        money: roundCurrency(state.money + evaluation.totalPayout),
+        customerHappiness: clampHappiness(
+          state.customerHappiness + evaluation.satisfactionDelta,
+        ),
+        dailyStats: nextDailyStats,
+        customerRecords: nextCustomerRecords,
+      };
+    }
+
+    case 'BEGIN_CUSTOMER_LEAVE': {
+      if (!canBeginCustomerLeave(state)) {
+        return state;
+      }
+      return {
+        ...state,
+        orderStatus: 'leaving',
+        dialogueStage: 'leaving',
+        preparedPlate: null,
+      };
+    }
+
+    case 'SPAWN_NEXT_CUSTOMER': {
+      if (!canSpawnNextCustomer(state)) {
+        return state;
+      }
+      const modifiers = getActiveShopModifiers(state);
+      const wasCompleted = !state.customerPatience.abandoned;
+      const nextCompletedCount =
+        state.completedOrderCount + (wasCompleted ? 1 : 0);
+      const nextTotalOrders =
+        state.totalOrdersCompleted + (wasCompleted ? 1 : 0);
+
+      // Once closing time is reached, do NOT spawn new customers—close the shift cleanly!
+      if (
+        state.isClosingTimeReached ||
+        isClosingTime(state.clockMinutes, modifiers.extraShiftMinutes)
+      ) {
+        return {
+          ...state,
+          dayPhase: 'closing',
+          completedOrderCount: nextCompletedCount,
+          totalOrdersCompleted: nextTotalOrders,
+          abandonmentDialogue: null,
+          preparedPlate: null,
+          evaluation: null,
+          orderEvaluated: false,
+          lastPayout: null,
+        };
+      }
+
+      const nextOrder = spawnNextCustomerOrder({
+        orderId: state.activeOrder.id + 1,
+        dayNumber: state.dayNumber,
+        recentCustomerIds: state.recentCustomerIds,
+        visitRecords: state.customerRecords,
+        unlockedIngredients: state.shopProgress.unlockedIngredients,
+        foodieSpawnBonus: modifiers.foodieSpawnBonus,
+        random: action.random,
+      });
+
+      const nextCustomer = getCustomerById(nextOrder.customerId);
+      const nextRecent = [
+        ...state.recentCustomerIds.slice(-4),
+        nextOrder.customerId,
+      ];
+
+      return {
+        ...state,
+        orderStatus: 'pending',
+        dialogueStage: 'initial',
+        completedOrderCount: nextCompletedCount,
+        totalOrdersCompleted: nextTotalOrders,
+        activeOrder: nextOrder,
+        customerPatience: createCustomerPatienceState(
+          nextOrder.spec,
+          nextCustomer,
+          { upgradeDecayMultiplier: state.upgradePatienceDecayMultiplier },
+        ),
+        abandonmentDialogue: null,
+        recentCustomerIds: nextRecent,
+        preparedPlate: null,
+        evaluation: null,
+        orderEvaluated: false,
+        lastPayout: null,
+      };
+    }
+
+    case 'FINALIZE_DAY_END': {
+      if (!canFinalizeDayEnd(state)) {
+        return state;
+      }
+      const modifiers = getActiveShopModifiers(state);
+      const { stats: settledStats, rentDeducted } = settleDayOperatingExpenses(
+        state.dailyStats,
+      );
+      const closingMoney = roundCurrency(state.money - rentDeducted);
+      const frozenReceipt = getDayReceiptSummary(settledStats, closingMoney);
+      const wornEquipment = applyDailyEquipmentWear(
+        state.shopProgress.equipment,
+        settledStats,
+      );
+      const closeMinutes = getEffectiveCloseMinutes(modifiers.extraShiftMinutes);
+
+      return {
+        ...state,
+        dayPhase: 'day_end',
+        money: closingMoney,
+        dailyStats: settledStats,
+        lastCompletedDayReceipt: frozenReceipt,
+        isShopOpen: false,
+        activeShopTab: 'results',
+        lastShopFeedback: null,
+        shopProgress: {
+          ...state.shopProgress,
+          equipment: wornEquipment,
+        },
+        clockMinutes: closeMinutes,
+        timeLabel: formatClockMinutes(
+          closeMinutes,
+          undefined,
+          modifiers.extraShiftMinutes,
+        ),
+        isClosingTimeReached: true,
+      };
+    }
+
+    case 'OPEN_AFTER_HOURS_SHOP': {
+      if (state.dayPhase !== 'day_end') {
+        return state;
+      }
+      return {
+        ...state,
+        isShopOpen: true,
+        activeShopTab: action.tab ?? 'results',
+        lastShopFeedback: null,
+      };
+    }
+
+    case 'SET_SHOP_TAB': {
+      if (!state.isShopOpen) {
+        return state;
+      }
+      return {
+        ...state,
+        activeShopTab: action.tab,
+      };
+    }
+
+    case 'PURCHASE_UPGRADE': {
+      if (state.dayPhase !== 'day_end') {
+        return state;
+      }
+      const outcome = purchaseUpgrade(
+        state.money,
+        state.shopProgress,
+        action.upgradeId,
+        state.dayNumber,
+      );
+      const nextModifiers = computeUpgradeModifiers(
+        outcome.shopProgress.upgradeLevels,
+        outcome.shopProgress.equipment,
+      );
+      return {
+        ...state,
+        money: outcome.money,
+        shopProgress: outcome.shopProgress,
+        upgradePatienceDecayMultiplier: nextModifiers.patienceDecayMultiplier,
+        lastShopFeedback: outcome.message,
+      };
+    }
+
+    case 'PURCHASE_INGREDIENT': {
+      if (state.dayPhase !== 'day_end') {
+        return state;
+      }
+      const outcome = purchaseIngredient(
+        state.money,
+        state.shopProgress,
+        action.ingredientId,
+        state.dayNumber,
+      );
+      return {
+        ...state,
+        money: outcome.money,
+        shopProgress: outcome.shopProgress,
+        lastShopFeedback: outcome.message,
+      };
+    }
+
+    case 'PURCHASE_DECORATION': {
+      if (state.dayPhase !== 'day_end') {
+        return state;
+      }
+      const outcome = purchaseDecoration(
+        state.money,
+        state.shopProgress,
+        action.decorationId,
+        state.dayNumber,
+      );
+      return {
+        ...state,
+        money: outcome.money,
+        shopProgress: outcome.shopProgress,
+        lastShopFeedback: outcome.message,
+      };
+    }
+
+    case 'EQUIP_DECORATION': {
+      if (state.dayPhase !== 'day_end') {
+        return state;
+      }
+      const outcome = equipDecoration(
+        state.money,
+        state.shopProgress,
+        action.decorationId,
+      );
+      return {
+        ...state,
+        shopProgress: outcome.shopProgress,
+        lastShopFeedback: outcome.message,
+      };
+    }
+
+    case 'REPAIR_EQUIPMENT': {
+      if (state.dayPhase !== 'day_end') {
+        return state;
+      }
+      const outcome = repairEquipment(
+        state.money,
+        state.shopProgress,
+        action.equipmentId,
+        state.dayNumber,
+      );
+      return {
+        ...state,
+        money: outcome.money,
+        shopProgress: outcome.shopProgress,
+        lastShopFeedback: outcome.message,
+      };
+    }
+
+    case 'START_NEXT_DAY': {
+      if (!canStartNextDay(state)) {
+        return state;
+      }
+      const modifiers = getActiveShopModifiers(state);
+      const nextDayNumber = state.dayNumber + 1;
+      const startMinutes = DAY_CLOCK_CONFIG.OPEN_MINUTES;
+      const nextOrder = spawnNextCustomerOrder({
+        orderId: state.activeOrder.id + 1,
+        dayNumber: nextDayNumber,
+        recentCustomerIds: state.recentCustomerIds,
+        visitRecords: state.customerRecords,
+        unlockedIngredients: state.shopProgress.unlockedIngredients,
+        foodieSpawnBonus: modifiers.foodieSpawnBonus,
+        random: action.random,
+      });
+      const nextCustomer = getCustomerById(nextOrder.customerId);
+
+      return {
+        ...state,
+        dayPhase: 'opening',
+        isPaused: false,
+        isShopOpen: false,
+        lastShopFeedback: null,
+        activeView: 'counter',
+        targetView: 'counter',
+        orderStatus: 'pending',
+        dialogueStage: 'initial',
+        isTransitioning: false,
+        dayNumber: nextDayNumber,
+        clockMinutes: startMinutes,
+        timeLabel: formatClockMinutes(
+          startMinutes,
+          undefined,
+          modifiers.extraShiftMinutes,
+        ),
+        isClosingTimeReached: false,
+        completedOrderCount: 0,
+        activeOrder: nextOrder,
+        upgradePatienceDecayMultiplier: modifiers.patienceDecayMultiplier,
+        customerPatience: createCustomerPatienceState(
+          nextOrder.spec,
+          nextCustomer,
+          { upgradeDecayMultiplier: modifiers.patienceDecayMultiplier },
+        ),
+        abandonmentDialogue: null,
+        recentCustomerIds: [
+          ...state.recentCustomerIds.slice(-3),
+          nextOrder.customerId,
+        ],
+        preparedPlate: null,
+        evaluation: null,
+        orderEvaluated: false,
+        lastPayout: null,
+        dailyStats: createInitialDailyStats(nextDayNumber, state.money),
       };
     }
 

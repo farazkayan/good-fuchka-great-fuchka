@@ -1,0 +1,365 @@
+import { formatTaka, roundCurrency } from '../day/economy';
+import {
+  DECORATION_CATALOG_BY_ID,
+  createInitialEquippedDecorations,
+  createInitialOwnedDecorations,
+} from './decorationCatalog';
+import {
+  EQUIPMENT_CATALOG_BY_ID,
+  createInitialEquipmentState,
+  isEquipmentNeedingRepair,
+} from './equipmentManager';
+import {
+  INGREDIENT_CATALOG_BY_ID,
+  createInitialUnlockedIngredients,
+} from './ingredientCatalog';
+import type {
+  DecorationId,
+  EquipmentId,
+  PlayableIngredientId,
+  ShopActionOutcome,
+  ShopIngredientId,
+  ShopProgressState,
+  ShopTransactionRecord,
+  UpgradeId,
+} from './shopTypes';
+import {
+  UPGRADE_CATALOG_BY_ID,
+  createInitialUpgradeLevels,
+  getNextUpgradeTier,
+} from './upgradeCatalog';
+
+export function createInitialShopProgress(): ShopProgressState {
+  return {
+    upgradeLevels: createInitialUpgradeLevels(),
+    unlockedIngredients: createInitialUnlockedIngredients(),
+    ownedDecorations: createInitialOwnedDecorations(),
+    equippedDecorations: createInitialEquippedDecorations(),
+    equipment: createInitialEquipmentState(),
+    transactions: [],
+  };
+}
+
+function appendTransaction(
+  existing: readonly ShopTransactionRecord[],
+  record: ShopTransactionRecord,
+): readonly ShopTransactionRecord[] {
+  const next = [...existing, record];
+  return next.length > 40 ? next.slice(next.length - 40) : next;
+}
+
+export function purchaseUpgrade(
+  money: number,
+  shopProgress: ShopProgressState,
+  upgradeId: UpgradeId,
+  dayNumber: number,
+): ShopActionOutcome {
+  const def = UPGRADE_CATALOG_BY_ID[upgradeId];
+  if (!def) {
+    return {
+      ok: false,
+      reason: 'unknown_item',
+      message: 'Upgrade not found.',
+      money,
+      shopProgress,
+    };
+  }
+
+  const currentLevel = shopProgress.upgradeLevels[upgradeId] ?? 0;
+  const nextTier = getNextUpgradeTier(upgradeId, currentLevel);
+  if (!nextTier) {
+    return {
+      ok: false,
+      reason: 'max_level',
+      message: `${def.name} is already at maximum level.`,
+      money,
+      shopProgress,
+    };
+  }
+
+  if (roundCurrency(money) < nextTier.cost) {
+    return {
+      ok: false,
+      reason: 'insufficient_funds',
+      message: `Need ${formatTaka(nextTier.cost)} to upgrade ${def.name}.`,
+      money,
+      shopProgress,
+    };
+  }
+
+  const nextMoney = roundCurrency(money - nextTier.cost);
+  const nextProgress: ShopProgressState = {
+    ...shopProgress,
+    upgradeLevels: {
+      ...shopProgress.upgradeLevels,
+      [upgradeId]: nextTier.level,
+    },
+    transactions: appendTransaction(shopProgress.transactions, {
+      id: `upg_${upgradeId}_lv${nextTier.level}_d${dayNumber}`,
+      dayNumber,
+      category: 'upgrade',
+      itemId: upgradeId,
+      label: `${def.name} Lv.${nextTier.level}`,
+      amount: nextTier.cost,
+    }),
+  };
+
+  return {
+    ok: true,
+    message: `Upgraded ${def.name} to Lv.${nextTier.level}!`,
+    money: nextMoney,
+    shopProgress: nextProgress,
+  };
+}
+
+export function purchaseIngredient(
+  money: number,
+  shopProgress: ShopProgressState,
+  ingredientId: ShopIngredientId,
+  dayNumber: number,
+): ShopActionOutcome {
+  const def = INGREDIENT_CATALOG_BY_ID[ingredientId];
+  if (!def) {
+    return {
+      ok: false,
+      reason: 'unknown_item',
+      message: 'Ingredient not found.',
+      money,
+      shopProgress,
+    };
+  }
+
+  if (!def.playable) {
+    return {
+      ok: false,
+      reason: 'not_purchasable',
+      message: def.storyLockNote ?? `${def.name} unlocks later in the story.`,
+      money,
+      shopProgress,
+    };
+  }
+
+  const playableId = ingredientId as PlayableIngredientId;
+  if (shopProgress.unlockedIngredients.includes(playableId)) {
+    return {
+      ok: false,
+      reason: 'already_owned',
+      message: `${def.name} is already unlocked.`,
+      money,
+      shopProgress,
+    };
+  }
+
+  if (roundCurrency(money) < def.unlockCost) {
+    return {
+      ok: false,
+      reason: 'insufficient_funds',
+      message: `Need ${formatTaka(def.unlockCost)} to unlock ${def.name}.`,
+      money,
+      shopProgress,
+    };
+  }
+
+  const nextMoney = roundCurrency(money - def.unlockCost);
+  const nextProgress: ShopProgressState = {
+    ...shopProgress,
+    unlockedIngredients: [...shopProgress.unlockedIngredients, playableId],
+    transactions: appendTransaction(shopProgress.transactions, {
+      id: `ing_${playableId}_d${dayNumber}`,
+      dayNumber,
+      category: 'ingredient',
+      itemId: playableId,
+      label: `Unlocked ${def.name}`,
+      amount: def.unlockCost,
+    }),
+  };
+
+  return {
+    ok: true,
+    message: `${def.name} unlocked for tomorrow's kitchen!`,
+    money: nextMoney,
+    shopProgress: nextProgress,
+  };
+}
+
+export function purchaseDecoration(
+  money: number,
+  shopProgress: ShopProgressState,
+  decorationId: DecorationId,
+  dayNumber: number,
+): ShopActionOutcome {
+  const def = DECORATION_CATALOG_BY_ID[decorationId];
+  if (!def) {
+    return {
+      ok: false,
+      reason: 'unknown_item',
+      message: 'Decoration not found.',
+      money,
+      shopProgress,
+    };
+  }
+
+  if (shopProgress.ownedDecorations.includes(decorationId)) {
+    return {
+      ok: false,
+      reason: 'already_owned',
+      message: `${def.name} is already owned.`,
+      money,
+      shopProgress,
+    };
+  }
+
+  if (roundCurrency(money) < def.cost) {
+    return {
+      ok: false,
+      reason: 'insufficient_funds',
+      message: `Need ${formatTaka(def.cost)} to buy ${def.name}.`,
+      money,
+      shopProgress,
+    };
+  }
+
+  const nextMoney = roundCurrency(money - def.cost);
+  const nextProgress: ShopProgressState = {
+    ...shopProgress,
+    ownedDecorations: [...shopProgress.ownedDecorations, decorationId],
+    // Equip immediately on purchase so players get instant satisfaction and can toggle anytime
+    equippedDecorations: {
+      ...shopProgress.equippedDecorations,
+      [def.category]: decorationId,
+    },
+    transactions: appendTransaction(shopProgress.transactions, {
+      id: `dec_${decorationId}_d${dayNumber}`,
+      dayNumber,
+      category: 'decoration',
+      itemId: decorationId,
+      label: `Bought ${def.name}`,
+      amount: def.cost,
+    }),
+  };
+
+  return {
+    ok: true,
+    message: `Bought & equipped ${def.name}!`,
+    money: nextMoney,
+    shopProgress: nextProgress,
+  };
+}
+
+export function equipDecoration(
+  money: number,
+  shopProgress: ShopProgressState,
+  decorationId: DecorationId,
+): ShopActionOutcome {
+  const def = DECORATION_CATALOG_BY_ID[decorationId];
+  if (!def) {
+    return {
+      ok: false,
+      reason: 'unknown_item',
+      message: 'Decoration not found.',
+      money,
+      shopProgress,
+    };
+  }
+
+  if (!shopProgress.ownedDecorations.includes(decorationId)) {
+    return {
+      ok: false,
+      reason: 'not_owned',
+      message: `Purchase ${def.name} before equipping it.`,
+      money,
+      shopProgress,
+    };
+  }
+
+  if (shopProgress.equippedDecorations[def.category] === decorationId) {
+    return {
+      ok: true,
+      message: `${def.name} is already equipped.`,
+      money,
+      shopProgress,
+    };
+  }
+
+  const nextProgress: ShopProgressState = {
+    ...shopProgress,
+    equippedDecorations: {
+      ...shopProgress.equippedDecorations,
+      [def.category]: decorationId,
+    },
+  };
+
+  return {
+    ok: true,
+    message: `Equipped ${def.name}!`,
+    money,
+    shopProgress: nextProgress,
+  };
+}
+
+export function repairEquipment(
+  money: number,
+  shopProgress: ShopProgressState,
+  equipmentId: EquipmentId,
+  dayNumber: number,
+): ShopActionOutcome {
+  const def = EQUIPMENT_CATALOG_BY_ID[equipmentId];
+  const entry = shopProgress.equipment[equipmentId];
+  if (!def || !entry) {
+    return {
+      ok: false,
+      reason: 'unknown_item',
+      message: 'Equipment unit not found.',
+      money,
+      shopProgress,
+    };
+  }
+
+  if (!isEquipmentNeedingRepair(entry)) {
+    return {
+      ok: false,
+      reason: 'not_needed',
+      message: `${def.name} is already in good condition.`,
+      money,
+      shopProgress,
+    };
+  }
+
+  if (roundCurrency(money) < def.repairCost) {
+    return {
+      ok: false,
+      reason: 'insufficient_funds',
+      message: `Need ${formatTaka(def.repairCost)} to repair ${def.name}.`,
+      money,
+      shopProgress,
+    };
+  }
+
+  const nextMoney = roundCurrency(money - def.repairCost);
+  const nextProgress: ShopProgressState = {
+    ...shopProgress,
+    equipment: {
+      ...shopProgress.equipment,
+      [equipmentId]: {
+        ...entry,
+        condition: 100,
+        totalRepairs: entry.totalRepairs + 1,
+      },
+    },
+    transactions: appendTransaction(shopProgress.transactions, {
+      id: `rep_${equipmentId}_d${dayNumber}_${entry.totalRepairs + 1}`,
+      dayNumber,
+      category: 'repair',
+      itemId: equipmentId,
+      label: `Repaired ${def.name}`,
+      amount: def.repairCost,
+    }),
+  };
+
+  return {
+    ok: true,
+    message: `${def.name} restored to 100%!`,
+    money: nextMoney,
+    shopProgress: nextProgress,
+  };
+}

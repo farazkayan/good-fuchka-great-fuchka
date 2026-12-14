@@ -1,20 +1,32 @@
 import Phaser from 'phaser';
 import { ASSET_KEYS } from '../assets/assetManifest';
 import { COLORS, GAME_HEIGHT, GAME_WIDTH } from '../constants';
+import type { DecorationCategory, DecorationId } from '../shop/shopTypes';
 import { uiSound } from '../utils/audio';
 
 /**
  * Renders the modern Bengali fuchka cafe customer-counter environment in cleanly
- * separated depth layers:
+ * separated depth layers, dynamically reflecting equipped decorations from the After-Hours Shop:
  *   - Depth 5:  Illustrated sunlit dining room looking out to the pastel street.
  *   - Depth 8:  Warm gentle ambient pendant-lamp glows.
+ *   - Depth 10-12: Equipped interior/exterior/tabletop decorations (Rickshaw Frame, Marigold Garland, Lanterns, Vases).
  *   - Depth 20: Customer character (rendered separately by CustomerSprite).
  *   - Depth 30: Foreground cream-terrazzo & oak service counter with glass fuchka showcase.
- *   - Depth 32: Interactive foreground props (POS tablet, glass tip jar, spice & bell caddy).
+ *   - Depth 31: Optional woven Jamdani counter runner + prop contact shadows.
+ *   - Depth 32: Interactive foreground props (POS tablet, glass/brass tip pot, spice & bell caddy).
  */
 export class RestaurantBackdrop {
   private readonly scene: Phaser.Scene;
   private readonly offsetX: number;
+  private tipJarSprite!: Phaser.GameObjects.Image;
+  private tipJarBaseScale = 0.41;
+
+  // Dynamic equipped decoration layers
+  private rickshawFrameGroup!: Phaser.GameObjects.Container;
+  private marigoldGarlandSprite!: Phaser.GameObjects.Image;
+  private warmLanternsGroup!: Phaser.GameObjects.Container;
+  private jamdaniRunner!: Phaser.GameObjects.Graphics;
+  private tableFlowerVases!: Phaser.GameObjects.Graphics;
 
   public constructor(scene: Phaser.Scene, offsetX = 0) {
     this.scene = scene;
@@ -22,7 +34,38 @@ export class RestaurantBackdrop {
 
     this.buildDiningRoomBackground();
     this.buildPendantLampGlows();
+    this.buildDynamicDecorationLayers();
     this.buildForegroundCounterAndProps();
+  }
+
+  public applyDecorations(
+    equipped: Readonly<Record<DecorationCategory, DecorationId>>,
+  ): void {
+    this.rickshawFrameGroup.setVisible(
+      equipped.interior === 'interior_rickshaw_frame',
+    );
+    this.marigoldGarlandSprite.setVisible(
+      equipped.interior === 'interior_marigold_garland',
+    );
+    this.warmLanternsGroup.setVisible(
+      equipped.exterior === 'exterior_warm_lanterns',
+    );
+    this.jamdaniRunner.setVisible(
+      equipped.counter === 'counter_jamdani_runner',
+    );
+    this.tableFlowerVases.setVisible(
+      equipped.tabletop === 'tabletop_flower_vase',
+    );
+
+    const useBrassTipPot = equipped.counter === 'counter_brass_tip_jar';
+    const nextTipKey = useBrassTipPot
+      ? ASSET_KEYS.SHOP_DECO_BRASS_TIP_JAR
+      : ASSET_KEYS.COUNTER_TIP_JAR;
+    this.tipJarBaseScale = useBrassTipPot ? 0.47 : 0.41;
+    if (this.tipJarSprite.texture.key !== nextTipKey) {
+      this.tipJarSprite.setTexture(nextTipKey);
+    }
+    this.tipJarSprite.setScale(this.tipJarBaseScale);
   }
 
   private buildDiningRoomBackground(): void {
@@ -34,7 +77,6 @@ export class RestaurantBackdrop {
   }
 
   private buildPendantLampGlows(): void {
-    // Soft sunlit warmth beneath the 5 illustrated pendant lamps along the ceiling
     const lampSpots: readonly [number, number, number][] = [
       [270, 178, 0],
       [386, 212, 420],
@@ -62,74 +104,172 @@ export class RestaurantBackdrop {
     }
   }
 
+  private buildDynamicDecorationLayers(): void {
+    const ox = this.offsetX;
+
+    // 1. Interior: Framed Dhaka Rickshaw Art mounted cleanly on the right sunlit cafe wall
+    const frameShadow = this.scene.add.rectangle(4, 6, 174, 138, COLORS.PLUM_INK, 0.22);
+    const frameSprite = this.scene.add
+      .image(0, 0, ASSET_KEYS.SHOP_DECO_RICKSHAW_FRAME)
+      .setScale(0.5);
+    this.rickshawFrameGroup = this.scene.add
+      .container(ox + 1152, 232, [frameShadow, frameSprite])
+      .setDepth(11)
+      .setVisible(false);
+
+    // 2. Interior: Festive Marigold & Mango-Leaf Toran draped across the upper dining beams
+    this.marigoldGarlandSprite = this.scene.add
+      .image(ox + 640, 114, ASSET_KEYS.SHOP_DECO_MARIGOLD_GARLAND)
+      .setOrigin(0.5, 0.5)
+      .setScale(0.92)
+      .setDepth(12)
+      .setVisible(false);
+
+    // 3. Exterior: Festive Bengal Street Lanterns hanging cleanly inside the sunlit storefront archway
+    const lanternGlow = this.scene.add.graphics();
+    lanternGlow.fillStyle(0xffcb74, 0.22);
+    lanternGlow.fillCircle(0, 18, 86);
+    const lanternImg = this.scene.add
+      .image(0, 0, ASSET_KEYS.SHOP_DECO_WARM_LANTERNS)
+      .setScale(0.42);
+    this.warmLanternsGroup = this.scene.add
+      .container(ox + 640, 206, [lanternGlow, lanternImg])
+      .setDepth(10)
+      .setVisible(false);
+
+    // 4. Counter: Woven Crimson & Cream Dhaka Jamdani Textile Runner along the serving counter
+    this.jamdaniRunner = this.scene.add.graphics().setDepth(31).setVisible(false);
+    const runnerX = ox + 468;
+    const runnerY = 508;
+    const runnerW = 468;
+    const runnerH = 56;
+    this.jamdaniRunner.fillStyle(COLORS.PLUM_INK, 0.16);
+    this.jamdaniRunner.fillRoundedRect(runnerX + 2, runnerY + 4, runnerW, runnerH, 10);
+    this.jamdaniRunner.fillStyle(0xb64342, 0.94);
+    this.jamdaniRunner.fillRoundedRect(runnerX, runnerY, runnerW, runnerH, 10);
+    this.jamdaniRunner.lineStyle(2.4, COLORS.PLUM_INK, 0.92);
+    this.jamdaniRunner.strokeRoundedRect(runnerX, runnerY, runnerW, runnerH, 10);
+    // Cream woven Jamdani geometric diamond border motif
+    this.jamdaniRunner.lineStyle(1.8, 0xfdf2dc, 0.85);
+    this.jamdaniRunner.strokeRoundedRect(
+      runnerX + 7,
+      runnerY + 6,
+      runnerW - 14,
+      runnerH - 12,
+      6,
+    );
+    this.jamdaniRunner.fillStyle(0xf8cf7d, 0.92);
+    for (let dx = runnerX + 28; dx < runnerX + runnerW - 24; dx += 36) {
+      const cy = runnerY + runnerH / 2;
+      this.jamdaniRunner.fillPoints(
+        [
+          new Phaser.Math.Vector2(dx, cy - 8),
+          new Phaser.Math.Vector2(dx + 8, cy),
+          new Phaser.Math.Vector2(dx, cy + 8),
+          new Phaser.Math.Vector2(dx - 8, cy),
+        ],
+        true,
+      );
+    }
+
+    // 5. Tabletop: Hand-drawn Terracotta Marigold Bud Vases brightening the dining room tables
+    this.tableFlowerVases = this.scene.add.graphics().setDepth(11).setVisible(false);
+    const tableSpots: readonly [number, number][] = [
+      [ox + 545, 368],
+      [ox + 802, 372],
+      [ox + 960, 344],
+    ];
+    for (const [vx, vy] of tableSpots) {
+      // Soft contact shadow
+      this.tableFlowerVases.fillStyle(COLORS.PLUM_INK, 0.18);
+      this.tableFlowerVases.fillEllipse(vx, vy + 9, 20, 7);
+      // Tiny terracotta pot
+      this.tableFlowerVases.fillStyle(0xc86442, 1);
+      this.tableFlowerVases.fillRoundedRect(vx - 7, vy - 7, 14, 16, 4);
+      this.tableFlowerVases.lineStyle(1.8, COLORS.PLUM_INK, 1);
+      this.tableFlowerVases.strokeRoundedRect(vx - 7, vy - 7, 14, 16, 4);
+      // Leaf sprigs
+      this.tableFlowerVases.fillStyle(0x4f944f, 1);
+      this.tableFlowerVases.fillEllipse(vx - 6, vy - 11, 9, 5);
+      this.tableFlowerVases.fillEllipse(vx + 6, vy - 11, 9, 5);
+      // Marigold blooms
+      this.tableFlowerVases.fillStyle(0xf39c2b, 1);
+      this.tableFlowerVases.fillCircle(vx, vy - 15, 6.2);
+      this.tableFlowerVases.fillStyle(0xffc952, 1);
+      this.tableFlowerVases.fillCircle(vx - 4, vy - 12, 4.2);
+      this.tableFlowerVases.fillCircle(vx + 4, vy - 12, 4.2);
+      this.tableFlowerVases.lineStyle(1.4, COLORS.PLUM_INK, 0.9);
+      this.tableFlowerVases.strokeCircle(vx, vy - 15, 6.2);
+    }
+  }
+
   private buildForegroundCounterAndProps(): void {
     const ox = this.offsetX;
 
-    // Separate foreground service counter layer (occludes customer lower torso at depth 20)
-    // Natural aspect 1280x295 -> scaled to 1280x228 anchored flush at y=720 (counter rim at y=492)
     this.scene.add
       .image(ox, GAME_HEIGHT, ASSET_KEYS.COUNTER_SLAB_FG)
       .setOrigin(0, 1)
       .setDisplaySize(GAME_WIDTH, 228)
       .setDepth(30);
 
-    // Subtle grounded contact shadows on the cream-terrazzo countertop
     const shadows = this.scene.add.graphics().setDepth(31);
     shadows.fillStyle(COLORS.PLUM_INK, 0.16);
     shadows.fillEllipse(ox + 114, 594, 152, 22);
     shadows.fillEllipse(ox + 430, 588, 74, 16);
     shadows.fillEllipse(ox + 1166, 582, 146, 20);
 
-    // Left counter prop: Compact modern POS tablet register + card reader
     const posRegister = this.scene.add
       .image(ox + 114, 598, ASSET_KEYS.COUNTER_POS_REGISTER)
       .setOrigin(0.5, 1)
       .setScale(0.47)
       .setDepth(32);
 
-    // Left-center counter prop: Clear glass tip jar beside the customer
-    const tipJar = this.scene.add
+    this.tipJarSprite = this.scene.add
       .image(ox + 430, 592, ASSET_KEYS.COUNTER_TIP_JAR)
       .setOrigin(0.5, 1)
-      .setScale(0.41)
+      .setScale(this.tipJarBaseScale)
       .setDepth(32);
 
-    // Far-right counter prop: Wood condiment caddy with chili flakes, pink salt, napkins & bell
     const spiceCaddy = this.scene.add
       .image(ox + 1166, 584, ASSET_KEYS.COUNTER_SPICE_CADDY)
       .setOrigin(0.5, 1)
       .setScale(0.45)
       .setDepth(32);
 
-    // Tactile micro-interactions on counter props so the shop feels cozy and alive
     const interactiveProps: readonly {
       sprite: Phaser.GameObjects.Image;
-      baseScale: number;
+      getBaseScale: () => number;
       wiggleAngle: number;
     }[] = [
-      { sprite: posRegister, baseScale: 0.47, wiggleAngle: 0 },
-      { sprite: tipJar, baseScale: 0.41, wiggleAngle: 4 },
-      { sprite: spiceCaddy, baseScale: 0.45, wiggleAngle: -2.5 },
+      { sprite: posRegister, getBaseScale: () => 0.47, wiggleAngle: 0 },
+      {
+        sprite: this.tipJarSprite,
+        getBaseScale: () => this.tipJarBaseScale,
+        wiggleAngle: 4,
+      },
+      { sprite: spiceCaddy, getBaseScale: () => 0.45, wiggleAngle: -2.5 },
     ];
 
     for (const item of interactiveProps) {
       item.sprite.setInteractive({ useHandCursor: true });
 
       item.sprite.on('pointerover', () => {
+        const base = item.getBaseScale();
         this.scene.tweens.killTweensOf(item.sprite);
         this.scene.tweens.add({
           targets: item.sprite,
-          scale: item.baseScale * 1.035,
+          scale: base * 1.035,
           duration: 120,
           ease: 'Cubic.easeOut',
         });
       });
 
       item.sprite.on('pointerout', () => {
+        const base = item.getBaseScale();
         this.scene.tweens.killTweensOf(item.sprite);
         this.scene.tweens.add({
           targets: item.sprite,
-          scale: item.baseScale,
+          scale: base,
           angle: 0,
           duration: 130,
           ease: 'Cubic.easeOut',
@@ -137,18 +277,19 @@ export class RestaurantBackdrop {
       });
 
       item.sprite.on('pointerdown', () => {
+        const base = item.getBaseScale();
         uiSound.playTap();
         this.scene.tweens.killTweensOf(item.sprite);
         this.scene.tweens.add({
           targets: item.sprite,
-          scaleX: item.baseScale * 1.06,
-          scaleY: item.baseScale * 0.94,
+          scaleX: base * 1.06,
+          scaleY: base * 0.94,
           angle: item.wiggleAngle,
           duration: 95,
           yoyo: true,
           ease: 'Back.easeOut',
           onComplete: () => {
-            item.sprite.setScale(item.baseScale).setAngle(0);
+            item.sprite.setScale(item.getBaseScale()).setAngle(0);
           },
         });
       });

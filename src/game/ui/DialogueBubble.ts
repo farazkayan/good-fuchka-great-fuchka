@@ -15,7 +15,7 @@ export interface DialogueBubbleOptions {
 export interface DialogueBubbleUpdate {
   speakerName: string;
   dialogue: string;
-  primaryLabel: string;
+  primaryLabel?: string;
   secondaryLabel?: string;
   enabled: boolean;
 }
@@ -261,7 +261,7 @@ export class DialogueBubble extends Phaser.GameObjects.Container {
     scene.add.existing(this);
 
     this.lastDialogue = options.dialogue;
-    this.layoutButtons(Boolean(options.secondaryLabel));
+    this.layoutButtons(Boolean(options.primaryLabel), Boolean(options.secondaryLabel));
 
     // Cozy pop-in entrance after the customer steps up to the counter
     this.setScale(0.92);
@@ -275,6 +275,43 @@ export class DialogueBubble extends Phaser.GameObjects.Container {
       duration: 240,
       ease: 'Back.easeOut',
     });
+  }
+
+  public setBubbleVisible(visible: boolean, animate = true): void {
+    this.scene.tweens.killTweensOf(this);
+    if (!animate) {
+      this.setVisible(visible);
+      this.setAlpha(visible ? 1 : 0);
+      this.setScale(visible ? 1 : 0.92);
+      return;
+    }
+
+    if (visible) {
+      this.setVisible(true);
+      this.setScale(0.92);
+      this.setAlpha(0);
+      this.scene.tweens.add({
+        targets: this,
+        scaleX: 1,
+        scaleY: 1,
+        alpha: 1,
+        delay: 140,
+        duration: 240,
+        ease: 'Back.easeOut',
+      });
+    } else {
+      this.scene.tweens.add({
+        targets: this,
+        scaleX: 0.94,
+        scaleY: 0.94,
+        alpha: 0,
+        duration: 180,
+        ease: 'Cubic.easeIn',
+        onComplete: () => {
+          this.setVisible(false);
+        },
+      });
+    }
   }
 
   public updateContent(params: DialogueBubbleUpdate): void {
@@ -296,24 +333,28 @@ export class DialogueBubble extends Phaser.GameObjects.Container {
       });
     }
 
-    this.primaryButton.setLabel(params.primaryLabel);
-    this.primaryButton.setEnabled(params.enabled);
+    const hasPrimary = Boolean(params.primaryLabel);
+    if (params.primaryLabel) {
+      this.primaryButton.setLabel(params.primaryLabel);
+    }
+    this.primaryButton.setEnabled(params.enabled && hasPrimary);
 
     const hasSecondary = Boolean(params.secondaryLabel);
     if (params.secondaryLabel) {
       this.secondaryButton.setLabel(params.secondaryLabel);
     }
     this.secondaryButton.setEnabled(params.enabled && hasSecondary);
-    this.layoutButtons(hasSecondary);
+    this.layoutButtons(hasPrimary, hasSecondary);
   }
 
-  private layoutButtons(showSecondary: boolean): void {
+  private layoutButtons(showPrimary: boolean, showSecondary: boolean): void {
+    this.primaryButton.setVisible(showPrimary);
     this.secondaryButton.setVisible(showSecondary);
 
-    if (showSecondary) {
+    if (showPrimary && showSecondary) {
       this.primaryButton.setX(-(REPLY_BTN_WIDTH / 2 + REPLY_BTN_GAP / 2));
       this.secondaryButton.setX(REPLY_BTN_WIDTH / 2 + REPLY_BTN_GAP / 2);
-    } else {
+    } else if (showPrimary) {
       this.primaryButton.setX(0);
     }
   }
