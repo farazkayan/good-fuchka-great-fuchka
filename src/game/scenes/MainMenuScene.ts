@@ -523,42 +523,32 @@ export class MainMenuScene extends Phaser.Scene {
   ): void {
     const states: readonly {
       state: ButtonVisualState;
-      faceTop: string;
-      faceBottom: string;
+      face: string;
       bevel: string;
-      highlight: string;
       pressed: boolean;
     }[] = [
       {
         state: 'idle',
-        faceTop: '#A0D64E',
-        faceBottom: '#8BC23D',
-        bevel: '#679928',
-        highlight: 'rgba(235, 255, 194, 0.72)',
+        face: '#9ACD48',
+        bevel: '#74A22E',
         pressed: false,
       },
       {
         state: 'hover',
-        faceTop: '#ADE25C',
-        faceBottom: '#96CE46',
-        bevel: '#6FA32C',
-        highlight: 'rgba(244, 255, 214, 0.8)',
+        face: '#A7D954',
+        bevel: '#7CAE33',
         pressed: false,
       },
       {
         state: 'pressed',
-        faceTop: '#88BE3C',
-        faceBottom: '#78AD31',
-        bevel: '#5E8C24',
-        highlight: 'rgba(218, 245, 168, 0.45)',
+        face: '#88BA3B',
+        bevel: '#679227',
         pressed: true,
       },
       {
         state: 'disabled',
-        faceTop: '#A4B58D',
-        faceBottom: '#94A67E',
-        bevel: '#798A65',
-        highlight: 'rgba(220, 232, 204, 0.4)',
+        face: '#9EB088',
+        bevel: '#7E8F6A',
         pressed: false,
       },
     ];
@@ -595,7 +585,7 @@ export class MainMenuScene extends Phaser.Scene {
         ctx.fill();
       }
 
-      // 3D bottom lip bevel clipped cleanly inside rounded button silhouette
+      // Clean matte 3D bottom lip bevel clipped inside rounded button silhouette
       ctx.save();
       this.traceRoundedRect(ctx, x, y, btnW, btnH, radius);
       ctx.clip();
@@ -603,20 +593,12 @@ export class MainMenuScene extends Phaser.Scene {
       ctx.fillStyle = cfg.bevel;
       ctx.fillRect(x, y, btnW, btnH);
 
-      const faceGrad = ctx.createLinearGradient(0, y, 0, y + btnH - 9);
-      faceGrad.addColorStop(0, cfg.faceTop);
-      faceGrad.addColorStop(1, cfg.faceBottom);
-      ctx.fillStyle = faceGrad;
+      ctx.fillStyle = cfg.face;
       this.traceRoundedRect(ctx, x, y, btnW, btnH - 9, radius);
-      ctx.fill();
-
-      // Crisp glossy top highlight bar
-      ctx.fillStyle = cfg.highlight;
-      this.traceRoundedRect(ctx, x + 12, y + 6, btnW - 24, 10, 5);
       ctx.fill();
       ctx.restore();
 
-      // Razor-sharp warm plum-brown outer border
+      // Crisp warm plum-brown outer border
       ctx.strokeStyle = COLORS.PLUM_INK_HEX;
       ctx.lineWidth = 4;
       ctx.lineJoin = 'round';

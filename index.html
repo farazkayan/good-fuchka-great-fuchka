@@ -24,7 +24,18 @@
     />
   </head>
   <body data-state="boot" data-scene="boot" data-view="counter" data-order-state="pending">
-    <main id="game-root" aria-label="Good Fuchka, Great Fuchka game canvas"></main>
+    <main id="game-root" aria-label="Good Fuchka, Great Fuchka game canvas">
+      <div id="boot-splash" role="status" aria-live="polite">
+        <div class="boot-card">
+          <p class="boot-kicker">Preparing the Restaurant</p>
+          <h1 class="boot-title">Good Fuchka, Great Fuchka</h1>
+          <div class="boot-dots" aria-hidden="true">
+            <span></span><span></span><span></span>
+          </div>
+          <p class="boot-subtitle">Opening the kitchen doors...</p>
+        </div>
+      </div>
+    </main>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

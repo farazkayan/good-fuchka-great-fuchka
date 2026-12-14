@@ -8,9 +8,11 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --port=3000 --host=0.0.0.0",
     "lint": "tsc --noEmit",
-    "test": "tsx --test src/game/state/restaurantState.test.ts"
+    "test": "tsx --test src/game/state/restaurantState.test.ts src/game/state/loadingState.test.ts"
   },
   "devDependencies": {
+    "@types/node": "^26.6.12",
+    "tsx": "^4.23.16",
     "typescript": "^5.9.3",
     "vite": "^6.4.6"
   },
