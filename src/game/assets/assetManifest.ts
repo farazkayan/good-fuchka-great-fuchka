@@ -1,15 +1,25 @@
 export const ASSET_KEYS = {
-  // Title screen storybook assets
+  // Title screen storybook assets (unchanged)
   TITLE_STREET_BG: 'title_street_bg',
   TITLE_FUCHKA_EMBLEM: 'title_fuchka_emblem',
   TITLE_MASCOT_MAMA: 'title_mascot_mama',
   TITLE_TOK_STICKER: 'title_tok_sticker',
 
-  // Counter & preparation scene assets
-  BG_COUNTER_SHOP: 'bg_counter_shop',
-  BG_COUNTER_FOREGROUND: 'bg_counter_foreground',
+  // Task 002: Main restaurant counter screen layered assets
+  COUNTER_INTERIOR_BG: 'counter_interior_bg',
+  COUNTER_SLAB_FG: 'counter_slab_fg',
+  COUNTER_POS_REGISTER: 'counter_pos_register',
+  COUNTER_TIP_JAR: 'counter_tip_jar',
+  COUNTER_SPICE_CADDY: 'counter_spice_caddy',
+  CUSTOMER_CLARA_NEUTRAL: 'customer_clara_neutral',
+  CUSTOMER_CLARA_EXPLAINING: 'customer_clara_explaining',
+  CUSTOMER_CLARA_HAPPY: 'customer_clara_happy',
+  HUD_ICON_SUN: 'hud_icon_sun',
+  HUD_ICON_MOOD: 'hud_icon_mood',
+  HUD_ICON_CASH: 'hud_icon_cash',
+
+  // Existing preparation view assets (preserved untouched)
   BG_PREP_BENCH: 'bg_prep_bench',
-  CHAR_CUSTOMER_TARIQ: 'char_customer_tariq',
   PROP_FUCHKA_SHELLS: 'prop_fuchka_shells',
   PROP_TAMARIND_TOK: 'prop_tamarind_tok',
   PROP_ALOO_CHOLA_BOWL: 'prop_aloo_chola_bowl',
@@ -56,24 +66,64 @@ export const IMAGE_ASSET_MANIFEST: readonly ImageAssetEntry[] = [
     category: 'props',
   },
   {
-    key: ASSET_KEYS.BG_COUNTER_SHOP,
-    path: '/assets/backgrounds/counter_bg.jpg',
+    key: ASSET_KEYS.COUNTER_INTERIOR_BG,
+    path: '/assets/counter/restaurant_interior_bg.jpg',
     category: 'backgrounds',
   },
   {
-    key: ASSET_KEYS.BG_COUNTER_FOREGROUND,
-    path: '/assets/backgrounds/counter_foreground.png',
+    key: ASSET_KEYS.COUNTER_SLAB_FG,
+    path: '/assets/counter/counter_slab_fg.png',
     category: 'backgrounds',
+  },
+  {
+    key: ASSET_KEYS.COUNTER_POS_REGISTER,
+    path: '/assets/counter/prop_pos_register.png',
+    category: 'equipment',
+  },
+  {
+    key: ASSET_KEYS.COUNTER_TIP_JAR,
+    path: '/assets/counter/prop_tip_jar.png',
+    category: 'props',
+  },
+  {
+    key: ASSET_KEYS.COUNTER_SPICE_CADDY,
+    path: '/assets/counter/prop_spice_caddy.png',
+    category: 'props',
+  },
+  {
+    key: ASSET_KEYS.CUSTOMER_CLARA_NEUTRAL,
+    path: '/assets/characters/customer_clara_neutral.png',
+    category: 'characters',
+  },
+  {
+    key: ASSET_KEYS.CUSTOMER_CLARA_EXPLAINING,
+    path: '/assets/characters/customer_clara_explaining.png',
+    category: 'characters',
+  },
+  {
+    key: ASSET_KEYS.CUSTOMER_CLARA_HAPPY,
+    path: '/assets/characters/customer_clara_happy.png',
+    category: 'characters',
+  },
+  {
+    key: ASSET_KEYS.HUD_ICON_SUN,
+    path: '/assets/ui/hud_icon_sun.png',
+    category: 'ui',
+  },
+  {
+    key: ASSET_KEYS.HUD_ICON_MOOD,
+    path: '/assets/ui/hud_icon_mood.png',
+    category: 'ui',
+  },
+  {
+    key: ASSET_KEYS.HUD_ICON_CASH,
+    path: '/assets/ui/hud_icon_cash.png',
+    category: 'ui',
   },
   {
     key: ASSET_KEYS.BG_PREP_BENCH,
     path: '/assets/backgrounds/prep_bench_bg.jpg',
     category: 'backgrounds',
-  },
-  {
-    key: ASSET_KEYS.CHAR_CUSTOMER_TARIQ,
-    path: '/assets/characters/customer_tariq.png',
-    category: 'characters',
   },
   {
     key: ASSET_KEYS.PROP_FUCHKA_SHELLS,

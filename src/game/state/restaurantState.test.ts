@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   canAcceptOrder,
+  canClarifyOrder,
   canOpenPrep,
   canReturnToCounter,
   createInitialRestaurantState,
@@ -11,17 +12,45 @@ import {
 } from './restaurantState';
 import { GAME_WIDTH } from '../constants';
 
-test('initial state starts at counter with a pending customer order', () => {
+test('initial state starts at counter with a pending customer order and Day 1 HUD', () => {
   const state = createInitialRestaurantState();
 
   assert.equal(state.activeView, 'counter');
   assert.equal(state.targetView, 'counter');
   assert.equal(state.orderStatus, 'pending');
+  assert.equal(state.dialogueStage, 'initial');
   assert.equal(state.isTransitioning, false);
+  assert.equal(state.dayNumber, 1);
+  assert.equal(state.money, 25.0);
+  assert.equal(state.customerHappiness, 100);
   assert.equal(state.activeOrder.id, DEFAULT_CUSTOMER_ORDER.id);
+  assert.equal(canClarifyOrder(state), true);
   assert.equal(canAcceptOrder(state), true);
   assert.equal(canOpenPrep(state), false);
   assert.equal(canReturnToCounter(state), false);
+});
+
+test('clarifying an order advances dialogue without leaving counter and still permits accepting', () => {
+  const initial = createInitialRestaurantState();
+  const clarified = transitionRestaurantState(initial, { type: 'CLARIFY_ORDER' });
+
+  assert.equal(clarified.dialogueStage, 'clarified');
+  assert.equal(clarified.orderStatus, 'pending');
+  assert.equal(clarified.activeView, 'counter');
+  assert.equal(clarified.isTransitioning, false);
+  assert.equal(canClarifyOrder(clarified), false);
+  assert.equal(canAcceptOrder(clarified), true);
+
+  // Duplicate clarification is a no-op
+  const duplicate = transitionRestaurantState(clarified, { type: 'CLARIFY_ORDER' });
+  assert.equal(duplicate, clarified);
+
+  // Accepting after clarification transitions to prep
+  const accepted = transitionRestaurantState(clarified, { type: 'ACCEPT_ORDER' });
+  assert.equal(accepted.orderStatus, 'accepted');
+  assert.equal(accepted.dialogueStage, 'accepted');
+  assert.equal(accepted.targetView, 'prep');
+  assert.equal(accepted.isTransitioning, true);
 });
 
 test('accepting an order marks it accepted and begins transitioning to prep', () => {
@@ -29,6 +58,7 @@ test('accepting an order marks it accepted and begins transitioning to prep', ()
   const transitioning = transitionRestaurantState(initial, { type: 'ACCEPT_ORDER' });
 
   assert.equal(transitioning.orderStatus, 'accepted');
+  assert.equal(transitioning.dialogueStage, 'accepted');
   assert.equal(transitioning.targetView, 'prep');
   assert.equal(transitioning.activeView, 'counter');
   assert.equal(transitioning.isTransitioning, true);
@@ -61,6 +91,7 @@ test('returning to counter preserves accepted order and allows reopening prep', 
   state = transitionRestaurantState(state, { type: 'COMPLETE_TRANSITION' });
   assert.equal(state.activeView, 'counter');
   assert.equal(state.orderStatus, 'accepted');
+  assert.equal(state.dialogueStage, 'accepted');
   assert.equal(state.isTransitioning, false);
   assert.equal(canOpenPrep(state), true);
 

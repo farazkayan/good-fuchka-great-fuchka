@@ -6,6 +6,7 @@ import {
 } from '../constants';
 import {
   canAcceptOrder,
+  canClarifyOrder,
   canOpenPrep,
   canReturnToCounter,
   createInitialRestaurantState,
@@ -34,10 +35,11 @@ export class RestaurantScene extends Phaser.Scene {
     // Two adjacent logical 1280x720 panels: Counter (0..1280) and Prep (1280..2560)
     const camera = configureLogicalCamera(this);
     camera.setScroll(getCameraScrollXForView('counter'), 0);
-    camera.fadeIn(SCENE_FADE_DURATION_MS, 33, 21, 15);
+    camera.fadeIn(SCENE_FADE_DURATION_MS, 255, 245, 232);
 
     this.counterView = new CounterView(this, this.state, {
       onPrimaryAction: () => this.handleCounterPrimaryAction(),
+      onClarifyAction: () => this.handleCounterClarifyAction(),
     });
 
     this.prepView = new PrepView(this, this.state, {
@@ -46,6 +48,14 @@ export class RestaurantScene extends Phaser.Scene {
 
     this.syncViewsAndDom();
     this.bindKeyboardShortcuts();
+  }
+
+  private handleCounterClarifyAction(): void {
+    if (!canClarifyOrder(this.state)) {
+      return;
+    }
+    uiSound.playTap();
+    this.dispatchAndAnimate({ type: 'CLARIFY_ORDER' });
   }
 
   private handleCounterPrimaryAction(): void {
@@ -85,10 +95,14 @@ export class RestaurantScene extends Phaser.Scene {
     const targetScrollX = getCameraScrollXForView(this.state.targetView);
     const camera = this.cameras.main;
 
+    // Brief beat on ACCEPT_ORDER so the player sees Clara's delighted smile before sliding to prep
+    const slideDelayMs = action.type === 'ACCEPT_ORDER' ? 420 : 0;
+
     this.tweens.killTweensOf(camera);
     this.tweens.add({
       targets: camera,
       scrollX: targetScrollX,
+      delay: slideDelayMs,
       duration: VIEW_TRANSITION_DURATION_MS,
       ease: 'Cubic.easeInOut',
       onComplete: () => {

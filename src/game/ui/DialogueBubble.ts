@@ -1,23 +1,198 @@
 import Phaser from 'phaser';
-import { COLORS, FONTS } from '../constants';
-import { ActionButton } from './ActionButton';
+import { COLORS, FONTS, TEXT_RESOLUTION } from '../constants';
 
 export interface DialogueBubbleOptions {
   x: number;
   y: number;
   speakerName: string;
   dialogue: string;
-  buttonLabel: string;
-  onAction: () => void;
+  primaryLabel: string;
+  secondaryLabel?: string;
+  onPrimaryAction: () => void;
+  onSecondaryAction?: () => void;
 }
 
-const BUBBLE_WIDTH = 490;
-const BUBBLE_HEIGHT = 216;
+export interface DialogueBubbleUpdate {
+  speakerName: string;
+  dialogue: string;
+  primaryLabel: string;
+  secondaryLabel?: string;
+  enabled: boolean;
+}
 
+const BUBBLE_WIDTH = 760;
+const BUBBLE_HEIGHT = 132;
+const BUBBLE_RADIUS = 24;
+
+const REPLY_BTN_WIDTH = 228;
+const REPLY_BTN_HEIGHT = 58;
+const REPLY_BTN_GAP = 24;
+const REPLY_ROW_Y = BUBBLE_HEIGHT / 2 + 46;
+
+type ReplyVariant = 'confirm' | 'clarify';
+
+class SpeechReplyButton extends Phaser.GameObjects.Container {
+  private readonly bg: Phaser.GameObjects.Graphics;
+  private readonly labelText: Phaser.GameObjects.Text;
+  private readonly hitZone: Phaser.GameObjects.Zone;
+  private readonly variant: ReplyVariant;
+  private readonly onClick: () => void;
+
+  private enabled = true;
+  private isHovered = false;
+  private isPressed = false;
+
+  public constructor(
+    scene: Phaser.Scene,
+    x: number,
+    y: number,
+    label: string,
+    variant: ReplyVariant,
+    onClick: () => void,
+  ) {
+    super(scene, x, y);
+    this.variant = variant;
+    this.onClick = onClick;
+
+    this.bg = scene.add.graphics();
+    this.labelText = scene.add
+      .text(0, -1, label, {
+        fontFamily: FONTS.TITLE,
+        fontSize: '25px',
+        fontStyle: 'bold',
+        color: COLORS.PLUM_INK_HEX,
+        resolution: TEXT_RESOLUTION,
+      })
+      .setOrigin(0.5);
+
+    this.hitZone = scene.add
+      .zone(0, 0, REPLY_BTN_WIDTH, REPLY_BTN_HEIGHT)
+      .setOrigin(0.5)
+      .setInteractive({ useHandCursor: true });
+
+    this.add([this.bg, this.labelText, this.hitZone]);
+    this.setSize(REPLY_BTN_WIDTH, REPLY_BTN_HEIGHT);
+
+    this.redraw();
+    this.bindEvents();
+  }
+
+  public setLabel(label: string): void {
+    this.labelText.setText(label);
+  }
+
+  public setEnabled(enabled: boolean): void {
+    this.enabled = enabled;
+    if (!enabled) {
+      this.isHovered = false;
+      this.isPressed = false;
+      this.setScale(1);
+    }
+    if (this.hitZone.input) {
+      this.hitZone.input.cursor = enabled ? 'pointer' : 'default';
+    }
+    this.redraw();
+  }
+
+  private bindEvents(): void {
+    this.hitZone.on('pointerover', () => {
+      if (!this.enabled) return;
+      this.isHovered = true;
+      this.redraw();
+      this.tweenScale(1.03);
+    });
+
+    this.hitZone.on('pointerout', () => {
+      this.isHovered = false;
+      this.isPressed = false;
+      this.redraw();
+      this.tweenScale(1);
+    });
+
+    this.hitZone.on('pointerdown', () => {
+      if (!this.enabled) return;
+      this.isPressed = true;
+      this.redraw();
+      this.tweenScale(0.96);
+    });
+
+    this.hitZone.on('pointerup', () => {
+      if (!this.enabled || !this.isPressed) return;
+      this.isPressed = false;
+      this.redraw();
+      this.tweenScale(this.isHovered ? 1.03 : 1);
+      this.onClick();
+    });
+  }
+
+  private tweenScale(target: number): void {
+    this.scene.tweens.killTweensOf(this);
+    this.scene.tweens.add({
+      targets: this,
+      scaleX: target,
+      scaleY: target,
+      duration: 90,
+      ease: 'Back.easeOut',
+    });
+  }
+
+  private redraw(): void {
+    const w = REPLY_BTN_WIDTH;
+    const h = REPLY_BTN_HEIGHT;
+    const hw = w / 2;
+    const hh = h / 2;
+    const radius = 18;
+    const pressY = this.isPressed ? 2.5 : 0;
+
+    let faceFill: number;
+    let bevelFill: number;
+
+    if (!this.enabled) {
+      faceFill = 0xe5dccf;
+      bevelFill = 0xd2c6b6;
+    } else if (this.variant === 'confirm') {
+      faceFill = this.isPressed ? 0xe5efcb : this.isHovered ? 0xf2fad9 : 0xf7fce8;
+      bevelFill = 0xdce8be;
+    } else {
+      faceFill = this.isPressed ? 0xf0e1cc : this.isHovered ? 0xfff1dc : 0xfff8eb;
+      bevelFill = 0xebd8be;
+    }
+
+    this.bg.clear();
+
+    // Soft grounded shadow
+    if (!this.isPressed) {
+      this.bg.fillStyle(COLORS.PLUM_INK, 0.22);
+      this.bg.fillRoundedRect(-hw + 1, -hh + 5, w, h, radius);
+    }
+
+    // Lower parchment bevel
+    this.bg.fillStyle(bevelFill, 1);
+    this.bg.fillRoundedRect(-hw, -hh + pressY, w, h, radius);
+
+    // Main creamy face
+    this.bg.fillStyle(faceFill, 1);
+    this.bg.fillRoundedRect(-hw, -hh + pressY, w, h - 6, radius);
+
+    // Warm plum-brown hand-drawn outline
+    this.bg.lineStyle(3.2, COLORS.PLUM_INK, 1);
+    this.bg.strokeRoundedRect(-hw, -hh + pressY, w, h, radius);
+
+    this.labelText.setY(-2 + pressY);
+    this.labelText.setAlpha(this.enabled ? 1 : 0.62);
+  }
+}
+
+/**
+ * Illustrated TapBlaze-style customer speech bubble positioned cleanly to the right of the customer,
+ * paired with floating hand-drawn response buttons ("Okay" / "What?") directly underneath.
+ */
 export class DialogueBubble extends Phaser.GameObjects.Container {
-  private readonly speakerText: Phaser.GameObjects.Text;
+  private readonly speakerTagText: Phaser.GameObjects.Text;
   private readonly messageText: Phaser.GameObjects.Text;
-  private readonly actionButton: ActionButton;
+  private readonly primaryButton: SpeechReplyButton;
+  private readonly secondaryButton: SpeechReplyButton;
+  private lastDialogue = '';
 
   public constructor(scene: Phaser.Scene, options: DialogueBubbleOptions) {
     super(scene, options.x, options.y);
@@ -25,117 +200,168 @@ export class DialogueBubble extends Phaser.GameObjects.Container {
     const bubbleGraphics = scene.add.graphics();
     this.drawBubbleShape(bubbleGraphics);
 
-    this.speakerText = scene.add.text(
-      -BUBBLE_WIDTH / 2 + 28,
-      -BUBBLE_HEIGHT / 2 + 20,
-      `${options.speakerName}  ·  At the Counter`,
-      {
-        fontFamily: FONTS.UI,
-        fontSize: '14px',
+    // Subtle tucked speaker tag perched on the upper-left edge of the speech bubble
+    const tagBg = scene.add.graphics();
+    const tagX = -BUBBLE_WIDTH / 2 + 24;
+    const tagY = -BUBBLE_HEIGHT / 2 - 14;
+    tagBg.fillStyle(0x733f3b, 1);
+    tagBg.fillRoundedRect(tagX, tagY, 96, 28, 10);
+    tagBg.lineStyle(2.8, COLORS.PLUM_INK, 1);
+    tagBg.strokeRoundedRect(tagX, tagY, 96, 28, 10);
+
+    this.speakerTagText = scene.add
+      .text(tagX + 48, tagY + 14, options.speakerName, {
+        fontFamily: FONTS.TITLE,
+        fontSize: '15px',
         fontStyle: 'bold',
-        color: COLORS.INK_MUTED_HEX,
-      },
-    );
+        color: '#FFF9EE',
+        resolution: TEXT_RESOLUTION,
+      })
+      .setOrigin(0.5);
 
-    const divider = scene.add.graphics();
-    divider.lineStyle(1.5, COLORS.INK, 0.14);
-    divider.lineBetween(
-      -BUBBLE_WIDTH / 2 + 28,
-      -BUBBLE_HEIGHT / 2 + 46,
-      BUBBLE_WIDTH / 2 - 28,
-      -BUBBLE_HEIGHT / 2 + 46,
-    );
-
-    this.messageText = scene.add.text(
-      -BUBBLE_WIDTH / 2 + 28,
-      -BUBBLE_HEIGHT / 2 + 60,
-      options.dialogue,
-      {
+    this.messageText = scene.add
+      .text(-BUBBLE_WIDTH / 2 + 34, -2, options.dialogue, {
         fontFamily: FONTS.UI,
-        fontSize: '20px',
-        fontStyle: '600',
-        color: COLORS.INK_HEX,
-        wordWrap: { width: BUBBLE_WIDTH - 56, useAdvancedWrap: true },
-        lineSpacing: 6,
-      },
+        fontSize: '24px',
+        fontStyle: '700',
+        color: COLORS.PLUM_INK_HEX,
+        wordWrap: { width: BUBBLE_WIDTH - 68, useAdvancedWrap: true },
+        lineSpacing: 8,
+        resolution: TEXT_RESOLUTION,
+      })
+      .setOrigin(0, 0.5);
+
+    this.primaryButton = new SpeechReplyButton(
+      scene,
+      -(REPLY_BTN_WIDTH / 2 + REPLY_BTN_GAP / 2),
+      REPLY_ROW_Y,
+      options.primaryLabel,
+      'confirm',
+      options.onPrimaryAction,
     );
 
-    this.actionButton = new ActionButton(scene, {
-      x: BUBBLE_WIDTH / 2 - 128,
-      y: BUBBLE_HEIGHT / 2 - 42,
-      width: 212,
-      height: 50,
-      label: options.buttonLabel,
-      variant: 'primary',
-      fontSize: '18px',
-      addToScene: false,
-      onClick: options.onAction,
-    });
+    this.secondaryButton = new SpeechReplyButton(
+      scene,
+      REPLY_BTN_WIDTH / 2 + REPLY_BTN_GAP / 2,
+      REPLY_ROW_Y,
+      options.secondaryLabel ?? 'What?',
+      'clarify',
+      () => options.onSecondaryAction?.(),
+    );
 
-    this.add([bubbleGraphics, this.speakerText, divider, this.messageText, this.actionButton]);
+    this.add([
+      bubbleGraphics,
+      tagBg,
+      this.speakerTagText,
+      this.messageText,
+      this.primaryButton,
+      this.secondaryButton,
+    ]);
     this.setDepth(40);
     scene.add.existing(this);
 
-    // Subtle entrance pop
-    this.setScale(0.94);
+    this.lastDialogue = options.dialogue;
+    this.layoutButtons(Boolean(options.secondaryLabel));
+
+    // Cozy pop-in entrance after the customer steps up to the counter
+    this.setScale(0.92);
     this.setAlpha(0);
     scene.tweens.add({
       targets: this,
       scaleX: 1,
       scaleY: 1,
       alpha: 1,
+      delay: 140,
       duration: 240,
       ease: 'Back.easeOut',
     });
   }
 
-  public updateContent(params: {
-    speakerMeta: string;
-    dialogue: string;
-    buttonLabel: string;
-    enabled: boolean;
-  }): void {
-    this.speakerText.setText(params.speakerMeta);
-    this.messageText.setText(params.dialogue);
-    this.actionButton.setLabel(params.buttonLabel);
-    this.actionButton.setEnabled(params.enabled);
+  public updateContent(params: DialogueBubbleUpdate): void {
+    this.speakerTagText.setText(params.speakerName);
+
+    const dialogueChanged = this.lastDialogue !== params.dialogue;
+    if (dialogueChanged) {
+      this.lastDialogue = params.dialogue;
+      this.messageText.setText(params.dialogue);
+
+      // Gentle pop animation so advancing dialogue feels responsive and alive
+      this.scene.tweens.killTweensOf(this.messageText);
+      this.messageText.setAlpha(0.35);
+      this.scene.tweens.add({
+        targets: this.messageText,
+        alpha: 1,
+        duration: 180,
+        ease: 'Cubic.easeOut',
+      });
+    }
+
+    this.primaryButton.setLabel(params.primaryLabel);
+    this.primaryButton.setEnabled(params.enabled);
+
+    const hasSecondary = Boolean(params.secondaryLabel);
+    if (params.secondaryLabel) {
+      this.secondaryButton.setLabel(params.secondaryLabel);
+    }
+    this.secondaryButton.setEnabled(params.enabled && hasSecondary);
+    this.layoutButtons(hasSecondary);
   }
 
-  public setActionEnabled(enabled: boolean): void {
-    this.actionButton.setEnabled(enabled);
+  private layoutButtons(showSecondary: boolean): void {
+    this.secondaryButton.setVisible(showSecondary);
+
+    if (showSecondary) {
+      this.primaryButton.setX(-(REPLY_BTN_WIDTH / 2 + REPLY_BTN_GAP / 2));
+      this.secondaryButton.setX(REPLY_BTN_WIDTH / 2 + REPLY_BTN_GAP / 2);
+    } else {
+      this.primaryButton.setX(0);
+    }
   }
 
   private drawBubbleShape(g: Phaser.GameObjects.Graphics): void {
     const left = -BUBBLE_WIDTH / 2;
     const top = -BUBBLE_HEIGHT / 2;
-    const radius = 20;
+    const bottom = BUBBLE_HEIGHT / 2;
 
-    // Warm ink drop shadow
-    g.fillStyle(COLORS.INK, 0.2);
-    g.fillRoundedRect(left + 5, top + 7, BUBBLE_WIDTH, BUBBLE_HEIGHT, radius);
+    // Grounded warm plum shadow beneath bubble & tail
+    g.fillStyle(COLORS.PLUM_INK, 0.18);
+    g.fillRoundedRect(left + 3, top + 6, BUBBLE_WIDTH, BUBBLE_HEIGHT, BUBBLE_RADIUS);
 
-    // Speech pointer tail shadow
-    g.fillTriangle(left - 24, 30, left + 10, 4, left + 10, 42);
+    // Speech pointer tail pointing down-left toward Clara's face (just like GPGP!)
+    const tailBaseLeftX = left + 36;
+    const tailBaseRightX = left + 74;
+    const tailTipX = left - 18;
+    const tailTipY = bottom + 30;
 
-    // Main parchment card
-    g.fillStyle(COLORS.PAPER, 1);
-    g.fillRoundedRect(left, top, BUBBLE_WIDTH, BUBBLE_HEIGHT, radius);
+    g.fillStyle(COLORS.PLUM_INK, 0.18);
+    g.fillTriangle(tailBaseLeftX + 2, bottom + 2, tailTipX + 2, tailTipY + 4, tailBaseRightX + 2, bottom + 2);
 
-    // Speech pointer tail fill pointing left toward customer
-    g.fillTriangle(left - 26, 24, left + 4, -2, left + 4, 36);
+    // Lower subtle warm cream bevel
+    g.fillStyle(0xf0dec6, 1);
+    g.fillRoundedRect(left, top, BUBBLE_WIDTH, BUBBLE_HEIGHT, BUBBLE_RADIUS);
 
-    // Crisp hand-drawn outline
-    g.lineStyle(3.5, COLORS.INK, 1);
-    g.strokeRoundedRect(left, top, BUBBLE_WIDTH, BUBBLE_HEIGHT, radius);
+    // Main bright warm parchment body
+    g.fillStyle(0xfff9ee, 1);
+    g.fillRoundedRect(left, top, BUBBLE_WIDTH, BUBBLE_HEIGHT - 8, BUBBLE_RADIUS);
 
-    // Cleanly blend tail seam and outline tail edges
-    g.fillStyle(COLORS.PAPER, 1);
-    g.fillRect(left - 2, 1, 8, 33);
-    g.lineStyle(3.5, COLORS.INK, 1);
+    // Fill pointer tail
+    g.fillStyle(0xf0dec6, 1);
+    g.fillTriangle(tailBaseLeftX, bottom - 6, tailTipX, tailTipY, tailBaseRightX, bottom - 6);
+    g.fillStyle(0xfff9ee, 1);
+    g.fillTriangle(tailBaseLeftX + 2, bottom - 8, tailTipX + 3, tailTipY - 4, tailBaseRightX - 4, bottom - 8);
+
+    // Crisp warm plum-brown outer border
+    g.lineStyle(3.4, COLORS.PLUM_INK, 1);
+    g.strokeRoundedRect(left, top, BUBBLE_WIDTH, BUBBLE_HEIGHT, BUBBLE_RADIUS);
+
+    // Seam cover + crisp hand-drawn outline along the two tail sides
+    g.fillStyle(0xf0dec6, 1);
+    g.fillRect(tailBaseLeftX + 1, bottom - 8, tailBaseRightX - tailBaseLeftX - 2, 12);
+    g.lineStyle(3.4, COLORS.PLUM_INK, 1);
     g.beginPath();
-    g.moveTo(left + 1, 0);
-    g.lineTo(left - 26, 24);
-    g.lineTo(left + 1, 35);
+    g.moveTo(tailBaseLeftX, bottom);
+    g.lineTo(tailTipX, tailTipY);
+    g.lineTo(tailBaseRightX, bottom);
     g.strokePath();
   }
 }

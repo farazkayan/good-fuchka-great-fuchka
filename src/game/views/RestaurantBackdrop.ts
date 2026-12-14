@@ -1,11 +1,16 @@
 import Phaser from 'phaser';
 import { ASSET_KEYS } from '../assets/assetManifest';
-import { COLORS, FONTS, GAME_HEIGHT, GAME_WIDTH } from '../constants';
+import { COLORS, GAME_HEIGHT, GAME_WIDTH } from '../constants';
+import { uiSound } from '../utils/audio';
 
 /**
- * Renders the illustrated traditional Bangladeshi fuchka restaurant interior
- * in separate depth layers so customers stand naturally behind the wooden counter
- * and interactive food/ingredient props sit cleanly on the counter surface.
+ * Renders the modern Bengali fuchka cafe customer-counter environment in cleanly
+ * separated depth layers:
+ *   - Depth 5:  Illustrated sunlit dining room looking out to the pastel street.
+ *   - Depth 8:  Warm gentle ambient pendant-lamp glows.
+ *   - Depth 20: Customer character (rendered separately by CustomerSprite).
+ *   - Depth 30: Foreground cream-terrazzo & oak service counter with glass fuchka showcase.
+ *   - Depth 32: Interactive foreground props (POS tablet, glass tip jar, spice & bell caddy).
  */
 export class RestaurantBackdrop {
   private readonly scene: Phaser.Scene;
@@ -15,39 +20,40 @@ export class RestaurantBackdrop {
     this.scene = scene;
     this.offsetX = offsetX;
 
-    this.buildBackgroundLayer();
-    this.buildAmbientLanternGlows();
-    this.buildChalkboardMenuText();
+    this.buildDiningRoomBackground();
+    this.buildPendantLampGlows();
     this.buildForegroundCounterAndProps();
   }
 
-  private buildBackgroundLayer(): void {
+  private buildDiningRoomBackground(): void {
     this.scene.add
-      .image(this.offsetX, 0, ASSET_KEYS.BG_COUNTER_SHOP)
+      .image(this.offsetX, 0, ASSET_KEYS.COUNTER_INTERIOR_BG)
       .setOrigin(0, 0)
       .setDisplaySize(GAME_WIDTH, GAME_HEIGHT)
       .setDepth(5);
   }
 
-  private buildAmbientLanternGlows(): void {
-    const lanternSpots: readonly [number, number, number][] = [
-      [300, 178, 0],
-      [475, 175, 400],
-      [805, 175, 800],
-      [1002, 178, 1200],
+  private buildPendantLampGlows(): void {
+    // Soft sunlit warmth beneath the 5 illustrated pendant lamps along the ceiling
+    const lampSpots: readonly [number, number, number][] = [
+      [270, 178, 0],
+      [386, 212, 420],
+      [642, 180, 840],
+      [910, 212, 1260],
+      [1080, 176, 1680],
     ];
 
-    for (const [lx, ly, delay] of lanternSpots) {
+    for (const [lx, ly, delay] of lampSpots) {
       const glow = this.scene.add.graphics().setDepth(8);
-      glow.fillStyle(COLORS.LANTERN_GLOW, 0.16);
-      glow.fillCircle(this.offsetX + lx, ly, 44);
-      glow.fillStyle(COLORS.LANTERN_GLOW, 0.12);
-      glow.fillCircle(this.offsetX + lx, ly, 24);
+      glow.fillStyle(COLORS.LANTERN_GLOW, 0.14);
+      glow.fillCircle(this.offsetX + lx, ly, 42);
+      glow.fillStyle(COLORS.LANTERN_GLOW, 0.11);
+      glow.fillCircle(this.offsetX + lx, ly, 22);
 
       this.scene.tweens.add({
         targets: glow,
         alpha: 0.45,
-        duration: 1800,
+        duration: 2100,
         delay,
         yoyo: true,
         repeat: -1,
@@ -56,109 +62,96 @@ export class RestaurantBackdrop {
     }
   }
 
-  private buildChalkboardMenuText(): void {
-    const ox = this.offsetX;
-
-    // Clean live chalk menu typography aligned on the illustrated left chalkboard
-    this.scene.add
-      .text(ox + 138, 224, 'DHAKA FUCHKA', {
-        fontFamily: FONTS.DISPLAY,
-        fontSize: '16px',
-        fontStyle: 'bold',
-        color: '#F5CF76',
-      })
-      .setOrigin(0.5)
-      .setAngle(4.5)
-      .setDepth(10);
-
-    this.scene.add
-      .text(
-        ox + 72,
-        252,
-        '• Classic Fuchka\n• Doi Fuchka\n• Spicy Tok\n• Chotpoti',
-        {
-          fontFamily: FONTS.UI,
-          fontSize: '13px',
-          fontStyle: '600',
-          color: '#F2EBD9',
-          lineSpacing: 8,
-        },
-      )
-      .setAngle(4.5)
-      .setDepth(10);
-  }
-
   private buildForegroundCounterAndProps(): void {
     const ox = this.offsetX;
 
-    // Hand-drawn Burmese teak counter foreground layer (occludes lower torso of customer at depth 20)
+    // Separate foreground service counter layer (occludes customer lower torso at depth 20)
+    // Natural aspect 1280x295 -> scaled to 1280x228 anchored flush at y=720 (counter rim at y=492)
     this.scene.add
-      .image(ox, 605, ASSET_KEYS.BG_COUNTER_FOREGROUND)
-      .setOrigin(0, 0)
-      .setDisplaySize(GAME_WIDTH, 115)
+      .image(ox, GAME_HEIGHT, ASSET_KEYS.COUNTER_SLAB_FG)
+      .setOrigin(0, 1)
+      .setDisplaySize(GAME_WIDTH, 228)
       .setDepth(30);
 
-    // Soft contact shadows on the teak counter surface beneath illustrated props
+    // Subtle grounded contact shadows on the cream-terrazzo countertop
     const shadows = this.scene.add.graphics().setDepth(31);
-    shadows.fillStyle(COLORS.INK, 0.28);
-    shadows.fillEllipse(ox + 186, 656, 206, 36);
-    shadows.fillEllipse(ox + 1094, 656, 178, 34);
+    shadows.fillStyle(COLORS.PLUM_INK, 0.16);
+    shadows.fillEllipse(ox + 114, 594, 152, 22);
+    shadows.fillEllipse(ox + 430, 588, 74, 16);
+    shadows.fillEllipse(ox + 1166, 582, 146, 20);
 
-    // Left counter prop: Illustrated woven basket of crisp hollow fuchka shells
-    const fuchkaBasket = this.scene.add
-      .image(ox + 186, 588, ASSET_KEYS.PROP_FUCHKA_SHELLS)
-      .setOrigin(0.5)
-      .setScale(0.52)
+    // Left counter prop: Compact modern POS tablet register + card reader
+    const posRegister = this.scene.add
+      .image(ox + 114, 598, ASSET_KEYS.COUNTER_POS_REGISTER)
+      .setOrigin(0.5, 1)
+      .setScale(0.47)
       .setDepth(32);
 
-    // Right counter prop: Illustrated terracotta matka of spicy tamarind tok & ladle
-    const tokPot = this.scene.add
-      .image(ox + 1096, 580, ASSET_KEYS.PROP_TAMARIND_TOK)
-      .setOrigin(0.5)
-      .setScale(0.46)
+    // Left-center counter prop: Clear glass tip jar beside the customer
+    const tipJar = this.scene.add
+      .image(ox + 430, 592, ASSET_KEYS.COUNTER_TIP_JAR)
+      .setOrigin(0.5, 1)
+      .setScale(0.41)
       .setDepth(32);
 
-    // Subtle tactile hover polish on counter food props (previewing future interactions)
-    for (const [prop, baseScale] of [
-      [fuchkaBasket, 0.52],
-      [tokPot, 0.46],
-    ] as const) {
-      prop.setInteractive({ useHandCursor: true });
-      prop.on('pointerover', () => {
-        this.scene.tweens.killTweensOf(prop);
+    // Far-right counter prop: Wood condiment caddy with chili flakes, pink salt, napkins & bell
+    const spiceCaddy = this.scene.add
+      .image(ox + 1166, 584, ASSET_KEYS.COUNTER_SPICE_CADDY)
+      .setOrigin(0.5, 1)
+      .setScale(0.45)
+      .setDepth(32);
+
+    // Tactile micro-interactions on counter props so the shop feels cozy and alive
+    const interactiveProps: readonly {
+      sprite: Phaser.GameObjects.Image;
+      baseScale: number;
+      wiggleAngle: number;
+    }[] = [
+      { sprite: posRegister, baseScale: 0.47, wiggleAngle: 0 },
+      { sprite: tipJar, baseScale: 0.41, wiggleAngle: 4 },
+      { sprite: spiceCaddy, baseScale: 0.45, wiggleAngle: -2.5 },
+    ];
+
+    for (const item of interactiveProps) {
+      item.sprite.setInteractive({ useHandCursor: true });
+
+      item.sprite.on('pointerover', () => {
+        this.scene.tweens.killTweensOf(item.sprite);
         this.scene.tweens.add({
-          targets: prop,
-          scale: baseScale * 1.035,
+          targets: item.sprite,
+          scale: item.baseScale * 1.035,
+          duration: 120,
+          ease: 'Cubic.easeOut',
+        });
+      });
+
+      item.sprite.on('pointerout', () => {
+        this.scene.tweens.killTweensOf(item.sprite);
+        this.scene.tweens.add({
+          targets: item.sprite,
+          scale: item.baseScale,
+          angle: 0,
           duration: 130,
           ease: 'Cubic.easeOut',
         });
       });
-      prop.on('pointerout', () => {
-        this.scene.tweens.killTweensOf(prop);
+
+      item.sprite.on('pointerdown', () => {
+        uiSound.playTap();
+        this.scene.tweens.killTweensOf(item.sprite);
         this.scene.tweens.add({
-          targets: prop,
-          scale: baseScale,
-          duration: 130,
-          ease: 'Cubic.easeOut',
+          targets: item.sprite,
+          scaleX: item.baseScale * 1.06,
+          scaleY: item.baseScale * 0.94,
+          angle: item.wiggleAngle,
+          duration: 95,
+          yoyo: true,
+          ease: 'Back.easeOut',
+          onComplete: () => {
+            item.sprite.setScale(item.baseScale).setAngle(0);
+          },
         });
       });
     }
-
-    // Subtle diegetic top-left view plaque
-    const plaque = this.scene.add.graphics().setDepth(35);
-    plaque.fillStyle(COLORS.PAPER, 0.94);
-    plaque.fillRoundedRect(ox + 24, 18, 184, 40, 10);
-    plaque.lineStyle(2.5, COLORS.INK, 1);
-    plaque.strokeRoundedRect(ox + 24, 18, 184, 40, 10);
-
-    this.scene.add
-      .text(ox + 116, 38, 'Front Counter', {
-        fontFamily: FONTS.DISPLAY,
-        fontSize: '17px',
-        fontStyle: 'bold',
-        color: COLORS.INK_HEX,
-      })
-      .setOrigin(0.5)
-      .setDepth(36);
   }
 }
