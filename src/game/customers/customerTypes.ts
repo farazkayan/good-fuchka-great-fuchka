@@ -1,5 +1,9 @@
 import type { AssetKey } from '../assets/assetManifest';
 import type { FuchkaOrderSpec } from '../prep/recipes';
+import type {
+  CustomerPersonalityId,
+  CustomerPreferenceProfile,
+} from './customerPersonalities';
 
 export type CustomerArchetype =
   | 'friendly_regular'
@@ -45,6 +49,8 @@ export interface CustomerDefinition {
   readonly id: string;
   readonly name: string;
   readonly archetype: CustomerArchetype;
+  /** Behavioral personality category driving patience, order complexity, dialogue, and reactions. */
+  readonly personalityId: CustomerPersonalityId;
   readonly titleTag: string;
   readonly isRegular: boolean;
   readonly spawnWeight: number;
@@ -52,6 +58,8 @@ export interface CustomerDefinition {
   readonly patienceLevel: 'low' | 'medium' | 'high';
   /** Tip generosity multiplier applied to accurate orders. */
   readonly tipMultiplier: number;
+  /** Stable food preferences retained across visits and used for natural order generation. */
+  readonly preferences: CustomerPreferenceProfile;
   readonly visuals: CustomerVisualConfig;
   readonly orderVariants: readonly CustomerOrderVariant[];
   readonly waitingLines: readonly string[];
@@ -65,4 +73,8 @@ export interface CustomerVisitRecord {
   readonly perfectCount: number;
   readonly lastTier: 'perfect' | 'good' | 'needs_work' | null;
   readonly lastVisitDay: number;
+  /** Cumulative accuracy percentage across completed visits for lightweight satisfaction history. */
+  readonly totalAccuracySum?: number;
+  /** Summary of the customer's most recent completed order. */
+  readonly lastOrderSummary?: string;
 }

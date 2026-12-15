@@ -264,12 +264,24 @@ function sanitizeCustomerRecords(
         ? rec.lastTier
         : null;
 
+    const totalAccuracySum =
+      typeof rec.totalAccuracySum === 'number' &&
+      Number.isFinite(rec.totalAccuracySum)
+        ? Math.max(0, Math.round(rec.totalAccuracySum))
+        : undefined;
+    const lastOrderSummary =
+      typeof rec.lastOrderSummary === 'string'
+        ? rec.lastOrderSummary.slice(0, 140)
+        : undefined;
+
     clean[key] = {
       customerId: typeof rec.customerId === 'string' ? rec.customerId : key,
       visitCount,
       perfectCount,
       lastTier,
       lastVisitDay,
+      ...(totalAccuracySum !== undefined ? { totalAccuracySum } : {}),
+      ...(lastOrderSummary !== undefined ? { lastOrderSummary } : {}),
     };
   }
   return clean;

@@ -4,8 +4,9 @@ import type { CustomerOrder } from '../types';
 import { getOrderTicketLines } from './recipes';
 
 const TICKET_WIDTH = 248;
-const TICKET_HEIGHT = 216;
+const TICKET_HEIGHT = 236;
 const TICKET_RADIUS = 14;
+const MAX_TICKET_ROWS = 8;
 
 /**
  * Compact hand-drawn paper order ticket pinned cleanly to the right side of the prep bench.
@@ -39,15 +40,15 @@ export class OrderTicketCard extends Phaser.GameObjects.Container {
       .setOrigin(0.5);
     this.add(this.headerText);
 
-    const startY = -TICKET_HEIGHT / 2 + 60;
-    const rowStep = 24;
-    for (let i = 0; i < 6; i += 1) {
+    const startY = -TICKET_HEIGHT / 2 + 58;
+    const rowStep = 21;
+    for (let i = 0; i < MAX_TICKET_ROWS; i += 1) {
       const rowY = startY + i * rowStep;
 
       const labelText = scene.add
         .text(-TICKET_WIDTH / 2 + 18, rowY, '', {
           fontFamily: FONTS.UI,
-          fontSize: '13px',
+          fontSize: '12.5px',
           fontStyle: '700',
           color: '#7E5A4B',
           resolution: TEXT_RESOLUTION,
@@ -57,7 +58,7 @@ export class OrderTicketCard extends Phaser.GameObjects.Container {
       const valueText = scene.add
         .text(TICKET_WIDTH / 2 - 16, rowY, '', {
           fontFamily: FONTS.UI,
-          fontSize: '13.5px',
+          fontSize: '13px',
           fontStyle: '800',
           color: COLORS.PLUM_INK_HEX,
           resolution: TEXT_RESOLUTION,
@@ -94,6 +95,9 @@ export class OrderTicketCard extends Phaser.GameObjects.Container {
       }
       labelObj.setText(line.label);
       valueObj.setText(line.value);
+      valueObj.setColor(
+        line.value === 'None' ? '#B84A39' : COLORS.PLUM_INK_HEX,
+      );
     }
   }
 
@@ -133,8 +137,8 @@ export class OrderTicketCard extends Phaser.GameObjects.Container {
 
     // Subtle horizontal rule guides between rows
     g.lineStyle(1, 0xeadbc5, 0.75);
-    for (let i = 0; i < 5; i += 1) {
-      const lineY = -hh + 72 + i * 24;
+    for (let i = 0; i < MAX_TICKET_ROWS - 1; i += 1) {
+      const lineY = -hh + 68 + i * 21;
       g.beginPath();
       g.moveTo(-hw + 16, lineY);
       g.lineTo(hw - 16, lineY);

@@ -14,6 +14,7 @@ export interface DialogueBubbleOptions {
 
 export interface DialogueBubbleUpdate {
   speakerName: string;
+  speakerBadge?: string;
   dialogue: string;
   primaryLabel?: string;
   secondaryLabel?: string;
@@ -188,11 +189,13 @@ class SpeechReplyButton extends Phaser.GameObjects.Container {
  * paired with floating hand-drawn response buttons ("Okay" / "What?") directly underneath.
  */
 export class DialogueBubble extends Phaser.GameObjects.Container {
+  private readonly tagBg: Phaser.GameObjects.Graphics;
   private readonly speakerTagText: Phaser.GameObjects.Text;
   private readonly messageText: Phaser.GameObjects.Text;
   private readonly primaryButton: SpeechReplyButton;
   private readonly secondaryButton: SpeechReplyButton;
   private lastDialogue = '';
+  private lastTagLabel = '';
 
   public constructor(scene: Phaser.Scene, options: DialogueBubbleOptions) {
     super(scene, options.x, options.y);
@@ -201,23 +204,20 @@ export class DialogueBubble extends Phaser.GameObjects.Container {
     this.drawBubbleShape(bubbleGraphics);
 
     // Subtle tucked speaker tag perched on the upper-left edge of the speech bubble
-    const tagBg = scene.add.graphics();
+    this.tagBg = scene.add.graphics();
     const tagX = -BUBBLE_WIDTH / 2 + 24;
     const tagY = -BUBBLE_HEIGHT / 2 - 14;
-    tagBg.fillStyle(0x733f3b, 1);
-    tagBg.fillRoundedRect(tagX, tagY, 96, 28, 10);
-    tagBg.lineStyle(2.8, COLORS.PLUM_INK, 1);
-    tagBg.strokeRoundedRect(tagX, tagY, 96, 28, 10);
 
     this.speakerTagText = scene.add
-      .text(tagX + 48, tagY + 14, options.speakerName, {
+      .text(tagX + 14, tagY + 14, options.speakerName, {
         fontFamily: FONTS.TITLE,
         fontSize: '15px',
         fontStyle: 'bold',
         color: '#FFF9EE',
         resolution: TEXT_RESOLUTION,
       })
-      .setOrigin(0.5);
+      .setOrigin(0, 0.5);
+    this.redrawSpeakerTag(options.speakerName);
 
     this.messageText = scene.add
       .text(-BUBBLE_WIDTH / 2 + 34, -2, options.dialogue, {
@@ -251,7 +251,7 @@ export class DialogueBubble extends Phaser.GameObjects.Container {
 
     this.add([
       bubbleGraphics,
-      tagBg,
+      this.tagBg,
       this.speakerTagText,
       this.messageText,
       this.primaryButton,
@@ -315,11 +315,18 @@ export class DialogueBubble extends Phaser.GameObjects.Container {
   }
 
   public updateContent(params: DialogueBubbleUpdate): void {
-    this.speakerTagText.setText(params.speakerName);
+    const tagLabel = params.speakerBadge
+      ? `${params.speakerName} · ${params.speakerBadge}`
+      : params.speakerName;
+    if (this.lastTagLabel !== tagLabel) {
+      this.redrawSpeakerTag(tagLabel);
+    }
 
     const dialogueChanged = this.lastDialogue !== params.dialogue;
     if (dialogueChanged) {
       this.lastDialogue = params.dialogue;
+      const fontSize = params.dialogue.length > 108 ? '21px' : '24px';
+      this.messageText.setFontSize(fontSize);
       this.messageText.setText(params.dialogue);
 
       // Gentle pop animation so advancing dialogue feels responsive and alive
@@ -345,6 +352,19 @@ export class DialogueBubble extends Phaser.GameObjects.Container {
     }
     this.secondaryButton.setEnabled(params.enabled && hasSecondary);
     this.layoutButtons(hasPrimary, hasSecondary);
+  }
+
+  private redrawSpeakerTag(label: string): void {
+    this.lastTagLabel = label;
+    this.speakerTagText.setText(label);
+    const tagX = -BUBBLE_WIDTH / 2 + 24;
+    const tagY = -BUBBLE_HEIGHT / 2 - 14;
+    const tagW = Math.max(96, Math.ceil(this.speakerTagText.width) + 28);
+    this.tagBg.clear();
+    this.tagBg.fillStyle(0x733f3b, 1);
+    this.tagBg.fillRoundedRect(tagX, tagY, tagW, 28, 10);
+    this.tagBg.lineStyle(2.8, COLORS.PLUM_INK, 1);
+    this.tagBg.strokeRoundedRect(tagX, tagY, tagW, 28, 10);
   }
 
   private layoutButtons(showPrimary: boolean, showSecondary: boolean): void {

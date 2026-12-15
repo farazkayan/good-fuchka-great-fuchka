@@ -106,6 +106,8 @@ function buildAbandonmentTransition(state: RestaurantState): RestaurantState {
     state.activeOrder.customerId,
     'needs_work',
     state.dayNumber,
+    0,
+    state.activeOrder.summary,
   );
   const returningFromPrep =
     state.activeView === 'prep' || state.targetView === 'prep';
@@ -632,6 +634,8 @@ export function transitionRestaurantState(
         state.activeOrder.customerId,
         evaluation.tier,
         state.dayNumber,
+        evaluation.accuracyPercent,
+        state.activeOrder.summary,
       );
       const nextMyPad = recordCompletedOrderInMyPad({
         mypad: state.mypadProgress,

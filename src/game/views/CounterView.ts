@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { COLORS, FONTS, GAME_HEIGHT, GAME_WIDTH, TEXT_RESOLUTION } from '../constants';
+import { getPersonalityProfile } from '../customers/customerPersonalities';
 import { getCustomerById } from '../customers/customerRoster';
 import { getDayProgressRatio } from '../day/dayClock';
 import { formatTaka } from '../day/economy';
@@ -269,6 +270,16 @@ export class CounterView {
       return;
     }
 
+    const activeCustomerDef = getCustomerById(state.activeOrder.customerId);
+    const activePersonality = getPersonalityProfile(
+      state.activeOrder.personalityId ?? activeCustomerDef.personalityId,
+    );
+    const speakerBadge = state.activeOrder.isReturningCustomer
+      ? state.activeOrder.isUsualOrder
+        ? '★ Usual'
+        : `★ ${activePersonality.shortBadge}`
+      : activePersonality.shortBadge;
+
     // 1b. Abandoned phase (0% patience): disappointed reaction + departure message, no handoff
     if (state.orderStatus === 'abandoned') {
       this.canDragPlate = false;
@@ -287,6 +298,7 @@ export class CounterView {
       }
       this.dialogueBubble.updateContent({
         speakerName: state.activeOrder.customerName,
+        speakerBadge,
         dialogue:
           state.abandonmentDialogue ??
           "I've been waiting way too long—sorry, I have to go!",
@@ -308,6 +320,7 @@ export class CounterView {
       this.customer.setExpression(state.evaluation.customerExpression);
       this.dialogueBubble.updateContent({
         speakerName: state.activeOrder.customerName,
+        speakerBadge,
         dialogue: state.evaluation.reactionDialogue,
         enabled: false,
       });
@@ -349,6 +362,7 @@ export class CounterView {
       this.customer.setExpression(isVisiblyImpatient ? 'explaining' : 'happy');
       this.dialogueBubble.updateContent({
         speakerName: state.activeOrder.customerName,
+        speakerBadge,
         dialogue: getPatienceAwareReadyDialogue(
           state.activeOrder.readyDialogue,
           patienceTier,
@@ -372,6 +386,7 @@ export class CounterView {
       this.customer.setExpression(isVisiblyImpatient ? 'explaining' : 'happy');
       this.dialogueBubble.updateContent({
         speakerName: state.activeOrder.customerName,
+        speakerBadge,
         dialogue: getPatienceAwareWaitingDialogue(
           state.activeOrder.waitingDialogue,
           patienceTier,
@@ -387,6 +402,7 @@ export class CounterView {
       this.customer.setExpression('explaining');
       this.dialogueBubble.updateContent({
         speakerName: state.activeOrder.customerName,
+        speakerBadge,
         dialogue: state.activeOrder.clarificationDialogue,
         primaryLabel: 'Got it!',
         enabled: isInteractive,
@@ -397,6 +413,7 @@ export class CounterView {
     this.customer.setExpression(isVisiblyImpatient ? 'explaining' : 'neutral');
     this.dialogueBubble.updateContent({
       speakerName: state.activeOrder.customerName,
+      speakerBadge,
       dialogue: state.activeOrder.requestDialogue,
       primaryLabel: 'Okay',
       secondaryLabel: 'What?',

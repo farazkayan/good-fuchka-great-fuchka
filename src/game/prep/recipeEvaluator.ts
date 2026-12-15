@@ -1,6 +1,7 @@
 import type { PlateState } from './prepState';
 import type { FuchkaOrderSpec, SpicePreference } from './recipes';
 import { getCustomerById } from '../customers/customerRoster';
+import { getPersonalityProfile } from '../customers/customerPersonalities';
 import type { PatienceTier } from '../patience/patienceConfig';
 import { calculatePatienceAdjustedTip } from '../patience/patienceEngine';
 import { getPatienceAdjustedReactionDialogue } from '../patience/patienceReactions';
@@ -23,6 +24,8 @@ export interface OrderEvaluationResult {
   /** Net cash added to register (salesAmount - refundAmount + tipAmount). */
   readonly totalPayout: number;
   readonly satisfactionDelta: number;
+  /** True when the order was served accurately while the customer was still in the happy patience band. */
+  readonly isFastService?: boolean;
 }
 
 const PERFECT_COMPLIMENTS: readonly string[] = [
@@ -188,12 +191,23 @@ export function evaluateFuchkaPlate(
     placedShells.length > 0 && filledShells.length === placedShells.length
       ? (shopModifiers?.fillingBonusPerPlate ?? 0)
       : 0;
+  const pieceBasePrice =
+    spec.pieceCount <= 3
+      ? 5.0
+      : spec.pieceCount === 4
+        ? 6.0
+        : spec.pieceCount === 5
+          ? 7.0
+          : 8.0;
   const basePrice = roundCurrency(
-    (spec.pieceCount >= 6 ? 8.0 : 6.0) + seasoningBonus + fillingCraftBonus,
+    pieceBasePrice + seasoningBonus + fillingCraftBonus,
   );
   const safeIdx = Math.max(0, orderId - 1);
 
   const character = customerId ? getCustomerById(customerId) : null;
+  const personality = character
+    ? getPersonalityProfile(character.personalityId)
+    : null;
   const tipMult = character ? character.tipMultiplier : 1;
   const tipUpgradeFactor = Math.max(0.5, 1 + (shopModifiers?.tipBonusRatio ?? 0));
   const perfectPool = character?.reactions.perfect ?? PERFECT_COMPLIMENTS;
@@ -201,9 +215,38 @@ export function evaluateFuchkaPlate(
   const needsWorkPool = character?.reactions.needsWork ?? NEEDS_WORK_REACTIONS;
 
   if (issues.length === 0) {
-    const rawTip = (spec.pieceCount >= 6 ? 2.5 : 2.0) * tipMult * tipUpgradeFactor;
+    const isFastService = patienceTier === 'happy';
+    const fastBonusFactor =
+      isFastService && personality ? 1 + personality.fastServiceTipBonus : 1;
+    const rawTip =
+      (spec.pieceCount >= 6 ? 2.5 : spec.pieceCount === 5 ? 2.25 : 2.0) *
+      tipMult *
+      fastBonusFactor *
+      tipUpgradeFactor;
     const tipAmount = calculatePatienceAdjustedTip(rawTip, patienceTier);
-    const baseDialogue = perfectPool[safeIdx % perfectPool.length]!;
+
+    let baseDialogue = perfectPool[safeIdx % perfectPool.length]!;
+    if (personality && isFastService) {
+      if (personality.id === 'busy_commuter' && orderId % 2 === 0) {
+        baseDialogue =
+          'Fast AND accurate! You just saved my whole schedule—thank you!';
+      } else if (
+        personality.id === 'spice_enthusiast' &&
+        spec.spiceLevel === 'spicy' &&
+        orderId % 2 === 1
+      ) {
+        baseDialogue =
+          'YES! Proper green-chili heat and bright tangy tok—you nailed my spice level!';
+      } else if (
+        personality.id === 'detail_foodie' &&
+        (!spec.includeOnion || !spec.includeCilantro || spec.tokLevel === 'extra') &&
+        orderId % 2 === 1
+      ) {
+        baseDialogue =
+          'Every single customization was spot-on—now that is real kitchen precision!';
+      }
+    }
+
     const reactionDialogue = getPatienceAdjustedReactionDialogue(
       'perfect',
       patienceTier,
@@ -212,6 +255,10 @@ export function evaluateFuchkaPlate(
     );
     const expression =
       patienceTier === 'very_impatient' ? 'explaining' : 'happy';
+    const satisfactionDelta =
+      patienceTier === 'very_impatient'
+        ? 1
+        : 4 + (personality?.perfectSatisfactionBonus ?? 0);
 
     return {
       tier: 'perfect',
@@ -224,13 +271,19 @@ export function evaluateFuchkaPlate(
       basePayment: basePrice,
       tipAmount,
       totalPayout: roundCurrency(basePrice + tipAmount),
-      satisfactionDelta: patienceTier === 'very_impatient' ? 1 : 4,
+      satisfactionDelta,
+      isFastService,
     };
   }
 
   const goodThreshold = Math.max(4, totalChecks - 2);
   if (passedChecks >= goodThreshold) {
-    const primaryIssue = issues[0] ?? 'one tiny detail was off';
+    // Spice enthusiasts notice spice misses first when multiple minor issues exist
+    const spiceIssue =
+      personality?.id === 'spice_enthusiast'
+        ? issues.find((msg) => /spice/i.test(msg))
+        : undefined;
+    const primaryIssue = spiceIssue ?? issues[0] ?? 'one tiny detail was off';
     const prefix = goodPool[safeIdx % goodPool.length]!;
     const rawTip = 0.75 * tipMult * tipUpgradeFactor;
     const tipAmount = calculatePatienceAdjustedTip(rawTip, patienceTier);
@@ -240,6 +293,10 @@ export function evaluateFuchkaPlate(
       patienceTier,
       baseDialogue,
       orderId,
+    );
+    const satisfactionDelta = Math.min(
+      -1,
+      -4 + (personality?.minorMistakeSatisfactionAdjust ?? 0),
     );
     return {
       tier: 'good',
@@ -252,7 +309,8 @@ export function evaluateFuchkaPlate(
       basePayment: basePrice,
       tipAmount,
       totalPayout: roundCurrency(basePrice + tipAmount),
-      satisfactionDelta: -4,
+      satisfactionDelta,
+      isFastService: false,
     };
   }
 
@@ -279,5 +337,6 @@ export function evaluateFuchkaPlate(
     tipAmount: 0,
     totalPayout: partialPayment,
     satisfactionDelta: passedChecks >= 2 ? -12 : -18,
+    isFastService: false,
   };
 }

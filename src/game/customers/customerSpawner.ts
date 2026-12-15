@@ -2,6 +2,7 @@ import type { PlayableIngredientId } from '../shop/shopTypes';
 import type { CustomerOrder } from '../types';
 import { CUSTOMER_ROSTER, getCustomerById } from './customerRoster';
 import type { CustomerDefinition, CustomerVisitRecord } from './customerTypes';
+import { generateCustomerOrder } from './orderGenerator';
 
 export interface SpawnCustomerOptions {
   readonly orderId: number;
@@ -24,11 +25,6 @@ function defaultSeededRandom(seed: number): () => number {
     state = (state * 1664525 + 1013904223) >>> 0;
     return state / 0x100000000;
   };
-}
-
-function pickFrom<T>(items: readonly T[], rng: () => number): T {
-  const idx = Math.min(items.length - 1, Math.floor(rng() * items.length));
-  return items[idx] ?? items[0]!;
 }
 
 /**
@@ -96,75 +92,27 @@ export function selectNextCustomerDefinition(
 
 /**
  * Builds a complete CustomerOrder for a chosen customer definition,
- * honoring their visit history (returning greetings!), personality dialogue pools,
- * and ONLY requesting seasonings that the player has actually unlocked.
+ * honoring their visit history (returning greetings & usual favorites!),
+ * personality-driven order variety, day progression, and ONLY requesting
+ * seasonings that the player has actually unlocked.
  */
 export function buildOrderForCustomer(
   character: CustomerDefinition,
   options: {
     readonly orderId: number;
+    readonly dayNumber?: number;
     readonly visitRecord?: CustomerVisitRecord;
     readonly random?: () => number;
     readonly unlockedIngredients?: readonly PlayableIngredientId[];
   },
 ): CustomerOrder {
-  const rng =
-    options.random ??
-    defaultSeededRandom(options.orderId * 277 + character.id.length * 53);
-
-  const visitCount = options.visitRecord?.visitCount ?? 0;
-  const variant = pickFrom(character.orderVariants, rng);
-
-  const useReturningLine =
-    visitCount >= 1 &&
-    variant.returningRequestLines &&
-    variant.returningRequestLines.length > 0;
-
-  let requestDialogue = useReturningLine
-    ? pickFrom(variant.returningRequestLines!, rng)
-    : pickFrom(variant.requestLines, rng);
-  let clarificationDialogue = variant.clarificationLine;
-  let summary = variant.summary;
-
-  const unlocked = options.unlockedIngredients ?? [];
-  const hasBhajaUnlocked = unlocked.includes('bhaja_masala');
-  const hasSaltUnlocked = unlocked.includes('black_salt');
-
-  const includeBhajaMasala = hasBhajaUnlocked && rng() < 0.55;
-  const includeBlackSalt = hasSaltUnlocked && rng() < 0.5;
-
-  const seasoningAddOns: string[] = [];
-  if (includeBhajaMasala) {
-    seasoningAddOns.push('roasted Bhaja Masala');
-  }
-  if (includeBlackSalt) {
-    seasoningAddOns.push('a pinch of Bit Lobon');
-  }
-
-  if (seasoningAddOns.length > 0) {
-    const joined = seasoningAddOns.join(' and ');
-    requestDialogue = `${requestDialogue} Oh, and add ${joined}!`;
-    clarificationDialogue = `${clarificationDialogue} Don't forget ${joined}!`;
-    summary = `${summary} + ${includeBhajaMasala && includeBlackSalt ? 'Bhaja Masala & Bit Lobon' : includeBhajaMasala ? 'Bhaja Masala' : 'Bit Lobon'}`;
-  }
-
-  return {
-    id: Math.max(1, Math.floor(options.orderId)),
-    customerId: character.id,
-    customerName: character.name,
-    customerTag: character.titleTag,
-    isReturningCustomer: visitCount >= 1,
-    summary,
-    requestDialogue,
-    clarificationDialogue,
-    waitingDialogue: pickFrom(character.waitingLines, rng),
-    readyDialogue: pickFrom(character.readyLines, rng),
-    spec: {
-      ...variant.spec,
-      ...(includeBhajaMasala ? { includeBhajaMasala: true } : {}),
-      ...(includeBlackSalt ? { includeBlackSalt: true } : {}),
-    },
-  };
+  return generateCustomerOrder(character, {
+    orderId: options.orderId,
+    dayNumber: options.dayNumber ?? 1,
+    visitRecord: options.visitRecord,
+    unlockedIngredients: options.unlockedIngredients,
+    random: options.random,
+  });
 }
 
 export function spawnNextCustomerOrder(
@@ -173,6 +121,7 @@ export function spawnNextCustomerOrder(
   const character = selectNextCustomerDefinition(options);
   return buildOrderForCustomer(character, {
     orderId: options.orderId,
+    dayNumber: options.dayNumber,
     visitRecord: options.visitRecords[character.id],
     random: options.random,
     unlockedIngredients: options.unlockedIngredients,
@@ -184,8 +133,20 @@ export function recordCustomerVisit(
   customerId: string,
   tier: 'perfect' | 'good' | 'needs_work',
   dayNumber: number,
+  accuracyPercent?: number,
+  orderSummary?: string,
 ): Record<string, CustomerVisitRecord> {
   const prev = records[customerId];
+  const prevAccSum = prev?.totalAccuracySum ?? 0;
+  const resolvedAccuracy =
+    typeof accuracyPercent === 'number' && Number.isFinite(accuracyPercent)
+      ? Math.max(0, Math.min(100, Math.round(accuracyPercent)))
+      : tier === 'perfect'
+        ? 100
+        : tier === 'good'
+          ? 75
+          : 35;
+
   return {
     ...records,
     [customerId]: {
@@ -194,6 +155,8 @@ export function recordCustomerVisit(
       perfectCount: (prev?.perfectCount ?? 0) + (tier === 'perfect' ? 1 : 0),
       lastTier: tier,
       lastVisitDay: dayNumber,
+      totalAccuracySum: prevAccSum + resolvedAccuracy,
+      lastOrderSummary: orderSummary ?? prev?.lastOrderSummary,
     },
   };
 }

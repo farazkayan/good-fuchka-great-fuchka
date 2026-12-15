@@ -1,15 +1,38 @@
+import type { CustomerPersonalityId } from '../customers/customerPersonalities';
+import { getCustomerById } from '../customers/customerRoster';
 import type { PatienceTier } from '../patience/patienceConfig';
 import type { OrderEvaluationResult } from '../prep/recipeEvaluator';
 import type { CustomerOrder } from '../types';
 import type { CustomerReviewRecord } from './mypadTypes';
 
-const PERFECT_REVIEW_COMMENTS: readonly string[] = [
-  'Crisp shells, balanced spice, and bright tangy tamarind tok—worth every Taka!',
-  'Hands down the freshest fuchka in the neighborhood. Already craving my next plate.',
-  'Served fast and made exactly how I asked. Cozy atmosphere too!',
-  'Every single shell had that hollow crunch and generous aloo-chola filling.',
-  'Spot-on flavors! You can taste the care in every scoop and pour.',
-];
+const PERSONALITY_PERFECT_COMMENTS: Readonly<
+  Record<CustomerPersonalityId, readonly string[]>
+> = {
+  regular: [
+    'My usual order came out crisp and tangy as ever—always feels like home here.',
+    'Stopped by again and the crunch never misses. Best neighborhood fuchka counter!',
+  ],
+  first_timer: [
+    'First time trying fuchka here and I am completely hooked! Crunchy, bright, and welcoming.',
+    'So glad I gave this shop a try—friendly service and unforgettable tamarind tok!',
+  ],
+  busy_commuter: [
+    'In and out in minutes with a crisp, accurate plate—life-saver on a tight lunch break!',
+    'Quick service without cutting corners on flavor. Exactly what I needed!',
+  ],
+  detail_foodie: [
+    'Every single garnish and spice detail matched my request to the letter. Rare craftsmanship.',
+    'Balanced crunch, clean seasoning, and exact proportions—genuinely impressive kitchen discipline.',
+  ],
+  friendly: [
+    'Warm counter, lovely aroma, and every shell had that fresh hollow crunch!',
+    'Such a cheerful little shop—my fuchka plate was pure comfort from first bite to last.',
+  ],
+  spice_enthusiast: [
+    'Proper green-chili kick paired with bright tangy tok! Finally a counter that respects real heat.',
+    'Bold spice, crisp shells, and zesty tamarind—this plate woke up my whole afternoon!',
+  ],
+};
 
 const GOOD_REVIEW_COMMENTS: readonly string[] = [
   'Tasty fuchka overall! Just one small detail was slightly off from my order.',
@@ -47,19 +70,28 @@ export function createCustomerReviewRecord(params: {
 }): CustomerReviewRecord {
   const { dayNumber, order, evaluation, patienceTier } = params;
   const stars = computeReviewStars(evaluation, patienceTier);
+  const personalityId =
+    order.personalityId ?? getCustomerById(order.customerId).personalityId;
+
   const pool =
     evaluation.tier === 'perfect'
-      ? PERFECT_REVIEW_COMMENTS
+      ? PERSONALITY_PERFECT_COMMENTS[personalityId]
       : evaluation.tier === 'good'
         ? GOOD_REVIEW_COMMENTS
         : NEEDS_WORK_REVIEW_COMMENTS;
 
   const idx = Math.abs(dayNumber * 7 + order.id * 3) % pool.length;
   const baseComment = pool[idx] ?? pool[0]!;
-  const comment =
-    evaluation.tier !== 'perfect' && evaluation.issues[0]
-      ? `${baseComment} (${evaluation.issues[0]}.)`
-      : baseComment;
+  let comment = baseComment;
+
+  if (evaluation.tier !== 'perfect' && evaluation.issues[0]) {
+    comment = `${baseComment} (${evaluation.issues[0]}.)`;
+  } else if (
+    evaluation.tier === 'perfect' &&
+    (patienceTier === 'impatient' || patienceTier === 'very_impatient')
+  ) {
+    comment = `${baseComment} (Wait was a little long, though worth it.)`;
+  }
 
   return {
     id: `rev_d${dayNumber}_o${order.id}`,

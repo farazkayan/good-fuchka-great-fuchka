@@ -7,6 +7,7 @@ import {
   GAME_WIDTH,
   TEXT_RESOLUTION,
 } from '../constants';
+import { getPersonalityProfile } from '../customers/customerPersonalities';
 import { CUSTOMER_ROSTER, getCustomerById } from '../customers/customerRoster';
 import { formatTaka } from '../day/economy';
 import {
@@ -1167,20 +1168,26 @@ export class MyPadOverlay {
           })
           .setOrigin(0.5);
 
+        const personality = getPersonalityProfile(char.personalityId);
         const tag = this.scene.add
-          .text(x + cardW / 2, y + 120, char.titleTag, {
-            fontFamily: FONTS.UI,
-            fontSize: '12px',
-            fontStyle: '700',
-            color: '#9D5A28',
-            resolution: TEXT_RESOLUTION,
-          })
+          .text(
+            x + cardW / 2,
+            y + 116,
+            `${personality.shortBadge} · ${char.preferences.favoriteLabel}`,
+            {
+              fontFamily: FONTS.UI,
+              fontSize: '10.8px',
+              fontStyle: '700',
+              color: '#9D5A28',
+              resolution: TEXT_RESOLUTION,
+            },
+          )
           .setOrigin(0.5);
 
         const meta = this.scene.add
           .text(
             x + cardW / 2,
-            y + 150,
+            y + 148,
             `Visits: ${rec.visitCount} · Perfect: ${rec.perfectCount}\nLast seen: Day ${rec.lastVisitDay}`,
             {
               fontFamily: FONTS.UI,

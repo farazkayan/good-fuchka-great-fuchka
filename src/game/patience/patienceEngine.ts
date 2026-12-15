@@ -1,3 +1,4 @@
+import { getPersonalityProfile } from '../customers/customerPersonalities';
 import type { CustomerDefinition } from '../customers/customerTypes';
 import type { FuchkaOrderSpec } from '../prep/recipes';
 import { roundCurrency } from '../day/economy';
@@ -72,17 +73,22 @@ export function calculateOrderPatienceBudgetSeconds(spec: FuchkaOrderSpec): numb
     spiceTier * ORDER_COMPLEXITY_PATIENCE.spiceLevelBonusSeconds +
     (spec.tokLevel === 'extra'
       ? ORDER_COMPLEXITY_PATIENCE.extraTokBonusSeconds
-      : 0)
+      : 0) +
+    (spec.includeBhajaMasala ? 4 : 0) +
+    (spec.includeBlackSalt ? 4 : 0)
   );
 }
 
 export function getCustomerPatienceModifier(
   character: CustomerDefinition,
 ): number {
-  return (
+  const personalityMod = getPersonalityProfile(
+    character.personalityId,
+  ).patienceDrainMultiplier;
+  const archetypeMod =
     ARCHETYPE_DECAY_MODIFIERS[character.archetype] ??
-    PATIENCE_LEVEL_FALLBACK_MODIFIERS[character.patienceLevel]
-  );
+    PATIENCE_LEVEL_FALLBACK_MODIFIERS[character.patienceLevel];
+  return Math.round(((personalityMod + archetypeMod) / 2) * 100) / 100;
 }
 
 export interface CreatePatienceOptions {

@@ -1,4 +1,8 @@
 import { SCENE_KEYS } from './constants';
+import type {
+  CustomerPersonalityId,
+  OrderComplexity,
+} from './customers/customerPersonalities';
 import type { CustomerVisitRecord } from './customers/customerTypes';
 import type { DailyStats, DayReceiptSummary } from './day/dailyStats';
 import type { IngredientExpenseType } from './day/economy';
@@ -44,6 +48,9 @@ export interface CustomerOrder {
   readonly customerId: string;
   readonly customerName: string;
   readonly customerTag: string;
+  readonly personalityId?: CustomerPersonalityId;
+  readonly complexity?: OrderComplexity;
+  readonly isUsualOrder?: boolean;
   readonly isReturningCustomer: boolean;
   readonly summary: string;
   readonly requestDialogue: string;
