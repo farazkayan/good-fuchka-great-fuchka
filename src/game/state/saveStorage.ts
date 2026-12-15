@@ -1,5 +1,9 @@
 import type { CustomerVisitRecord } from '../customers/customerTypes';
+import type { DailyStats } from '../day/dailyStats';
 import { STARTING_BALANCE, roundCurrency } from '../day/economy';
+import type { CustomerPatienceState } from '../patience/patienceTypes';
+import type { PlateState } from '../prep/prepState';
+import type { OrderEvaluationResult } from '../prep/recipeEvaluator';
 import {
   DECORATION_CATALOG_BY_ID,
   DECORATION_CATEGORIES,
@@ -30,12 +34,48 @@ import {
   createInitialUpgradeLevels,
   getUpgradeMaxLevel,
 } from '../shop/upgradeCatalog';
+import type {
+  CustomerOrder,
+  DialogueStage,
+  OrderStatus,
+  RestaurantViewMode,
+} from '../types';
+import {
+  createInitialMyPadProgress,
+  sanitizeMyPadProgress,
+} from '../mypad/mypadManager';
+import type { MyPadProgressState } from '../mypad/mypadTypes';
+import {
+  createDefaultUserSettings,
+  sanitizeUserSettings,
+  type UserSettings,
+} from './userSettings';
 
 export const SAVE_STORAGE_KEY = 'gfgf_restaurant_save_v1';
-export const SAVE_SCHEMA_VERSION = 2;
+export const SAVE_SCHEMA_VERSION = 4;
 
-export interface SavedSettings {
-  readonly soundEnabled: boolean;
+export type SavedSettings = UserSettings;
+
+export interface ActiveShiftSnapshot {
+  readonly snapshotVersion: number;
+  readonly savedAtIso: string;
+  readonly dayNumber: number;
+  readonly clockMinutes: number;
+  readonly isClosingTimeReached: boolean;
+  readonly activeView: RestaurantViewMode;
+  readonly orderStatus: OrderStatus;
+  readonly dialogueStage: DialogueStage;
+  readonly activeOrder: CustomerOrder;
+  readonly customerPatience: CustomerPatienceState;
+  readonly livePrepPlate: PlateState;
+  readonly preparedPlate: PlateState | null;
+  readonly evaluation: OrderEvaluationResult | null;
+  readonly orderEvaluated: boolean;
+  readonly lastPayout: number | null;
+  readonly completedOrderCount: number;
+  readonly completedOrderIds: readonly number[];
+  readonly recentCustomerIds: readonly string[];
+  readonly dailyStats: DailyStats;
 }
 
 export interface SaveGameData {
@@ -53,6 +93,12 @@ export interface SaveGameData {
    */
   readonly pendingNextDay: boolean;
   readonly shopProgress?: ShopProgressState;
+  readonly mypadProgress?: MyPadProgressState;
+  /**
+   * Complete serializable snapshot of an unfinished shift (Save & Return Home / auto-save on tab hide).
+   * Cleared cleanly when the shift ends (normally or via Close Restaurant Early).
+   */
+  readonly activeShiftSnapshot?: ActiveShiftSnapshot | null;
 }
 
 export interface StorageAdapter {
@@ -81,9 +127,111 @@ export function createDefaultSaveData(): SaveGameData {
     totalOrdersCompleted: 0,
     customerRecords: {},
     unlocks: ['classic_fuchka'],
-    settings: { soundEnabled: true },
+    settings: createDefaultUserSettings(),
     pendingNextDay: false,
     shopProgress: createInitialShopProgress(),
+    mypadProgress: createInitialMyPadProgress(1, 0),
+    activeShiftSnapshot: null,
+  };
+}
+
+function sanitizeActiveShiftSnapshot(raw: unknown): ActiveShiftSnapshot | null {
+  if (!raw || typeof raw !== 'object') {
+    return null;
+  }
+  const snap = raw as Partial<ActiveShiftSnapshot>;
+  if (
+    typeof snap.dayNumber !== 'number' ||
+    !Number.isFinite(snap.dayNumber) ||
+    typeof snap.clockMinutes !== 'number' ||
+    !Number.isFinite(snap.clockMinutes) ||
+    !snap.activeOrder ||
+    typeof snap.activeOrder !== 'object' ||
+    typeof snap.activeOrder.id !== 'number' ||
+    !snap.customerPatience ||
+    typeof snap.customerPatience !== 'object' ||
+    !snap.livePrepPlate ||
+    typeof snap.livePrepPlate !== 'object' ||
+    !Array.isArray(snap.livePrepPlate.slots) ||
+    !snap.dailyStats ||
+    typeof snap.dailyStats !== 'object'
+  ) {
+    return null;
+  }
+
+  const validViews: readonly RestaurantViewMode[] = ['counter', 'prep'];
+  const activeView: RestaurantViewMode = validViews.includes(
+    snap.activeView as RestaurantViewMode,
+  )
+    ? (snap.activeView as RestaurantViewMode)
+    : 'counter';
+
+  const validStatuses: readonly OrderStatus[] = [
+    'pending',
+    'accepted',
+    'ready_to_serve',
+    'reacting',
+    'abandoned',
+    'leaving',
+  ];
+  const orderStatus: OrderStatus = validStatuses.includes(
+    snap.orderStatus as OrderStatus,
+  )
+    ? (snap.orderStatus as OrderStatus)
+    : 'pending';
+
+  const validDialogues: readonly DialogueStage[] = [
+    'initial',
+    'clarified',
+    'accepted',
+    'ready_to_serve',
+    'reacting',
+    'abandoned',
+    'leaving',
+  ];
+  const dialogueStage: DialogueStage = validDialogues.includes(
+    snap.dialogueStage as DialogueStage,
+  )
+    ? (snap.dialogueStage as DialogueStage)
+    : 'initial';
+
+  return {
+    snapshotVersion:
+      typeof snap.snapshotVersion === 'number' ? snap.snapshotVersion : 1,
+    savedAtIso:
+      typeof snap.savedAtIso === 'string'
+        ? snap.savedAtIso
+        : new Date().toISOString(),
+    dayNumber: Math.max(1, Math.floor(snap.dayNumber)),
+    clockMinutes: snap.clockMinutes,
+    isClosingTimeReached: Boolean(snap.isClosingTimeReached),
+    activeView,
+    orderStatus,
+    dialogueStage,
+    activeOrder: snap.activeOrder,
+    customerPatience: snap.customerPatience,
+    livePrepPlate: snap.livePrepPlate,
+    preparedPlate: snap.preparedPlate ?? null,
+    evaluation: snap.evaluation ?? null,
+    orderEvaluated: Boolean(snap.orderEvaluated),
+    lastPayout:
+      typeof snap.lastPayout === 'number' && Number.isFinite(snap.lastPayout)
+        ? roundCurrency(snap.lastPayout)
+        : null,
+    completedOrderCount:
+      typeof snap.completedOrderCount === 'number' &&
+      Number.isFinite(snap.completedOrderCount)
+        ? Math.max(0, Math.floor(snap.completedOrderCount))
+        : 0,
+    completedOrderIds: Array.isArray(snap.completedOrderIds)
+      ? snap.completedOrderIds.filter(
+          (id): id is number => typeof id === 'number' && Number.isFinite(id),
+        )
+      : [],
+    recentCustomerIds: Array.isArray(snap.recentCustomerIds)
+      ? snap.recentCustomerIds.filter((id): id is string => typeof id === 'string')
+      : [],
+    dailyStats: snap.dailyStats,
   };
 }
 
@@ -305,15 +453,15 @@ export function loadSavedProgress(
       ? parsed.unlocks.filter((u): u is string => typeof u === 'string')
       : defaults.unlocks;
 
-    const soundEnabled =
-      typeof parsed.settings?.soundEnabled === 'boolean'
-        ? parsed.settings.soundEnabled
-        : true;
+    const settings = sanitizeUserSettings(parsed.settings);
 
     // If the player refreshed while sitting on a settled Day-End Receipt / After-Hours shop,
     // cleanly advance to Day N+1 without re-charging rent or duplicating any profits.
     const pendingNextDay = parsed.pendingNextDay === true;
     const resolvedDay = pendingNextDay ? rawDay + 1 : rawDay;
+    const activeShiftSnapshot = pendingNextDay
+      ? null
+      : sanitizeActiveShiftSnapshot(parsed.activeShiftSnapshot);
 
     return {
       version: SAVE_SCHEMA_VERSION,
@@ -323,9 +471,15 @@ export function loadSavedProgress(
       totalOrdersCompleted,
       customerRecords: sanitizeCustomerRecords(parsed.customerRecords),
       unlocks: unlocks.length > 0 ? unlocks : defaults.unlocks,
-      settings: { soundEnabled },
+      settings,
       pendingNextDay: false,
       shopProgress: sanitizeShopProgress(parsed.shopProgress),
+      mypadProgress: sanitizeMyPadProgress(
+        parsed.mypadProgress,
+        resolvedDay,
+        totalOrdersCompleted,
+      ),
+      activeShiftSnapshot,
     };
   } catch {
     return defaults;
@@ -333,7 +487,9 @@ export function loadSavedProgress(
 }
 
 export function saveGameProgress(
-  data: Omit<SaveGameData, 'version'>,
+  data: Omit<SaveGameData, 'version' | 'settings'> & {
+    readonly settings: Partial<UserSettings> & { readonly soundEnabled: boolean };
+  },
   storage: StorageAdapter | null = getDefaultStorage(),
 ): boolean {
   if (!storage) {
@@ -352,15 +508,138 @@ export function saveGameProgress(
       totalOrdersCompleted: Math.max(0, Math.floor(data.totalOrdersCompleted)),
       customerRecords: data.customerRecords,
       unlocks: [...data.unlocks],
-      settings: { soundEnabled: data.settings.soundEnabled },
+      settings: sanitizeUserSettings(data.settings),
       pendingNextDay: data.pendingNextDay,
       shopProgress: sanitizeShopProgress(data.shopProgress),
+      mypadProgress: sanitizeMyPadProgress(
+        data.mypadProgress,
+        Math.max(1, Math.floor(data.dayNumber)),
+        Math.max(0, Math.floor(data.totalOrdersCompleted)),
+      ),
+      activeShiftSnapshot: data.pendingNextDay
+        ? null
+        : sanitizeActiveShiftSnapshot(data.activeShiftSnapshot),
     };
     storage.setItem(SAVE_STORAGE_KEY, JSON.stringify(payload));
     return true;
   } catch {
     return false;
   }
+}
+
+export function exportSaveDataJson(
+  storage: StorageAdapter | null = getDefaultStorage(),
+): string {
+  const current = loadSavedProgress(storage);
+  return JSON.stringify(
+    {
+      game: 'good-fuchka-great-fuchka',
+      exportedAt: new Date().toISOString(),
+      data: current,
+    },
+    null,
+    2,
+  );
+}
+
+export interface SaveImportResult {
+  readonly ok: boolean;
+  readonly message: string;
+  readonly data?: SaveGameData;
+}
+
+/**
+ * Strictly validates an imported JSON save file before writing to storage.
+ * Never overwrites a valid existing save if validation fails.
+ */
+export function validateAndImportSaveJson(
+  rawJson: string,
+  storage: StorageAdapter | null = getDefaultStorage(),
+): SaveImportResult {
+  if (typeof rawJson !== 'string' || rawJson.trim().length === 0) {
+    return { ok: false, message: 'Import file is empty.' };
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawJson);
+  } catch {
+    return { ok: false, message: 'Invalid JSON file — existing save kept.' };
+  }
+
+  if (!parsed || typeof parsed !== 'object') {
+    return { ok: false, message: 'Unrecognized save format — existing save kept.' };
+  }
+
+  const envelope = parsed as { game?: unknown; data?: unknown };
+  const candidate = (
+    envelope.data && typeof envelope.data === 'object' ? envelope.data : parsed
+  ) as Partial<SaveGameData>;
+
+  if (
+    typeof candidate.version !== 'number' ||
+    candidate.version < 1 ||
+    candidate.version > SAVE_SCHEMA_VERSION ||
+    typeof candidate.dayNumber !== 'number' ||
+    !Number.isFinite(candidate.dayNumber) ||
+    candidate.dayNumber < 1 ||
+    typeof candidate.money !== 'number' ||
+    !Number.isFinite(candidate.money)
+  ) {
+    return {
+      ok: false,
+      message: 'Save file failed validation — existing save was not modified.',
+    };
+  }
+
+  const sanitized: SaveGameData = {
+    version: SAVE_SCHEMA_VERSION,
+    dayNumber: Math.max(1, Math.floor(candidate.dayNumber)),
+    money: roundCurrency(candidate.money),
+    customerHappiness:
+      typeof candidate.customerHappiness === 'number' &&
+      Number.isFinite(candidate.customerHappiness)
+        ? Math.max(0, Math.min(100, Math.round(candidate.customerHappiness)))
+        : 100,
+    totalOrdersCompleted:
+      typeof candidate.totalOrdersCompleted === 'number' &&
+      Number.isFinite(candidate.totalOrdersCompleted)
+        ? Math.max(0, Math.floor(candidate.totalOrdersCompleted))
+        : 0,
+    customerRecords: sanitizeCustomerRecords(candidate.customerRecords),
+    unlocks: Array.isArray(candidate.unlocks)
+      ? candidate.unlocks.filter((u): u is string => typeof u === 'string')
+      : ['classic_fuchka'],
+    settings: sanitizeUserSettings(candidate.settings),
+    pendingNextDay: Boolean(candidate.pendingNextDay),
+    shopProgress: sanitizeShopProgress(candidate.shopProgress),
+    mypadProgress: sanitizeMyPadProgress(
+      candidate.mypadProgress,
+      Math.max(1, Math.floor(candidate.dayNumber)),
+      typeof candidate.totalOrdersCompleted === 'number'
+        ? Math.max(0, Math.floor(candidate.totalOrdersCompleted))
+        : 0,
+    ),
+    activeShiftSnapshot: candidate.pendingNextDay
+      ? null
+      : sanitizeActiveShiftSnapshot(candidate.activeShiftSnapshot),
+  };
+
+  if (storage) {
+    try {
+      storage.setItem(SAVE_STORAGE_KEY, JSON.stringify(sanitized));
+    } catch {
+      return {
+        ok: false,
+        message: 'Could not write to browser storage (quota or privacy restriction).',
+      };
+    }
+  }
+
+  return {
+    ok: true,
+    message: `Imported Day ${sanitized.dayNumber} save (${sanitized.money.toFixed(2)} Taka).`,
+    data: sanitized,
+  };
 }
 
 export function clearSavedProgress(

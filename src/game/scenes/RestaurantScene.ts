@@ -1,12 +1,7 @@
 import Phaser from 'phaser';
 import {
-  COLORS,
-  FONTS,
-  GAME_HEIGHT,
-  GAME_WIDTH,
   SCENE_FADE_DURATION_MS,
   SCENE_KEYS,
-  TEXT_RESOLUTION,
   VIEW_TRANSITION_DURATION_MS,
 } from '../constants';
 import { getDayReceiptSummary } from '../day/dailyStats';
@@ -25,25 +20,41 @@ import {
   canBeginCustomerLeave,
   canBringPlateToCounter,
   canClarifyOrder,
+  canCloseRestaurantEarly,
   canFinalizeDayEnd,
   canHandoffPlate,
   canOpenPrep,
   canReturnToCounter,
   canSpawnNextCustomer,
   canStartNextDay,
+  createActiveShiftSnapshot,
   createInitialRestaurantState,
   getActiveShopModifiers,
   getCameraScrollXForView,
+  restoreRestaurantStateFromSnapshot,
   transitionRestaurantState,
 } from '../state/restaurantState';
-import { loadSavedProgress, saveGameProgress } from '../state/saveStorage';
-import type { PlateState } from '../prep/prepState';
+import {
+  clearSavedProgress,
+  loadSavedProgress,
+  saveGameProgress,
+} from '../state/saveStorage';
+import {
+  createDefaultUserSettings,
+  loadStandaloneSettings,
+  type UserSettings,
+} from '../state/userSettings';
+import { createEmptyPlateState, type PlateState } from '../prep/prepState';
 import type { RestaurantAction, RestaurantState } from '../types';
 import { CounterView } from '../views/CounterView';
 import { PrepView } from '../views/PrepView';
 import { DayOpeningOverlay } from '../ui/DayOpeningOverlay';
 import { DayEndReceiptOverlay } from '../ui/DayEndReceiptOverlay';
 import { AfterHoursManagementOverlay } from '../ui/AfterHoursManagementOverlay';
+import { PauseMenuOverlay } from '../ui/PauseMenuOverlay';
+import { SettingsOverlay } from '../ui/SettingsOverlay';
+import { MyPadOverlay } from '../ui/MyPadOverlay';
+import type { MyPadAppId } from '../mypad/mypadTypes';
 import { configureLogicalCamera } from '../utils/camera';
 import {
   getClockSpeedFromQuery,
@@ -65,7 +76,10 @@ export class RestaurantScene extends Phaser.Scene {
   private dayOpeningOverlay?: DayOpeningOverlay;
   private dayEndReceiptOverlay?: DayEndReceiptOverlay;
   private afterHoursShopOverlay?: AfterHoursManagementOverlay;
-  private pauseVeil?: Phaser.GameObjects.Container;
+  private pauseMenuOverlay?: PauseMenuOverlay;
+  private settingsOverlay?: SettingsOverlay;
+  private mypadOverlay?: MyPadOverlay;
+  private userSettings: UserSettings = createDefaultUserSettings();
   private reactionLeaveTimer?: Phaser.Time.TimerEvent;
   private nextCustomerTimer?: Phaser.Time.TimerEvent;
   private closingBeatTimer?: Phaser.Time.TimerEvent;
@@ -74,6 +88,7 @@ export class RestaurantScene extends Phaser.Scene {
   private closingBellPlayed = false;
   private handledAbandonmentOrderId = -1;
   private pausedByVisibility = false;
+  private pausedByMyPad = false;
 
   public constructor() {
     super({ key: SCENE_KEYS.RESTAURANT });
@@ -88,27 +103,55 @@ export class RestaurantScene extends Phaser.Scene {
     this.pausedByVisibility = false;
 
     const saved = loadSavedProgress();
-    this.state = createInitialRestaurantState({
-      savedData: saved,
-      initialDayPhase: 'opening',
-    });
+    this.userSettings = {
+      ...loadStandaloneSettings(),
+      ...saved.settings,
+    };
+    uiSound.applySettings(this.userSettings);
+    uiSound.startAmbientMusic();
+
+    const shopQuery = getShopTestQueryParams();
+    const restoredState =
+      !shopQuery.openShop && saved.activeShiftSnapshot
+        ? restoreRestaurantStateFromSnapshot(saved)
+        : null;
+
+    this.state =
+      restoredState ??
+      createInitialRestaurantState({
+        savedData: saved,
+        initialDayPhase: 'opening',
+      });
 
     // Two adjacent logical 1280x720 panels: Counter (0..1280) and Prep (1280..2560)
     const camera = configureLogicalCamera(this);
-    camera.setScroll(getCameraScrollXForView('counter'), 0);
-    camera.fadeIn(SCENE_FADE_DURATION_MS, 255, 245, 232);
+    camera.setScroll(getCameraScrollXForView(this.state.activeView), 0);
+    camera.fadeIn(
+      this.userSettings.reducedMotion ? 80 : SCENE_FADE_DURATION_MS,
+      255,
+      245,
+      232,
+    );
 
     this.counterView = new CounterView(this, this.state, {
       onPrimaryAction: () => this.handleCounterPrimaryAction(),
       onClarifyAction: () => this.handleCounterClarifyAction(),
       onPlateHandedOver: () => this.handlePlateHandedOver(),
+      onPauseAction: () => this.togglePause(),
+      onMyPadAction: () => this.toggleMyPad(),
     });
 
     this.prepView = new PrepView(this, this.state, {
       onReturnToCounter: () => this.handleReturnToCounter(),
       onServeOrder: (plate) => this.handleBringPlateToCounter(plate),
       onIngredientUsed: (ingredient) => this.handleIngredientUsed(ingredient),
+      onPauseAction: () => this.togglePause(),
+      onMyPadAction: () => this.toggleMyPad(),
     });
+
+    if (restoredState && saved.activeShiftSnapshot) {
+      this.prepView.restorePlateState(saved.activeShiftSnapshot.livePrepPlate);
+    }
 
     this.dayOpeningOverlay = new DayOpeningOverlay(this);
     this.dayEndReceiptOverlay = new DayEndReceiptOverlay(this);
@@ -121,28 +164,52 @@ export class RestaurantScene extends Phaser.Scene {
       onRepairEquipment: (id) => this.handleShopRepairEquipment(id),
       onStartNextDay: () => this.handleStartNextDay(),
     });
-    this.pauseVeil = this.createPauseVeil();
+    this.pauseMenuOverlay = new PauseMenuOverlay(this, {
+      onResume: () => this.setPausedState(false, false),
+      onOpenSettings: () => this.openSettingsFromPause(),
+      onSaveAndReturnHome: () => this.handleSaveAndReturnHome(),
+      onCloseRestaurantEarly: () => this.handleCloseRestaurantEarly(),
+    });
+    this.settingsOverlay = new SettingsOverlay(this, this.userSettings, {
+      onBack: () => this.returnToPauseFromSettings(),
+      onSettingsChanged: (next) => this.handleSettingsChanged(next),
+      onManualSave: () => this.persistCurrentProgress(false, true),
+      onImportApplied: () => this.handleSaveImported(),
+      onResetProgress: () => this.handleResetProgress(),
+    });
+    this.mypadOverlay = new MyPadOverlay(this, {
+      onClose: () => this.closeMyPad(),
+      onClaimDailyGoal: (goalId) => this.handleClaimDailyGoal(goalId),
+      onClaimAchievement: (achId) => this.handleClaimAchievement(achId),
+      onMarkAppSeen: (app) => this.handleMarkMyPadAppSeen(app),
+    });
 
     this.syncViewsAndDom();
     this.bindKeyboardShortcuts();
     this.bindTabVisibilityPause();
 
-    const shopQuery = getShopTestQueryParams();
     if (shopQuery.openShop) {
       this.openAfterHoursDirectlyForVerification(
         shopQuery.bonusFunds,
         shopQuery.testRepair,
       );
+    } else if (restoredState) {
+      // Directly resume the unfinished shift without re-running Day Opening
+      this.closingBellPlayed = restoredState.isClosingTimeReached;
+      this.syncViewsAndDom();
     } else {
       this.beginDayOpeningSequence();
     }
 
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      this.time.paused = false;
       this.clearLifecycleTimers();
       this.dayOpeningOverlay?.destroy();
       this.dayEndReceiptOverlay?.destroy();
       this.afterHoursShopOverlay?.destroy();
-      this.pauseVeil?.destroy();
+      this.pauseMenuOverlay?.destroy();
+      this.settingsOverlay?.destroy();
+      this.mypadOverlay?.destroy();
     });
   }
 
@@ -627,71 +694,215 @@ export class RestaurantScene extends Phaser.Scene {
     this.openAfterHoursShop('results');
   }
 
+  private toggleMyPad(): void {
+    if (this.state.dayPhase !== 'open') {
+      return;
+    }
+    if (this.pauseMenuOverlay?.isVisible() || this.settingsOverlay?.isVisible()) {
+      return;
+    }
+    if (this.mypadOverlay?.isVisible()) {
+      this.closeMyPad();
+    } else {
+      this.openMyPad();
+    }
+  }
+
+  private openMyPad(): void {
+    if (this.state.dayPhase !== 'open') {
+      return;
+    }
+    // Reuse Task 008's centralized pause mechanism; track whether MyPad initiated the pause
+    if (!this.state.isPaused) {
+      this.pausedByMyPad = true;
+      this.setPausedState(true, false);
+    } else {
+      this.pausedByMyPad = false;
+    }
+    uiSound.playTap();
+    this.mypadOverlay?.show(this.state, 'home');
+    this.syncViewsAndDom();
+  }
+
+  private closeMyPad(): void {
+    if (!this.mypadOverlay?.isVisible()) {
+      return;
+    }
+    this.mypadOverlay.hide();
+    // Only resume if MyPad itself paused the shift; never undo Pause Menu or tab-hide pause!
+    if (this.pausedByMyPad) {
+      this.pausedByMyPad = false;
+      this.setPausedState(false, false);
+    } else {
+      this.syncViewsAndDom();
+    }
+  }
+
+  private handleClaimDailyGoal(goalId: string): void {
+    const next = transitionRestaurantState(this.state, {
+      type: 'CLAIM_DAILY_GOAL',
+      goalId,
+    });
+    if (next === this.state) {
+      return;
+    }
+    this.state = next;
+    this.persistCurrentProgress(false, this.state.dayPhase === 'open');
+    this.mypadOverlay?.sync(this.state);
+    this.syncViewsAndDom();
+  }
+
+  private handleClaimAchievement(achievementId: string): void {
+    const next = transitionRestaurantState(this.state, {
+      type: 'CLAIM_ACHIEVEMENT',
+      achievementId,
+    });
+    if (next === this.state) {
+      return;
+    }
+    this.state = next;
+    this.persistCurrentProgress(false, this.state.dayPhase === 'open');
+    this.mypadOverlay?.sync(this.state);
+    this.syncViewsAndDom();
+  }
+
+  private handleMarkMyPadAppSeen(app: MyPadAppId): void {
+    const next = transitionRestaurantState(this.state, {
+      type: 'MARK_MYPAD_APP_SEEN',
+      app,
+    });
+    if (next === this.state) {
+      return;
+    }
+    this.state = next;
+    this.persistCurrentProgress(false, this.state.dayPhase === 'open');
+    this.mypadOverlay?.sync(this.state);
+    this.syncViewsAndDom();
+  }
+
   private togglePause(): void {
     if (this.state.dayPhase !== 'open') {
+      return;
+    }
+    if (this.mypadOverlay?.isVisible()) {
+      this.mypadOverlay.handleBackOrClose();
+      return;
+    }
+    if (this.settingsOverlay?.isVisible()) {
+      this.settingsOverlay.hide();
+      this.returnToPauseFromSettings();
+      return;
+    }
+    if (this.pauseMenuOverlay?.isShowingConfirm()) {
+      this.pauseMenuOverlay.hideEarlyCloseConfirm();
       return;
     }
     this.pausedByVisibility = false;
     this.setPausedState(!this.state.isPaused, true);
   }
 
-  private setPausedState(paused: boolean, showOverlay: boolean): void {
+  private setPausedState(
+    paused: boolean,
+    showOverlay: boolean,
+    autoPaused = false,
+  ): void {
     const nextState = transitionRestaurantState(this.state, {
       type: 'SET_PAUSED',
       paused,
     });
-    if (nextState === this.state) {
+    if (nextState === this.state && this.pauseMenuOverlay?.isVisible() === (paused && showOverlay)) {
       return;
     }
     this.state = nextState;
-    this.pauseVeil?.setVisible(paused && showOverlay);
+    this.time.paused = paused;
+    if (paused && showOverlay) {
+      this.pauseMenuOverlay?.show(this.state, autoPaused);
+    } else {
+      this.settingsOverlay?.hide();
+      this.pauseMenuOverlay?.hide();
+    }
     this.syncViewsAndDom();
   }
 
-  private createPauseVeil(): Phaser.GameObjects.Container {
-    const backdrop = this.add
-      .rectangle(GAME_WIDTH / 2, GAME_HEIGHT / 2, GAME_WIDTH, GAME_HEIGHT, 0x2c1718, 0.36)
-      .setScrollFactor(0);
+  private openSettingsFromPause(): void {
+    if (!this.state.isPaused) {
+      return;
+    }
+    this.pauseMenuOverlay?.setMainVisible(false);
+    this.settingsOverlay?.show(this.userSettings);
+  }
 
-    const card = this.add.graphics().setScrollFactor(0);
-    const w = 320;
-    const h = 112;
-    const x = GAME_WIDTH / 2 - w / 2;
-    const y = GAME_HEIGHT / 2 - h / 2;
-    card.fillStyle(COLORS.PLUM_INK, 0.28);
-    card.fillRoundedRect(x, y + 5, w, h, 18);
-    card.fillStyle(0xfff9ee, 0.98);
-    card.fillRoundedRect(x, y, w, h, 18);
-    card.lineStyle(3.2, COLORS.PLUM_INK, 1);
-    card.strokeRoundedRect(x, y, w, h, 18);
+  private returnToPauseFromSettings(): void {
+    // Returning from Settings always returns to the Paused menu, never auto-resumes gameplay
+    this.pauseMenuOverlay?.setMainVisible(true);
+  }
 
-    const title = this.add
-      .text(GAME_WIDTH / 2, GAME_HEIGHT / 2 - 14, 'Paused', {
-        fontFamily: FONTS.TITLE,
-        fontSize: '28px',
-        fontStyle: 'bold',
-        color: COLORS.PLUM_INK_HEX,
-        resolution: TEXT_RESOLUTION,
-      })
-      .setOrigin(0.5)
-      .setScrollFactor(0);
+  private handleSettingsChanged(next: UserSettings): void {
+    this.userSettings = next;
+    this.state = {
+      ...this.state,
+      soundEnabled: next.soundEnabled,
+    };
+    this.persistCurrentProgress(false, this.state.dayPhase === 'open');
+  }
 
-    const hint = this.add
-      .text(GAME_WIDTH / 2, GAME_HEIGHT / 2 + 22, 'Press P to resume service', {
-        fontFamily: FONTS.UI,
-        fontSize: '16px',
-        fontStyle: 'bold',
-        color: '#7A4C47',
-        resolution: TEXT_RESOLUTION,
-      })
-      .setOrigin(0.5)
-      .setScrollFactor(0);
+  private handleSaveAndReturnHome(): void {
+    if (this.state.dayPhase === 'open') {
+      this.persistCurrentProgress(false, true);
+    } else {
+      this.persistCurrentProgress(this.state.dayPhase === 'day_end', false);
+    }
+    this.time.paused = false;
+    this.pauseMenuOverlay?.hide();
+    this.settingsOverlay?.hide();
+    this.scene.start(SCENE_KEYS.MAIN_MENU);
+  }
 
-    return this.add
-      .container(0, 0, [backdrop, card, title, hint])
-      .setScrollFactor(0)
-      .setDepth(140)
-      .setVisible(false);
+  private handleCloseRestaurantEarly(): void {
+    if (!canCloseRestaurantEarly(this.state)) {
+      return;
+    }
+    this.time.paused = false;
+    this.clearLifecycleTimers();
+    this.pauseMenuOverlay?.hide();
+    this.settingsOverlay?.hide();
+
+    this.state = transitionRestaurantState(this.state, {
+      type: 'CLOSE_RESTAURANT_EARLY',
+    });
+
+    // Clear active shift snapshot and persist settled day-end progress (pendingNextDay: true)
+    this.persistCurrentProgress(true, false);
+    this.cameras.main.setScroll(getCameraScrollXForView('counter'), 0);
+    this.syncViewsAndDom();
+
+    const summary =
+      this.state.lastCompletedDayReceipt ??
+      getDayReceiptSummary(this.state.dailyStats, this.state.money);
+    const modifiers = getActiveShopModifiers(this.state);
+    uiSound.playReceiptPrint();
+    this.dayEndReceiptOverlay?.show(
+      summary,
+      () => {
+        this.openAfterHoursShop('results');
+      },
+      modifiers.extraShiftMinutes,
+    );
+  }
+
+  private handleSaveImported(): void {
+    this.time.paused = false;
+    this.pauseMenuOverlay?.hide();
+    this.settingsOverlay?.hide();
+    this.scene.restart();
+  }
+
+  private handleResetProgress(): void {
+    clearSavedProgress();
+    this.time.paused = false;
+    this.pauseMenuOverlay?.hide();
+    this.settingsOverlay?.hide();
+    this.scene.start(SCENE_KEYS.MAIN_MENU);
   }
 
   private bindTabVisibilityPause(): void {
@@ -704,13 +915,14 @@ export class RestaurantScene extends Phaser.Scene {
         return;
       }
       if (document.hidden) {
-        if (!this.state.isPaused) {
-          this.pausedByVisibility = true;
-          this.setPausedState(true, false);
-        }
+        // Automatically pause AND safely persist active shift snapshot when leaving tab
+        this.pausedByVisibility = true;
+        this.setPausedState(true, true, true);
+        this.persistCurrentProgress(false, true);
       } else if (this.pausedByVisibility) {
+        // Stay paused when returning to the tab — never auto-resume!
         this.pausedByVisibility = false;
-        this.setPausedState(false, false);
+        this.setPausedState(true, true, true);
       }
     };
 
@@ -720,17 +932,28 @@ export class RestaurantScene extends Phaser.Scene {
     });
   }
 
-  private persistCurrentProgress(pendingNextDay: boolean): void {
-    saveGameProgress({
+  private persistCurrentProgress(
+    pendingNextDay: boolean,
+    includeActiveShift = false,
+  ): boolean {
+    const livePlate = this.prepView?.getPlateState() ?? createEmptyPlateState();
+    const activeShiftSnapshot =
+      !pendingNextDay && includeActiveShift
+        ? createActiveShiftSnapshot(this.state, livePlate)
+        : null;
+
+    return saveGameProgress({
       dayNumber: this.state.dayNumber,
       money: this.state.money,
       customerHappiness: this.state.customerHappiness,
       totalOrdersCompleted: this.state.totalOrdersCompleted,
       customerRecords: this.state.customerRecords,
       unlocks: this.state.unlocks,
-      settings: { soundEnabled: this.state.soundEnabled },
+      settings: this.userSettings,
       pendingNextDay,
       shopProgress: this.state.shopProgress,
+      mypadProgress: this.state.mypadProgress,
+      activeShiftSnapshot,
     });
   }
 
@@ -757,14 +980,22 @@ export class RestaurantScene extends Phaser.Scene {
     const camera = this.cameras.main;
 
     // Brief beat on ACCEPT_ORDER so the player sees the customer's delighted smile before sliding to prep
-    const slideDelayMs = actionType === 'ACCEPT_ORDER' ? 420 : 0;
+    const slideDelayMs =
+      this.userSettings.reducedMotion
+        ? 0
+        : actionType === 'ACCEPT_ORDER'
+          ? 420
+          : 0;
+    const slideDurationMs = this.userSettings.reducedMotion
+      ? 60
+      : VIEW_TRANSITION_DURATION_MS;
 
     this.tweens.killTweensOf(camera);
     this.tweens.add({
       targets: camera,
       scrollX: targetScrollX,
       delay: slideDelayMs,
-      duration: VIEW_TRANSITION_DURATION_MS,
+      duration: slideDurationMs,
       ease: 'Cubic.easeInOut',
       onComplete: () => {
         this.state = transitionRestaurantState(this.state, {
@@ -856,12 +1087,8 @@ export class RestaurantScene extends Phaser.Scene {
     };
 
     const onEscape = (): void => {
-      if (this.state.isPaused) {
+      if (this.state.dayPhase === 'open') {
         this.togglePause();
-        return;
-      }
-      if (this.state.dayPhase === 'open' && this.state.activeView === 'prep') {
-        this.handleReturnToCounter();
       }
     };
 
@@ -869,16 +1096,22 @@ export class RestaurantScene extends Phaser.Scene {
       this.togglePause();
     };
 
+    const onMyPadKey = (): void => {
+      this.toggleMyPad();
+    };
+
     this.input.keyboard?.on('keydown-ENTER', onConfirm);
     this.input.keyboard?.on('keydown-SPACE', onConfirm);
     this.input.keyboard?.on('keydown-ESC', onEscape);
     this.input.keyboard?.on('keydown-P', onPause);
+    this.input.keyboard?.on('keydown-M', onMyPadKey);
 
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.input.keyboard?.off('keydown-ENTER', onConfirm);
       this.input.keyboard?.off('keydown-SPACE', onConfirm);
       this.input.keyboard?.off('keydown-ESC', onEscape);
       this.input.keyboard?.off('keydown-P', onPause);
+      this.input.keyboard?.off('keydown-M', onMyPadKey);
     });
   }
 }

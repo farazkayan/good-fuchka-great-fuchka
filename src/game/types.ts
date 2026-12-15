@@ -14,6 +14,7 @@ import type {
   ShopTabId,
   UpgradeId,
 } from './shop/shopTypes';
+import type { MyPadAppId, MyPadProgressState } from './mypad/mypadTypes';
 
 export type SceneKey = (typeof SCENE_KEYS)[keyof typeof SCENE_KEYS];
 
@@ -86,6 +87,7 @@ export interface RestaurantState {
   readonly activeShopTab: ShopTabId;
   readonly lastCompletedDayReceipt: DayReceiptSummary | null;
   readonly lastShopFeedback: string | null;
+  readonly mypadProgress: MyPadProgressState;
 }
 
 export type RestaurantAction =
@@ -114,6 +116,7 @@ export type RestaurantAction =
   | { readonly type: 'HANDOFF_PLATE' }
   | { readonly type: 'BEGIN_CUSTOMER_LEAVE' }
   | { readonly type: 'SPAWN_NEXT_CUSTOMER'; readonly random?: () => number }
+  | { readonly type: 'CLOSE_RESTAURANT_EARLY' }
   | { readonly type: 'FINALIZE_DAY_END' }
   | { readonly type: 'OPEN_AFTER_HOURS_SHOP'; readonly tab?: ShopTabId }
   | { readonly type: 'SET_SHOP_TAB'; readonly tab: ShopTabId }
@@ -132,6 +135,9 @@ export type RestaurantAction =
     }
   | { readonly type: 'REPAIR_EQUIPMENT'; readonly equipmentId: EquipmentId }
   | { readonly type: 'START_NEXT_DAY'; readonly random?: () => number }
+  | { readonly type: 'CLAIM_DAILY_GOAL'; readonly goalId: string }
+  | { readonly type: 'CLAIM_ACHIEVEMENT'; readonly achievementId: string }
+  | { readonly type: 'MARK_MYPAD_APP_SEEN'; readonly app: MyPadAppId }
   | { readonly type: 'COMPLETE_TRANSITION' };
 
 export type AppDomState = 'boot' | 'preload' | 'title' | 'playing';

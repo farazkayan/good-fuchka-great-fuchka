@@ -1,9 +1,110 @@
+import {
+  createDefaultUserSettings,
+  getEffectiveMusicGain,
+  getEffectiveSfxGain,
+  loadStandaloneSettings,
+  type UserSettings,
+} from '../state/userSettings';
+
 /**
- * Lightweight synthesized UI and cooking sound cues using the browser Web Audio API.
+ * Lightweight synthesized UI, cooking SFX, and gentle cozy ambient cafe music
+ * using the browser Web Audio API with independent Master, Music, and SFX channels.
  * Gracefully degrades to a no-op if audio is blocked or unsupported.
  */
 class UiSoundPlayer {
   private context: AudioContext | null = null;
+  private musicGainNode: GainNode | null = null;
+  private musicIntervalId: number | null = null;
+  private musicStep = 0;
+  private settings: UserSettings = createDefaultUserSettings();
+
+  public constructor() {
+    this.settings = loadStandaloneSettings();
+  }
+
+  public getSettings(): UserSettings {
+    return this.settings;
+  }
+
+  public applySettings(next: UserSettings): void {
+    this.settings = next;
+    const effectiveMusic = getEffectiveMusicGain(next);
+    if (this.musicGainNode && this.context) {
+      try {
+        this.musicGainNode.gain.setTargetAtTime(
+          effectiveMusic * 0.045,
+          this.context.currentTime,
+          0.04,
+        );
+      } catch {
+        // Ignore audio scheduling issues
+      }
+    }
+  }
+
+  public startAmbientMusic(): void {
+    if (typeof window === 'undefined' || this.musicIntervalId !== null) {
+      return;
+    }
+    // Gentle warm pentatonic cafe chords every 2.2s, routed through dedicated musicGainNode
+    const notes = [261.63, 293.66, 329.63, 392.0, 440.0, 392.0, 329.63, 293.66];
+    this.musicIntervalId = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) {
+        return;
+      }
+      const musicLevel = getEffectiveMusicGain(this.settings);
+      if (musicLevel <= 0.001) {
+        return;
+      }
+      const ctx = this.getContext();
+      if (!ctx || ctx.state !== 'running') {
+        return;
+      }
+      const bus = this.ensureMusicBus(ctx);
+      if (!bus) return;
+      try {
+        const freq = notes[this.musicStep % notes.length] ?? 329.63;
+        this.musicStep += 1;
+        const now = ctx.currentTime;
+        const osc = ctx.createOscillator();
+        const env = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, now);
+        env.gain.setValueAtTime(0.0001, now);
+        env.gain.linearRampToValueAtTime(0.9, now + 0.25);
+        env.gain.exponentialRampToValueAtTime(0.0001, now + 1.9);
+        osc.connect(env);
+        env.connect(bus);
+        osc.start(now);
+        osc.stop(now + 1.95);
+      } catch {
+        // Ignore restricted audio environments
+      }
+    }, 2200);
+  }
+
+  public stopAmbientMusic(): void {
+    if (typeof window !== 'undefined' && this.musicIntervalId !== null) {
+      window.clearInterval(this.musicIntervalId);
+      this.musicIntervalId = null;
+    }
+  }
+
+  private ensureMusicBus(ctx: AudioContext): GainNode | null {
+    if (!this.musicGainNode) {
+      try {
+        this.musicGainNode = ctx.createGain();
+        this.musicGainNode.gain.setValueAtTime(
+          getEffectiveMusicGain(this.settings) * 0.045,
+          ctx.currentTime,
+        );
+        this.musicGainNode.connect(ctx.destination);
+      } catch {
+        return null;
+      }
+    }
+    return this.musicGainNode;
+  }
 
   private getContext(): AudioContext | null {
     if (typeof window === 'undefined') {
@@ -140,10 +241,17 @@ class UiSoundPlayer {
     volume: number,
     delaySec = 0,
   ): void {
+    const sfxScale = getEffectiveSfxGain(this.settings);
+    if (sfxScale <= 0.001) {
+      return;
+    }
+
     const ctx = this.getContext();
     if (!ctx) {
       return;
     }
+
+    const scaledVolume = Math.max(0.001, volume * sfxScale);
 
     try {
       const startTime = ctx.currentTime + delaySec;
@@ -154,7 +262,7 @@ class UiSoundPlayer {
       oscillator.frequency.setValueAtTime(frequency, startTime);
 
       gain.gain.setValueAtTime(0.001, startTime);
-      gain.gain.exponentialRampToValueAtTime(volume, startTime + 0.015);
+      gain.gain.exponentialRampToValueAtTime(scaledVolume, startTime + 0.015);
       gain.gain.exponentialRampToValueAtTime(0.0001, startTime + durationSec);
 
       oscillator.connect(gain);

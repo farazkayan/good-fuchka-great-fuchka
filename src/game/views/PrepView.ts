@@ -49,6 +49,8 @@ export interface PrepViewCallbacks {
   onReturnToCounter: () => void;
   onServeOrder: (plate: PlateState) => void;
   onIngredientUsed?: (ingredient: IngredientExpenseType) => void;
+  onPauseAction?: () => void;
+  onMyPadAction?: () => void;
 }
 
 type MatteButtonStyle = 'serve' | 'back';
@@ -283,7 +285,13 @@ export class PrepView {
       .setDepth(0);
 
     // 2. Consistent top HUD bar matching the main restaurant screen
-    this.hud = new RestaurantHud(scene, initialState, this.offsetX);
+    this.hud = new RestaurantHud(
+      scene,
+      initialState,
+      this.offsetX,
+      () => this.callbacks.onPauseAction?.(),
+      () => this.callbacks.onMyPadAction?.(),
+    );
 
     // 3. Feedback toast manager
     this.feedbackToast = new PrepFeedbackToast(scene);
@@ -455,6 +463,18 @@ export class PrepView {
         state.orderStatus === 'accepted' &&
         canServePlate(this.plateState),
     );
+  }
+
+  public getPlateState(): PlateState {
+    return this.plateState;
+  }
+
+  public restorePlateState(plate: PlateState): void {
+    this.cancelActiveDrag();
+    this.activeTool = null;
+    this.plateState = plate;
+    this.updateSelectedBinHighlights();
+    this.syncPlateUI(false);
   }
 
   public resetPlate(): void {

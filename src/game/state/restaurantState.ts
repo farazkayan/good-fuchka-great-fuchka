@@ -14,6 +14,7 @@ import {
 import {
   DAY_CLOCK_CONFIG,
   advanceDayClock,
+  clampShiftMinutes,
   formatClockMinutes,
   getEffectiveCloseMinutes,
   isClosingTime,
@@ -36,7 +37,7 @@ import {
   tickCustomerPatience,
 } from '../patience/patienceEngine';
 import { getAbandonmentDialogue } from '../patience/patienceReactions';
-import { canServePlate } from '../prep/prepState';
+import { canServePlate, type PlateState } from '../prep/prepState';
 import { evaluateFuchkaPlate } from '../prep/recipeEvaluator';
 import { applyDailyEquipmentWear } from '../shop/equipmentManager';
 import {
@@ -49,8 +50,18 @@ import {
 } from '../shop/shopManager';
 import type { DerivedUpgradeModifiers, ShopProgressState } from '../shop/shopTypes';
 import { computeUpgradeModifiers } from '../shop/upgradeCatalog';
+import {
+  claimAchievementReward,
+  claimDailyGoalReward,
+  createInitialMyPadProgress,
+  ensureDailyGoalsForDay,
+  evaluateAchievementCompletions,
+  markMyPadAppSeen,
+  recordCompletedOrderInMyPad,
+  recordDaySettledInMyPad,
+} from '../mypad/mypadManager';
 import { DEFAULT_CUSTOMER_ORDER } from './customerOrders';
-import type { SaveGameData } from './saveStorage';
+import type { ActiveShiftSnapshot, SaveGameData } from './saveStorage';
 
 export { DEFAULT_CUSTOMER_ORDER };
 
@@ -215,6 +226,111 @@ export function createInitialRestaurantState(
     activeShopTab: 'results',
     lastCompletedDayReceipt: null,
     lastShopFeedback: null,
+    mypadProgress: ensureDailyGoalsForDay(
+      saved?.mypadProgress ??
+        createInitialMyPadProgress(dayNumber, totalOrdersCompleted),
+      dayNumber,
+    ),
+  };
+}
+
+export function canCloseRestaurantEarly(state: RestaurantState): boolean {
+  return state.dayPhase === 'open';
+}
+
+export function createActiveShiftSnapshot(
+  state: RestaurantState,
+  livePrepPlate: PlateState,
+  completedOrderIds: readonly number[] = [],
+): ActiveShiftSnapshot | null {
+  if (state.dayPhase !== 'open') {
+    return null;
+  }
+  return {
+    snapshotVersion: 1,
+    savedAtIso: new Date().toISOString(),
+    dayNumber: state.dayNumber,
+    clockMinutes: state.clockMinutes,
+    isClosingTimeReached: state.isClosingTimeReached,
+    activeView: state.activeView,
+    orderStatus: state.orderStatus,
+    dialogueStage: state.dialogueStage,
+    activeOrder: state.activeOrder,
+    customerPatience: state.customerPatience,
+    livePrepPlate,
+    preparedPlate: state.preparedPlate,
+    evaluation: state.evaluation,
+    orderEvaluated: state.orderEvaluated,
+    lastPayout: state.lastPayout,
+    completedOrderCount: state.completedOrderCount,
+    completedOrderIds: [...completedOrderIds],
+    recentCustomerIds: [...state.recentCustomerIds],
+    dailyStats: state.dailyStats,
+  };
+}
+
+export function restoreRestaurantStateFromSnapshot(
+  savedData: SaveGameData,
+): RestaurantState | null {
+  const snap = savedData.activeShiftSnapshot;
+  if (!snap) {
+    return null;
+  }
+  const shopProgress = savedData.shopProgress ?? createInitialShopProgress();
+  const modifiers = computeUpgradeModifiers(
+    shopProgress.upgradeLevels,
+    shopProgress.equipment,
+  );
+  const clampedClock = clampShiftMinutes(
+    snap.clockMinutes,
+    modifiers.extraShiftMinutes,
+  );
+
+  return {
+    dayPhase: 'open',
+    isPaused: false,
+    activeView: snap.activeView,
+    targetView: snap.activeView,
+    orderStatus: snap.orderStatus,
+    dialogueStage: snap.dialogueStage,
+    isTransitioning: false,
+    dayNumber: snap.dayNumber,
+    clockMinutes: clampedClock,
+    timeLabel: formatClockMinutes(
+      clampedClock,
+      undefined,
+      modifiers.extraShiftMinutes,
+    ),
+    isClosingTimeReached:
+      snap.isClosingTimeReached ||
+      isClosingTime(clampedClock, modifiers.extraShiftMinutes),
+    customerHappiness: savedData.customerHappiness,
+    customerPatience: snap.customerPatience,
+    upgradePatienceDecayMultiplier: modifiers.patienceDecayMultiplier,
+    abandonmentDialogue: null,
+    money: roundCurrency(savedData.money),
+    completedOrderCount: snap.completedOrderCount,
+    totalOrdersCompleted: savedData.totalOrdersCompleted,
+    activeOrder: snap.activeOrder,
+    preparedPlate: snap.preparedPlate,
+    evaluation: snap.evaluation,
+    orderEvaluated: snap.orderEvaluated,
+    lastPayout: snap.lastPayout,
+    dailyStats: snap.dailyStats,
+    customerRecords: savedData.customerRecords,
+    recentCustomerIds: snap.recentCustomerIds,
+    unlocks: savedData.unlocks,
+    soundEnabled: savedData.settings.soundEnabled,
+    shopProgress,
+    isShopOpen: false,
+    activeShopTab: 'results',
+    lastCompletedDayReceipt: null,
+    lastShopFeedback: null,
+    mypadProgress: ensureDailyGoalsForDay(
+      savedData.mypadProgress ??
+        createInitialMyPadProgress(snap.dayNumber, savedData.totalOrdersCompleted),
+      snap.dayNumber,
+    ),
   };
 }
 
@@ -517,6 +633,16 @@ export function transitionRestaurantState(
         evaluation.tier,
         state.dayNumber,
       );
+      const nextMyPad = recordCompletedOrderInMyPad({
+        mypad: state.mypadProgress,
+        dayNumber: state.dayNumber,
+        order: state.activeOrder,
+        evaluation,
+        patienceTier: state.customerPatience.tier,
+        dailyStats: nextDailyStats,
+        customerRecords: nextCustomerRecords,
+        shopProgress: state.shopProgress,
+      });
 
       return {
         ...state,
@@ -532,6 +658,7 @@ export function transitionRestaurantState(
         ),
         dailyStats: nextDailyStats,
         customerRecords: nextCustomerRecords,
+        mypadProgress: nextMyPad,
       };
     }
 
@@ -613,6 +740,72 @@ export function transitionRestaurantState(
       };
     }
 
+    case 'CLOSE_RESTAURANT_EARLY': {
+      // Idempotent guard: only close early during an active open shift.
+      // Preserves all completed transactions and already-consumed ingredient expenses,
+      // cancels any unfinished order with zero fake sale or penalty, and settles the regular receipt.
+      if (state.dayPhase !== 'open') {
+        return state;
+      }
+      const modifiers = getActiveShopModifiers(state);
+      const { stats: settledStats, rentDeducted } = settleDayOperatingExpenses(
+        state.dailyStats,
+      );
+      const closingMoney = roundCurrency(state.money - rentDeducted);
+      const frozenReceipt = getDayReceiptSummary(settledStats, closingMoney);
+      const wornEquipment = applyDailyEquipmentWear(
+        state.shopProgress.equipment,
+        settledStats,
+      );
+      const closeMinutes = getEffectiveCloseMinutes(modifiers.extraShiftMinutes);
+      const addCurrentCompleted =
+        state.orderEvaluated && !state.customerPatience.abandoned ? 1 : 0;
+      const nextShopProgress = {
+        ...state.shopProgress,
+        equipment: wornEquipment,
+      };
+      const nextMyPad = recordDaySettledInMyPad({
+        mypad: state.mypadProgress,
+        dayNumber: state.dayNumber,
+        dailyStats: settledStats,
+        customerRecords: state.customerRecords,
+        shopProgress: nextShopProgress,
+      });
+
+      return {
+        ...state,
+        dayPhase: 'day_end',
+        isPaused: false,
+        activeView: 'counter',
+        targetView: 'counter',
+        isTransitioning: false,
+        orderStatus: 'leaving',
+        dialogueStage: 'leaving',
+        completedOrderCount: state.completedOrderCount + addCurrentCompleted,
+        totalOrdersCompleted: state.totalOrdersCompleted + addCurrentCompleted,
+        preparedPlate: null,
+        evaluation: null,
+        orderEvaluated: false,
+        lastPayout: null,
+        abandonmentDialogue: null,
+        money: closingMoney,
+        dailyStats: settledStats,
+        lastCompletedDayReceipt: frozenReceipt,
+        isShopOpen: false,
+        activeShopTab: 'results',
+        lastShopFeedback: null,
+        shopProgress: nextShopProgress,
+        mypadProgress: nextMyPad,
+        clockMinutes: closeMinutes,
+        timeLabel: formatClockMinutes(
+          closeMinutes,
+          undefined,
+          modifiers.extraShiftMinutes,
+        ),
+        isClosingTimeReached: true,
+      };
+    }
+
     case 'FINALIZE_DAY_END': {
       if (!canFinalizeDayEnd(state)) {
         return state;
@@ -628,6 +821,17 @@ export function transitionRestaurantState(
         settledStats,
       );
       const closeMinutes = getEffectiveCloseMinutes(modifiers.extraShiftMinutes);
+      const nextShopProgress = {
+        ...state.shopProgress,
+        equipment: wornEquipment,
+      };
+      const nextMyPad = recordDaySettledInMyPad({
+        mypad: state.mypadProgress,
+        dayNumber: state.dayNumber,
+        dailyStats: settledStats,
+        customerRecords: state.customerRecords,
+        shopProgress: nextShopProgress,
+      });
 
       return {
         ...state,
@@ -638,10 +842,8 @@ export function transitionRestaurantState(
         isShopOpen: false,
         activeShopTab: 'results',
         lastShopFeedback: null,
-        shopProgress: {
-          ...state.shopProgress,
-          equipment: wornEquipment,
-        },
+        shopProgress: nextShopProgress,
+        mypadProgress: nextMyPad,
         clockMinutes: closeMinutes,
         timeLabel: formatClockMinutes(
           closeMinutes,
@@ -694,6 +896,15 @@ export function transitionRestaurantState(
         shopProgress: outcome.shopProgress,
         upgradePatienceDecayMultiplier: nextModifiers.patienceDecayMultiplier,
         lastShopFeedback: outcome.message,
+        mypadProgress: evaluateAchievementCompletions(
+          state.mypadProgress,
+          {
+            lifetimeStats: state.mypadProgress.lifetimeStats,
+            customerRecords: state.customerRecords,
+            shopProgress: outcome.shopProgress,
+          },
+          state.dayNumber,
+        ),
       };
     }
 
@@ -730,6 +941,15 @@ export function transitionRestaurantState(
         money: outcome.money,
         shopProgress: outcome.shopProgress,
         lastShopFeedback: outcome.message,
+        mypadProgress: evaluateAchievementCompletions(
+          state.mypadProgress,
+          {
+            lifetimeStats: state.mypadProgress.lifetimeStats,
+            customerRecords: state.customerRecords,
+            shopProgress: outcome.shopProgress,
+          },
+          state.dayNumber,
+        ),
       };
     }
 
@@ -822,6 +1042,54 @@ export function transitionRestaurantState(
         orderEvaluated: false,
         lastPayout: null,
         dailyStats: createInitialDailyStats(nextDayNumber, state.money),
+        mypadProgress: ensureDailyGoalsForDay(state.mypadProgress, nextDayNumber),
+      };
+    }
+
+    case 'CLAIM_DAILY_GOAL': {
+      const outcome = claimDailyGoalReward(
+        state.money,
+        state.mypadProgress,
+        action.goalId,
+      );
+      if (!outcome.ok) {
+        return state;
+      }
+      return {
+        ...state,
+        money: outcome.money,
+        mypadProgress: outcome.mypad,
+      };
+    }
+
+    case 'CLAIM_ACHIEVEMENT': {
+      const outcome = claimAchievementReward(
+        state.money,
+        state.mypadProgress,
+        action.achievementId,
+      );
+      if (!outcome.ok) {
+        return state;
+      }
+      return {
+        ...state,
+        money: outcome.money,
+        mypadProgress: outcome.mypad,
+      };
+    }
+
+    case 'MARK_MYPAD_APP_SEEN': {
+      const nextMyPad = markMyPadAppSeen(
+        state.mypadProgress,
+        action.app,
+        state.customerRecords,
+      );
+      if (nextMyPad === state.mypadProgress) {
+        return state;
+      }
+      return {
+        ...state,
+        mypadProgress: nextMyPad,
       };
     }
 

@@ -20,6 +20,8 @@ export interface CounterViewCallbacks {
   onPrimaryAction: () => void;
   onClarifyAction: () => void;
   onPlateHandedOver: () => void;
+  onPauseAction?: () => void;
+  onMyPadAction?: () => void;
 }
 
 const PLATE_REST_X = 574;
@@ -71,12 +73,20 @@ export class CounterView {
     this.scene = scene;
     this.callbacks = callbacks;
 
-    this.backdrop = new RestaurantBackdrop(scene, 0);
+    this.backdrop = new RestaurantBackdrop(scene, 0, () =>
+      this.callbacks.onMyPadAction?.(),
+    );
     // Subtle golden-hour to dusk ambient lighting overlay that deepens gently near 9:00 PM
     this.eveningTint = scene.add
       .rectangle(GAME_WIDTH / 2, GAME_HEIGHT / 2, GAME_WIDTH, GAME_HEIGHT, 0x3b234d, 0)
       .setDepth(16);
-    this.hud = new RestaurantHud(scene, initialState, 0);
+    this.hud = new RestaurantHud(
+      scene,
+      initialState,
+      0,
+      () => this.callbacks.onPauseAction?.(),
+      () => this.callbacks.onMyPadAction?.(),
+    );
 
     // Position customer naturally on the left third, waist tucked cleanly behind the foreground counter slab
     const initialCustomer = getCustomerById(initialState.activeOrder.customerId);

@@ -18,6 +18,7 @@ import { uiSound } from '../utils/audio';
 export class RestaurantBackdrop {
   private readonly scene: Phaser.Scene;
   private readonly offsetX: number;
+  private readonly onMyPadClick?: () => void;
   private tipJarSprite!: Phaser.GameObjects.Image;
   private tipJarBaseScale = 0.41;
 
@@ -36,9 +37,14 @@ export class RestaurantBackdrop {
   private tablePottedHerbs!: Phaser.GameObjects.Graphics;
   private tableAmberCandles!: Phaser.GameObjects.Graphics;
 
-  public constructor(scene: Phaser.Scene, offsetX = 0) {
+  public constructor(
+    scene: Phaser.Scene,
+    offsetX = 0,
+    onMyPadClick?: () => void,
+  ) {
     this.scene = scene;
     this.offsetX = offsetX;
+    this.onMyPadClick = onMyPadClick;
 
     this.buildDiningRoomBackground();
     this.buildPendantLampGlows();
@@ -424,6 +430,12 @@ export class RestaurantBackdrop {
           },
         });
       });
+
+      if (item.sprite === posRegister && this.onMyPadClick) {
+        item.sprite.on('pointerup', () => {
+          this.onMyPadClick?.();
+        });
+      }
     }
   }
 }

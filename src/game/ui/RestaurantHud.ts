@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import { ASSET_KEYS } from '../assets/assetManifest';
 import { COLORS, FONTS, GAME_WIDTH, TEXT_RESOLUTION } from '../constants';
 import { formatTaka } from '../day/economy';
+import { getMyPadNotificationCounts } from '../mypad/mypadManager';
 import type { PatienceTier } from '../patience/patienceConfig';
 import type { RestaurantState } from '../types';
 
@@ -63,6 +64,8 @@ export class RestaurantHud {
   private readonly moneyText: Phaser.GameObjects.Text;
   private readonly moodIcon: Phaser.GameObjects.Image;
   private readonly patienceMeterGraphics: Phaser.GameObjects.Graphics;
+  private readonly mypadBadgeContainer: Phaser.GameObjects.Container;
+  private readonly mypadBadgeText: Phaser.GameObjects.Text;
   private readonly moodX: number;
   private readonly moodW = 128;
   private readonly moodIconBaseX: number;
@@ -75,7 +78,13 @@ export class RestaurantHud {
   private pulseClockMs = 0;
   private lastCustomerOrderId = -1;
 
-  public constructor(scene: Phaser.Scene, initialState: RestaurantState, offsetX = 0) {
+  public constructor(
+    scene: Phaser.Scene,
+    initialState: RestaurantState,
+    offsetX = 0,
+    onPauseClick?: () => void,
+    onMyPadClick?: () => void,
+  ) {
     this.scene = scene;
     const ox = offsetX;
 
@@ -137,9 +146,74 @@ export class RestaurantHud {
       .setOrigin(0, 0.5)
       .setDepth(52);
 
-    // 3. Top-Right Plaque: Available Money with overlapping hand-drawn cash icon
+    // 3. Top-Right Pause Button Plaque (hand-drawn || control, desktop & touch friendly)
+    const pauseW = 54;
+    const pauseX = ox + GAME_WIDTH - pauseW - 20;
+    this.drawPlaque(scene, pauseX, PLAQUE_Y, pauseW, PLAQUE_HEIGHT);
+    const pauseBars = scene.add.graphics().setDepth(52);
+    pauseBars.fillStyle(0xfff9ee, 1);
+    pauseBars.fillRoundedRect(pauseX + 17, PLAQUE_Y + 15, 7, 24, 3);
+    pauseBars.fillRoundedRect(pauseX + 30, PLAQUE_Y + 15, 7, 24, 3);
+    pauseBars.lineStyle(1.8, COLORS.PLUM_INK, 0.9);
+    pauseBars.strokeRoundedRect(pauseX + 17, PLAQUE_Y + 15, 7, 24, 3);
+    pauseBars.strokeRoundedRect(pauseX + 30, PLAQUE_Y + 15, 7, 24, 3);
+
+    if (onPauseClick) {
+      const pauseHit = scene.add
+        .zone(pauseX + pauseW / 2, PLAQUE_Y + PLAQUE_HEIGHT / 2, pauseW, PLAQUE_HEIGHT)
+        .setOrigin(0.5)
+        .setDepth(55)
+        .setInteractive({ useHandCursor: true });
+      pauseHit.on('pointerup', () => onPauseClick());
+    }
+
+    // 3b. Adjacent Top-Right MyPad Tablet Button Plaque (with live notification badge)
+    const mypadW = 54;
+    const mypadX = pauseX - mypadW - 10;
+    this.drawPlaque(scene, mypadX, PLAQUE_Y, mypadW, PLAQUE_HEIGHT);
+    const padIcon = scene.add.graphics().setDepth(52);
+    padIcon.fillStyle(0xfff9ee, 1);
+    padIcon.fillRoundedRect(mypadX + 12, PLAQUE_Y + 13, 30, 28, 6);
+    padIcon.lineStyle(2, COLORS.PLUM_INK, 1);
+    padIcon.strokeRoundedRect(mypadX + 12, PLAQUE_Y + 13, 30, 28, 6);
+    padIcon.fillStyle(0xb85549, 1);
+    padIcon.fillRect(mypadX + 14, PLAQUE_Y + 15, 26, 6);
+    padIcon.fillStyle(0xf5c452, 1);
+    padIcon.fillCircle(mypadX + 21, PLAQUE_Y + 28, 3.2);
+    padIcon.fillStyle(0x79b2c4, 1);
+    padIcon.fillCircle(mypadX + 33, PLAQUE_Y + 28, 3.2);
+
+    const badgeG = scene.add.graphics();
+    badgeG.fillStyle(0xd9453c, 1);
+    badgeG.fillCircle(0, 0, 10);
+    badgeG.lineStyle(2, COLORS.PLUM_INK, 1);
+    badgeG.strokeCircle(0, 0, 10);
+    this.mypadBadgeText = scene.add
+      .text(0, 0, '', {
+        fontFamily: FONTS.TITLE,
+        fontSize: '11px',
+        fontStyle: 'bold',
+        color: '#FFFDF7',
+        resolution: TEXT_RESOLUTION,
+      })
+      .setOrigin(0.5);
+    this.mypadBadgeContainer = scene.add
+      .container(mypadX + mypadW - 4, PLAQUE_Y + 6, [badgeG, this.mypadBadgeText])
+      .setDepth(56)
+      .setVisible(false);
+
+    if (onMyPadClick) {
+      const padHit = scene.add
+        .zone(mypadX + mypadW / 2, PLAQUE_Y + PLAQUE_HEIGHT / 2, mypadW, PLAQUE_HEIGHT)
+        .setOrigin(0.5)
+        .setDepth(55)
+        .setInteractive({ useHandCursor: true });
+      padHit.on('pointerup', () => onMyPadClick());
+    }
+
+    // 4. Top-Right Plaque: Available Money with overlapping hand-drawn cash icon
     const moneyW = 186;
-    const moneyX = ox + GAME_WIDTH - moneyW - 22;
+    const moneyX = mypadX - moneyW - 12;
     this.drawPlaque(scene, moneyX, PLAQUE_Y, moneyW, PLAQUE_HEIGHT);
 
     scene.add
@@ -175,6 +249,14 @@ export class RestaurantHud {
     this.syncPatienceOnly(state);
 
     this.moneyText.setText(formatTaka(state.money));
+    const badgeTotal = getMyPadNotificationCounts(
+      state.mypadProgress,
+      state.customerRecords,
+    ).total;
+    this.mypadBadgeContainer.setVisible(badgeTotal > 0);
+    if (badgeTotal > 0) {
+      this.mypadBadgeText.setText(String(badgeTotal));
+    }
   }
 
   /**
