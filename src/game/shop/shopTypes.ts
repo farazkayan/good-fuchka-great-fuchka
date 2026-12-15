@@ -53,9 +53,26 @@ export type FutureStoryIngredientId =
   | 'sweet_yogurt'
   | 'boiled_egg'
   | 'naga_chili'
-  | 'crisp_cucumber';
+  | 'crisp_cucumber'
+  | 'fresh_mint'
+  | 'premium_tamarind';
 
 export type ShopIngredientId = PlayableIngredientId | FutureStoryIngredientId;
+
+export type SupportedDishType = 'classic_fuchka' | 'doi_fuchka' | 'chotpoti';
+
+export type UnlockTriggerType = 'day' | 'recipe' | 'story' | 'festival';
+
+export interface ShopUnlockRequirement {
+  readonly type: UnlockTriggerType;
+  readonly minDay?: number;
+  readonly label: string;
+}
+
+export type DecorationCollectionId =
+  | 'maple_row_modern'
+  | 'dhaka_heritage'
+  | 'after_rain';
 
 export type DecorationCategory =
   | 'interior'
@@ -68,17 +85,27 @@ export type DecorationId =
   | 'interior_default'
   | 'interior_rickshaw_frame'
   | 'interior_marigold_garland'
+  | 'interior_forest_tile'
+  | 'interior_botanical_print'
   | 'counter_default'
   | 'counter_brass_tip_jar'
   | 'counter_jamdani_runner'
+  | 'counter_forest_runner'
+  | 'counter_slate_runner'
   | 'kitchen_default'
   | 'kitchen_terracotta_mat'
   | 'kitchen_brass_tok_pot'
+  | 'kitchen_forest_mat'
+  | 'kitchen_slate_mat'
   | 'exterior_default'
   | 'exterior_warm_lanterns'
+  | 'exterior_brass_globes'
+  | 'exterior_rain_planters'
   | 'tabletop_default'
   | 'tabletop_brass_thali'
-  | 'tabletop_flower_vase';
+  | 'tabletop_flower_vase'
+  | 'tabletop_potted_herbs'
+  | 'tabletop_table_candles';
 
 export type EquipmentId =
   | 'ingredient_cooler'
@@ -122,6 +149,7 @@ export interface UpgradeDefinition {
   readonly shortDescription: string;
   readonly iconKey: AssetKey;
   readonly accentColor: number;
+  readonly unlockRequirement?: ShopUnlockRequirement;
   readonly levels: readonly UpgradeLevelTier[];
 }
 
@@ -139,6 +167,9 @@ export interface ShopIngredientDefinition {
   readonly playable: boolean;
   /** Optional menu value bonus when requested & served accurately. */
   readonly menuBonus: number;
+  /** Dishes that can use this ingredient (enables clean future Doi Fuchka & Chotpoti expansion). */
+  readonly supportedDishes?: readonly SupportedDishType[];
+  readonly unlockRequirement?: ShopUnlockRequirement;
   readonly storyLockNote?: string;
 }
 
@@ -147,10 +178,12 @@ export interface DecorationDefinition {
   readonly name: string;
   readonly description: string;
   readonly category: DecorationCategory;
+  readonly collection: DecorationCollectionId;
   readonly cost: number;
   readonly previewKey: AssetKey | null;
   readonly accentColor: number;
   readonly isDefault: boolean;
+  readonly unlockRequirement?: ShopUnlockRequirement;
 }
 
 export interface EquipmentDefinition {
@@ -195,6 +228,7 @@ export interface ShopActionOutcome {
     | 'not_purchasable'
     | 'not_owned'
     | 'not_needed'
+    | 'locked'
     | 'unknown_item';
   readonly message: string;
   readonly money: number;

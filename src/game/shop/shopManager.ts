@@ -21,8 +21,23 @@ import type {
   ShopIngredientId,
   ShopProgressState,
   ShopTransactionRecord,
+  ShopUnlockRequirement,
   UpgradeId,
 } from './shopTypes';
+
+export function isUnlockRequirementMet(
+  requirement: ShopUnlockRequirement | undefined,
+  dayNumber: number,
+): boolean {
+  if (!requirement) {
+    return true;
+  }
+  if (requirement.type === 'day') {
+    return dayNumber >= (requirement.minDay ?? 1);
+  }
+  // Future recipe/story/festival gates remain locked until explicitly enabled
+  return false;
+}
 import {
   UPGRADE_CATALOG_BY_ID,
   createInitialUpgradeLevels,
@@ -60,6 +75,16 @@ export function purchaseUpgrade(
       ok: false,
       reason: 'unknown_item',
       message: 'Upgrade not found.',
+      money,
+      shopProgress,
+    };
+  }
+
+  if (!isUnlockRequirementMet(def.unlockRequirement, dayNumber)) {
+    return {
+      ok: false,
+      reason: 'locked',
+      message: def.unlockRequirement?.label ?? `${def.name} is currently locked.`,
       money,
       shopProgress,
     };
@@ -194,6 +219,16 @@ export function purchaseDecoration(
       ok: false,
       reason: 'unknown_item',
       message: 'Decoration not found.',
+      money,
+      shopProgress,
+    };
+  }
+
+  if (!isUnlockRequirementMet(def.unlockRequirement, dayNumber)) {
+    return {
+      ok: false,
+      reason: 'locked',
+      message: def.unlockRequirement?.label ?? `${def.name} is currently locked.`,
       money,
       shopProgress,
     };

@@ -250,6 +250,8 @@ export class PrepView {
   private readonly trashContainer: Phaser.GameObjects.Container;
   private readonly trashHighlight: Phaser.GameObjects.Graphics;
   private readonly kitchenTerracottaMat: Phaser.GameObjects.Graphics;
+  private readonly kitchenForestMat: Phaser.GameObjects.Graphics;
+  private readonly kitchenSlateMat: Phaser.GameObjects.Graphics;
   private readonly kitchenBrassTokHalo: Phaser.GameObjects.Graphics;
 
   private restaurantState: RestaurantState;
@@ -298,6 +300,26 @@ export class PrepView {
     this.kitchenTerracottaMat.strokeRoundedRect(matX, matY, 408, 272, 26);
     this.kitchenTerracottaMat.lineStyle(2.2, 0xfdf1dc, 0.82);
     this.kitchenTerracottaMat.strokeRoundedRect(matX + 10, matY + 10, 388, 252, 18);
+
+    this.kitchenForestMat = scene.add.graphics().setDepth(14).setVisible(false);
+    this.kitchenForestMat.fillStyle(COLORS.PLUM_INK, 0.14);
+    this.kitchenForestMat.fillRoundedRect(matX + 3, matY + 5, 408, 272, 26);
+    this.kitchenForestMat.fillStyle(0x1e5c42, 0.92);
+    this.kitchenForestMat.fillRoundedRect(matX, matY, 408, 272, 26);
+    this.kitchenForestMat.lineStyle(3.2, COLORS.PLUM_INK, 0.92);
+    this.kitchenForestMat.strokeRoundedRect(matX, matY, 408, 272, 26);
+    this.kitchenForestMat.lineStyle(2.2, 0xe5a638, 0.88);
+    this.kitchenForestMat.strokeRoundedRect(matX + 10, matY + 10, 388, 252, 18);
+
+    this.kitchenSlateMat = scene.add.graphics().setDepth(14).setVisible(false);
+    this.kitchenSlateMat.fillStyle(COLORS.PLUM_INK, 0.14);
+    this.kitchenSlateMat.fillRoundedRect(matX + 3, matY + 5, 408, 272, 26);
+    this.kitchenSlateMat.fillStyle(0x4a6072, 0.92);
+    this.kitchenSlateMat.fillRoundedRect(matX, matY, 408, 272, 26);
+    this.kitchenSlateMat.lineStyle(3.2, COLORS.PLUM_INK, 0.92);
+    this.kitchenSlateMat.strokeRoundedRect(matX, matY, 408, 272, 26);
+    this.kitchenSlateMat.lineStyle(2.2, 0xdce6e0, 0.86);
+    this.kitchenSlateMat.strokeRoundedRect(matX + 10, matY + 10, 388, 252, 18);
 
     this.kitchenBrassTokHalo = scene.add.graphics().setDepth(21).setVisible(false);
     const tokX = this.offsetX + 1084;
@@ -395,6 +417,12 @@ export class PrepView {
     const equipped = state.shopProgress.equippedDecorations;
     this.kitchenTerracottaMat.setVisible(
       equipped.kitchen === 'kitchen_terracotta_mat',
+    );
+    this.kitchenForestMat.setVisible(
+      equipped.kitchen === 'kitchen_forest_mat',
+    );
+    this.kitchenSlateMat.setVisible(
+      equipped.kitchen === 'kitchen_slate_mat',
     );
     this.kitchenBrassTokHalo.setVisible(
       equipped.kitchen === 'kitchen_brass_tok_pot',

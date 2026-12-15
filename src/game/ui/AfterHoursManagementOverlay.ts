@@ -16,6 +16,7 @@ import { getDayReceiptSummary, type DayReceiptSummary } from '../day/dailyStats'
 import { formatTaka } from '../day/economy';
 import {
   DECORATION_CATEGORIES,
+  DECORATION_COLLECTIONS,
   getDecorationsByCategory,
 } from '../shop/decorationCatalog';
 import {
@@ -23,21 +24,18 @@ import {
   getEquipmentNeedingRepair,
   isEquipmentNeedingRepair,
 } from '../shop/equipmentManager';
-import {
-  INGREDIENT_CATALOG,
-  INGREDIENT_CATEGORY_LABELS,
-} from '../shop/ingredientCatalog';
-import {
-  SHOP_TABS,
-  type DecorationCategory,
-  type DecorationId,
-  type EquipmentId,
-  type ShopIngredientCategory,
-  type ShopIngredientDefinition,
-  type ShopIngredientId,
-  type ShopTabId,
-  type UpgradeDefinition,
-  type UpgradeId,
+import { INGREDIENT_CATALOG } from '../shop/ingredientCatalog';
+import { isUnlockRequirementMet } from '../shop/shopManager';
+import type {
+  DecorationCategory,
+  DecorationId,
+  EquipmentId,
+  ShopIngredientCategory,
+  ShopIngredientDefinition,
+  ShopIngredientId,
+  ShopTabId,
+  UpgradeDefinition,
+  UpgradeId,
 } from '../shop/shopTypes';
 import {
   UPGRADE_CATALOG,
@@ -58,17 +56,55 @@ export interface AfterHoursShopCallbacks {
   readonly onStartNextDay: () => void;
 }
 
-const NIGHT_PLAQUE_FILL = 0x3f294d;
-const NIGHT_PLAQUE_BORDER = 0x261530;
-const INCOME_GREEN = '#4E8946';
-const EXPENSE_RED = '#BA4B43';
-const MUTED_INK = '#7D5C62';
+// Cozy twilight & Bengali storybook palette aligned with Good Fuchka, Great Fuchka
+const NIGHT_PLAQUE_FILL = 0x3b2548;
+const NIGHT_PLAQUE_BORDER = 0x22122c;
+const RAIL_BG = 0xf7ece0;
+const SHELF_BG = 0xdcc7ba;
+const SHELF_SHADOW = 0xc5ab9c;
+const CARD_CREAM = 0xfffcf6;
+const CARD_EQUIPPED_CREAM = 0xfff8e4;
+const RIBBON_TINT = 0xf1dfd1;
+const RIBBON_OWNED = 0xe3f0d9;
+const RIBBON_EQUIPPED = 0xf9e5b8;
+const RIBBON_ALERT = 0xfbe0d6;
 
-type IngredientFilterId = 'all' | ShopIngredientCategory;
+const INCOME_GREEN = '#4A8443';
+const EXPENSE_RED = '#B8453E';
+const MUTED_INK = '#6E5256';
+const ACCENT_AMBER = '#9D5A28';
+
+const TRAY_TOP = 84;
+const TRAY_BOTTOM = 624;
+const TRAY_HEIGHT = TRAY_BOTTOM - TRAY_TOP;
+const RAIL_WIDTH = 224;
+const SHELF_X = RAIL_WIDTH;
+const SHELF_WIDTH = GAME_WIDTH - RAIL_WIDTH;
+
+type PlayableIngredientFilterId = 'all' | Exclude<ShopIngredientCategory, 'special'>;
+
+const RAIL_TABS: readonly {
+  readonly id: Exclude<ShopTabId, 'results'>;
+  readonly label: string;
+}[] = [
+  { id: 'upgrades', label: 'Upgrades' },
+  { id: 'ingredients', label: 'Ingredients' },
+  { id: 'decorations', label: 'Decorations' },
+  { id: 'repairs', label: 'Repairs' },
+];
+
+const DECORATION_SPOT_LABELS: Readonly<Record<DecorationCategory, string>> = {
+  interior: 'Dining Wall',
+  counter: 'Front Counter',
+  kitchen: 'Prep Bench',
+  exterior: 'Storefront',
+  tabletop: 'Plates & Tables',
+};
 
 /**
- * Hand-drawn After-Hours Restaurant Management Hub inspired by Good Pizza, Great Pizza.
- * Provides 5 focused sections: Results, Upgrades, Ingredients, Decorations, and Repairs.
+ * Illustrated After-Hours Restaurant Management Hub inspired by Good Pizza, Great Pizza,
+ * tailored to the hand-drawn Bengali storybook identity of Good Fuchka, Great Fuchka.
+ * Supports all five management views: Results, Upgrades, Ingredients, Decorations, and Repairs.
  * Strictly excludes any Garden / planting system.
  */
 export class AfterHoursManagementOverlay {
@@ -84,12 +120,22 @@ export class AfterHoursManagementOverlay {
   private readonly feedbackContainer: Phaser.GameObjects.Container;
   private readonly feedbackBg: Phaser.GameObjects.Graphics;
   private readonly feedbackText: Phaser.GameObjects.Text;
+
+  // Bottom-left Results button (GPGP-inspired)
+  private readonly resultsButton: Phaser.GameObjects.Container;
+  private readonly resultsBg: Phaser.GameObjects.Graphics;
+  private readonly resultsLabel: Phaser.GameObjects.Text;
+  private readonly resultsHit: Phaser.GameObjects.Zone;
+
+  // Bottom-right Next Day button (GPGP-inspired)
   private readonly nextDayButton: Phaser.GameObjects.Container;
   private readonly nextDayBg: Phaser.GameObjects.Graphics;
   private readonly nextDayLabel: Phaser.GameObjects.Text;
   private readonly nextDayHit: Phaser.GameObjects.Zone;
 
   private isOpen = false;
+  private isResultsHovered = false;
+  private isResultsPressed = false;
   private isNextHovered = false;
   private isNextPressed = false;
   private currentState: RestaurantState | null = null;
@@ -97,9 +143,10 @@ export class AfterHoursManagementOverlay {
 
   // Sub-view UI state
   private upgradesPage = 0;
-  private ingredientsFilter: IngredientFilterId = 'all';
+  private ingredientsFilter: PlayableIngredientFilterId = 'all';
   private ingredientsPage = 0;
   private decorationsCategory: DecorationCategory = 'interior';
+  private decorationsPage = 0;
 
   public constructor(scene: Phaser.Scene, callbacks: AfterHoursShopCallbacks) {
     this.scene = scene;
@@ -108,7 +155,7 @@ export class AfterHoursManagementOverlay {
     this.root = scene.add.container(0, 0).setDepth(170).setVisible(false);
     this.root.setScrollFactor(0);
 
-    // 1. Cozy twilight street backdrop + indigo depth scrim
+    // 1. Cozy twilight Dhaka street backdrop peeking cleanly above and below the shop tray
     const bg = scene.add
       .image(GAME_WIDTH / 2, GAME_HEIGHT / 2, ASSET_KEYS.DAYEND_TWILIGHT_BG)
       .setDisplaySize(GAME_WIDTH, GAME_HEIGHT);
@@ -119,70 +166,62 @@ export class AfterHoursManagementOverlay {
         GAME_HEIGHT / 2,
         GAME_WIDTH,
         GAME_HEIGHT,
-        0x221433,
-        0.46,
+        0x1d102b,
+        0.28,
       )
       .setInteractive(); // blocks clicks to underlying restaurant canvas
 
-    // 2. Top-Left Night Plaque
-    const leftPlaque = this.drawNightPlaque(18, 14, 214, 54);
-    const moonIcon = this.drawCrescentMoon(46, 41);
+    // 2. Top-Left Shopkeeper Avatar Badge + Night/Time Plaque
+    const avatarBadge = this.createShopkeeperAvatarBadge(24, 14, 56);
+
+    const leftPlaque = this.drawNightPlaque(92, 14, 196, 56);
+    const moonIcon = this.drawCrescentMoon(120, 42);
     this.nightDayText = scene.add
-      .text(74, 21, 'AFTER HOURS · DAY 1', {
+      .text(146, 21, 'NIGHT: 1', {
         fontFamily: FONTS.TITLE,
-        fontSize: '12px',
+        fontSize: '13px',
         fontStyle: 'bold',
-        color: '#E5D3EE',
+        color: '#E6D4F0',
         resolution: TEXT_RESOLUTION,
       })
       .setOrigin(0, 0);
     this.nightTimeText = scene.add
-      .text(74, 37, '9:00 PM', {
+      .text(146, 37, '9:00 PM', {
         fontFamily: FONTS.TITLE,
-        fontSize: '20px',
+        fontSize: '21px',
         fontStyle: 'bold',
         color: '#FFF9F0',
         resolution: TEXT_RESOLUTION,
       })
       .setOrigin(0, 0);
 
-    // 3. Top-Center Warm Ledger Banner
-    const titleBanner = scene.add.graphics();
-    titleBanner.fillStyle(0x1b0e24, 0.34);
-    titleBanner.fillRoundedRect(248, 18, 770, 50, 14);
-    titleBanner.fillStyle(0x733f3b, 0.96);
-    titleBanner.fillRoundedRect(248, 14, 770, 50, 14);
-    titleBanner.lineStyle(3, COLORS.PLUM_INK, 1);
-    titleBanner.strokeRoundedRect(248, 14, 770, 50, 14);
-
+    // 3. Subtle Top-Center Restaurant Nameplate (integrated over the twilight sky)
+    const centerPlaque = this.drawNightPlaque(452, 18, 376, 48);
     const miniEmblem = scene.add
-      .image(284, 39, ASSET_KEYS.TITLE_FUCHKA_EMBLEM)
-      .setScale(0.115);
-
-    const headerTitle = scene.add
-      .text(644, 39, 'AFTER-HOURS RESTAURANT MANAGEMENT', {
+      .image(482, 42, ASSET_KEYS.TITLE_FUCHKA_EMBLEM)
+      .setScale(0.095);
+    const shopTitle = scene.add
+      .text(650, 42, 'Good Fuchka, Great Fuchka', {
         fontFamily: FONTS.TITLE,
-        fontSize: '21px',
+        fontSize: '20px',
         fontStyle: 'bold',
-        color: '#FFF9EE',
-        stroke: COLORS.PLUM_INK_HEX,
-        strokeThickness: 3,
+        color: '#FFF8EC',
         resolution: TEXT_RESOLUTION,
       })
       .setOrigin(0.5);
 
     // 4. Top-Right Authoritative Taka Balance Plaque
-    const balX = GAME_WIDTH - 234;
-    const rightPlaque = this.drawNightPlaque(0, 0, 216, 54);
+    const balX = GAME_WIDTH - 242;
+    const rightPlaque = this.drawNightPlaque(0, 0, 218, 56);
     const cashIcon = scene.add
-      .image(22, 28, ASSET_KEYS.HUD_ICON_CASH)
+      .image(20, 28, ASSET_KEYS.HUD_ICON_CASH)
       .setOrigin(0.5)
-      .setScale(0.45)
-      .setAngle(-6);
+      .setScale(0.48)
+      .setAngle(-7);
     this.balanceText = scene.add
-      .text(122, 27, '৳25.00', {
+      .text(124, 28, '৳25.00', {
         fontFamily: FONTS.TITLE,
-        fontSize: '23px',
+        fontSize: '24px',
         fontStyle: 'bold',
         color: '#FFF9F0',
         resolution: TEXT_RESOLUTION,
@@ -194,83 +233,109 @@ export class AfterHoursManagementOverlay {
       this.balanceText,
     ]);
 
-    // 5. Main Parchment & Terracotta Management Board (1232 x 552)
-    const boardBg = scene.add.graphics();
-    // Cast shadow
-    boardBg.fillStyle(0x1a0d24, 0.38);
-    boardBg.fillRoundedRect(28, 86, 1232, 550, 22);
-    // Warm wooden outer frame
-    boardBg.fillStyle(0x7c453e, 1);
-    boardBg.fillRoundedRect(24, 80, 1232, 550, 22);
-    boardBg.lineStyle(3.8, COLORS.PLUM_INK, 1);
-    boardBg.strokeRoundedRect(24, 80, 1232, 550, 22);
-    // Left warm cream sidebar recess
-    boardBg.fillStyle(0xf3e4cd, 1);
-    boardBg.fillRoundedRect(38, 94, 188, 522, 16);
-    boardBg.lineStyle(2.4, COLORS.PLUM_INK, 0.78);
-    boardBg.strokeRoundedRect(38, 94, 188, 522, 16);
-    // Right parchment content canvas
-    boardBg.fillStyle(0xfdf6e8, 1);
-    boardBg.fillRoundedRect(238, 94, 1004, 522, 16);
-    boardBg.lineStyle(2.4, COLORS.PLUM_INK, 0.78);
-    boardBg.strokeRoundedRect(238, 94, 1004, 522, 16);
+    // 5. Full-Width Horizontal Illustrated Shop Tray (GPGP-inspired composition)
+    const trayBg = scene.add.graphics();
+    // Subtle cast shadow under tray onto twilight street
+    trayBg.fillStyle(0x160a21, 0.38);
+    trayBg.fillRect(0, TRAY_BOTTOM, GAME_WIDTH, 10);
+    // Main shelf surface (warm dusty-taupe parchment so bright cream cards pop)
+    trayBg.fillStyle(SHELF_BG, 1);
+    trayBg.fillRect(SHELF_X, TRAY_TOP, SHELF_WIDTH, TRAY_HEIGHT);
+    // Subtle top inner shading on shelf
+    trayBg.fillStyle(SHELF_SHADOW, 0.45);
+    trayBg.fillRect(SHELF_X, TRAY_TOP, SHELF_WIDTH, 12);
+    // Left integrated category rail surface
+    trayBg.fillStyle(RAIL_BG, 1);
+    trayBg.fillRect(0, TRAY_TOP, RAIL_WIDTH, TRAY_HEIGHT);
+    // Crisp dark plum-ink horizontal frame borders
+    trayBg.lineStyle(3.6, COLORS.PLUM_INK, 1);
+    trayBg.lineBetween(0, TRAY_TOP, GAME_WIDTH, TRAY_TOP);
+    trayBg.lineBetween(0, TRAY_BOTTOM, GAME_WIDTH, TRAY_BOTTOM);
+    // Crisp vertical divider between left rail and main shelf
+    trayBg.lineStyle(3.4, COLORS.PLUM_INK, 1);
+    trayBg.lineBetween(RAIL_WIDTH, TRAY_TOP, RAIL_WIDTH, TRAY_BOTTOM);
 
     // 6. Dynamic containers for Nav tabs & Section Content
     this.navContainer = scene.add.container(0, 0);
     this.contentContainer = scene.add.container(0, 0);
 
-    // 7. Bottom-Left Live Feedback Banner
+    // 7. Bottom-Left "Results" Button (prominent GPGP-inspired placement)
+    this.resultsBg = scene.add.graphics();
+    this.resultsLabel = scene.add
+      .text(0, -2, 'Results', {
+        fontFamily: FONTS.TITLE,
+        fontSize: '23px',
+        fontStyle: 'bold',
+        color: COLORS.PLUM_INK_HEX,
+        resolution: TEXT_RESOLUTION,
+      })
+      .setOrigin(0.5);
+    this.resultsHit = scene.add
+      .zone(0, 0, 214, 56)
+      .setOrigin(0.5)
+      .setInteractive({ useHandCursor: true });
+    this.resultsButton = scene.add.container(132, 672, [
+      this.resultsBg,
+      this.resultsLabel,
+      this.resultsHit,
+    ]);
+    this.bindResultsButton();
+
+    // 8. Bottom-Center Live Feedback Toast Ribbon
     this.feedbackBg = scene.add.graphics();
     this.feedbackText = scene.add
       .text(0, 0, '', {
         fontFamily: FONTS.UI,
-        fontSize: '15px',
+        fontSize: '14.5px',
         fontStyle: '700',
         color: COLORS.PLUM_INK_HEX,
         resolution: TEXT_RESOLUTION,
       })
-      .setOrigin(0, 0.5);
+      .setOrigin(0.5);
     this.feedbackContainer = scene.add
-      .container(36, 676, [this.feedbackBg, this.feedbackText])
+      .container(GAME_WIDTH / 2, 672, [this.feedbackBg, this.feedbackText])
       .setVisible(false);
 
-    // 8. Bottom-Right Primary Matte Pistachio "Start Day N+1 →" Button
+    // 9. Bottom-Right Primary "Next Day" Button (prominent GPGP-inspired sage green)
     this.nextDayBg = scene.add.graphics();
     this.nextDayLabel = scene.add
-      .text(0, -2, 'Start Day 2 →', {
+      .text(0, -2, 'Next Day →', {
         fontFamily: FONTS.TITLE,
-        fontSize: '22px',
+        fontSize: '23px',
         fontStyle: 'bold',
         color: COLORS.PLUM_INK_HEX,
         resolution: TEXT_RESOLUTION,
       })
       .setOrigin(0.5);
     this.nextDayHit = scene.add
-      .zone(0, 0, 260, 54)
+      .zone(0, 0, 232, 56)
       .setOrigin(0.5)
       .setInteractive({ useHandCursor: true });
-    this.nextDayButton = scene.add.container(1126, 676, [
+    this.nextDayButton = scene.add.container(1140, 672, [
       this.nextDayBg,
       this.nextDayLabel,
       this.nextDayHit,
     ]);
+    this.redrawResultsButton();
     this.redrawNextDayButton();
     this.bindNextDayButton();
 
     this.root.add([
       bg,
       scrim,
+      avatarBadge,
       leftPlaque,
       moonIcon,
       this.nightDayText,
       this.nightTimeText,
-      titleBanner,
+      centerPlaque,
       miniEmblem,
-      headerTitle,
+      shopTitle,
       this.balancePlaqueGroup,
-      boardBg,
-      this.navContainer,
+      trayBg,
       this.contentContainer,
+      this.navContainer, // above content so active-tab notch overlaps cleanly into shelf
+      this.resultsButton,
       this.feedbackContainer,
       this.nextDayButton,
     ]);
@@ -284,6 +349,7 @@ export class AfterHoursManagementOverlay {
     this.ingredientsPage = 0;
     this.ingredientsFilter = 'all';
     this.decorationsCategory = 'interior';
+    this.decorationsPage = 0;
 
     this.render(state);
 
@@ -321,12 +387,12 @@ export class AfterHoursManagementOverlay {
   private render(state: RestaurantState): void {
     const modifiers = getActiveShopModifiers(state);
     const closeMinutes = getEffectiveCloseMinutes(modifiers.extraShiftMinutes);
-    this.nightDayText.setText(`AFTER HOURS · DAY ${state.dayNumber}`);
+    this.nightDayText.setText(`NIGHT: ${state.dayNumber}`);
     this.nightTimeText.setText(
       formatClockMinutes(closeMinutes, 1, modifiers.extraShiftMinutes),
     );
 
-    // Update authoritative Taka balance with tactile pop if changed
+    // Authoritative Taka balance with tactile pop on change
     this.balanceText.setText(formatTaka(state.money));
     if (
       this.lastDisplayedMoney !== null &&
@@ -345,14 +411,10 @@ export class AfterHoursManagementOverlay {
     }
     this.lastDisplayedMoney = state.money;
 
-    // Next Day button label
-    this.nextDayLabel.setText(`Start Day ${state.dayNumber + 1} →`);
+    this.nextDayLabel.setText(`Next Day · ${state.dayNumber + 1} →`);
+    this.redrawResultsButton();
     this.redrawNextDayButton();
-
-    // Feedback strip
     this.renderFeedbackStrip(state.lastShopFeedback);
-
-    // Rebuild sidebar nav tabs + active section panel cleanly
     this.renderNavigationTabs(state);
     this.renderActiveSection(state);
   }
@@ -363,69 +425,100 @@ export class AfterHoursManagementOverlay {
       return;
     }
     this.feedbackText.setText(feedback);
-    const w = Math.min(720, Math.max(260, this.feedbackText.width + 36));
-    const h = 40;
+    const w = Math.min(680, Math.max(260, this.feedbackText.width + 38));
+    const h = 42;
     this.feedbackBg.clear();
-    this.feedbackBg.fillStyle(0x1a0d24, 0.28);
-    this.feedbackBg.fillRoundedRect(0, -h / 2 + 3, w, h, 12);
-    this.feedbackBg.fillStyle(0xfff6dd, 0.98);
-    this.feedbackBg.fillRoundedRect(0, -h / 2, w, h, 12);
-    this.feedbackBg.lineStyle(2.4, COLORS.PLUM_INK, 1);
-    this.feedbackBg.strokeRoundedRect(0, -h / 2, w, h, 12);
-    this.feedbackText.setPosition(18, 0);
+    this.feedbackBg.fillStyle(0x1b0e24, 0.32);
+    this.feedbackBg.fillRoundedRect(-w / 2, -h / 2 + 4, w, h, 12);
+    this.feedbackBg.fillStyle(0xfff7e2, 0.98);
+    this.feedbackBg.fillRoundedRect(-w / 2, -h / 2, w, h, 12);
+    this.feedbackBg.lineStyle(2.6, COLORS.PLUM_INK, 1);
+    this.feedbackBg.strokeRoundedRect(-w / 2, -h / 2, w, h, 12);
+    this.feedbackText.setPosition(0, 0);
     this.feedbackContainer.setVisible(true);
   }
 
+  // =========================================================================
+  // LEFT INTEGRATED CATEGORY RAIL (GPGP-inspired tabs with active notch)
+  // =========================================================================
   private renderNavigationTabs(state: RestaurantState): void {
     this.navContainer.removeAll(true);
 
     const repairCount = getEquipmentNeedingRepair(state.shopProgress.equipment).length;
-    const startY = 148;
-    const stepY = 82;
+    const startY = TRAY_TOP + 86;
+    const stepY = 122;
 
-    SHOP_TABS.forEach((tab, idx) => {
+    RAIL_TABS.forEach((tab, idx) => {
       const y = startY + idx * stepY;
       const isActive = state.activeShopTab === tab.id;
-      const x = isActive ? 136 : 132;
-      const w = isActive ? 168 : 160;
-      const h = 64;
+      const w = 180;
+      const h = 84;
+      const x = 112;
 
       const g = this.scene.add.graphics();
-      const fillColor = isActive ? 0xf6c667 : 0xfff8eb;
-      const bevelColor = isActive ? 0xd99e3a : 0xe4d2b8;
+      if (isActive) {
+        // Active bright cream tab with right-pointing notch crossing the divider into the shelf
+        g.fillStyle(COLORS.PLUM_INK, 0.16);
+        g.fillRoundedRect(-w / 2 + 2, -h / 2 + 4, w, h, 12);
+        g.fillStyle(CARD_CREAM, 1);
+        g.fillRoundedRect(-w / 2, -h / 2, w, h, 12);
+        g.lineStyle(3.2, COLORS.PLUM_INK, 1);
+        g.strokeRoundedRect(-w / 2, -h / 2, w, h, 12);
 
-      g.fillStyle(COLORS.PLUM_INK, isActive ? 0.24 : 0.14);
-      g.fillRoundedRect(-w / 2 + 1, -h / 2 + 4, w, h, 14);
-      g.fillStyle(bevelColor, 1);
-      g.fillRoundedRect(-w / 2, -h / 2, w, h, 14);
-      g.fillStyle(fillColor, 1);
-      g.fillRoundedRect(-w / 2, -h / 2, w, h - 5, 14);
-      g.lineStyle(isActive ? 3.2 : 2.4, COLORS.PLUM_INK, 1);
-      g.strokeRoundedRect(-w / 2, -h / 2, w, h, 14);
+        // Seamless pointing notch connecting rail to shelf
+        const notchBaseX = RAIL_WIDTH - x - 1;
+        const notchTipX = notchBaseX + 18;
+        g.fillStyle(RAIL_BG, 1);
+        g.fillRect(notchBaseX - 8, -17, 10, 34);
+        g.fillStyle(CARD_CREAM, 1);
+        g.fillTriangle(
+          notchBaseX - 2,
+          -14,
+          notchTipX,
+          0,
+          notchBaseX - 2,
+          14,
+        );
+        g.lineStyle(3.2, COLORS.PLUM_INK, 1);
+        g.lineBetween(notchBaseX - 1, -15, notchTipX, 0);
+        g.lineBetween(notchTipX, 0, notchBaseX - 1, 15);
+      } else {
+        // Inactive warm beveled plum-taupe tab
+        g.fillStyle(COLORS.PLUM_INK, 0.14);
+        g.fillRoundedRect(-w / 2 + 1, -h / 2 + 4, w, h, 12);
+        g.fillStyle(0xcfb5a4, 1);
+        g.fillRoundedRect(-w / 2, -h / 2, w, h, 12);
+        g.fillStyle(0xe8d5c7, 1);
+        g.fillRoundedRect(-w / 2, -h / 2, w, h - 6, 12);
+        g.lineStyle(2.6, COLORS.PLUM_INK, 0.92);
+        g.strokeRoundedRect(-w / 2, -h / 2, w, h, 12);
+      }
+
+      const icon = this.drawNavTabIcon(tab.id, -58, -2, isActive);
 
       const label = this.scene.add
-        .text(tab.id === 'repairs' && repairCount > 0 ? -12 : 0, -2, tab.label, {
+        .text(-32, -2, tab.label, {
           fontFamily: FONTS.TITLE,
-          fontSize: '19px',
+          fontSize: '18.5px',
           fontStyle: 'bold',
           color: COLORS.PLUM_INK_HEX,
           resolution: TEXT_RESOLUTION,
         })
-        .setOrigin(0.5);
+        .setOrigin(0, 0.5);
 
-      const children: Phaser.GameObjects.GameObject[] = [g, label];
+      const children: Phaser.GameObjects.GameObject[] = [g, icon, label];
 
-      // Subtle alert dot on Repairs ONLY when equipment genuinely requires repair
+      // Alert count badge on Repairs ONLY when equipment genuinely requires repair
       if (tab.id === 'repairs' && repairCount > 0) {
         const badge = this.scene.add.graphics();
         badge.fillStyle(0xd94e43, 1);
-        badge.fillCircle(58, -2, 12);
-        badge.lineStyle(2, COLORS.PLUM_INK, 1);
-        badge.strokeCircle(58, -2, 12);
+        badge.fillCircle(72, -26, 13);
+        badge.lineStyle(2.2, COLORS.PLUM_INK, 1);
+        badge.strokeCircle(72, -26, 13);
         const badgeTxt = this.scene.add
-          .text(58, -2, String(repairCount), {
+          .text(72, -26, String(repairCount), {
             fontFamily: FONTS.TITLE,
-            fontSize: '12px',
+            fontSize: '13px',
             fontStyle: 'bold',
             color: '#FFFDF7',
             resolution: TEXT_RESOLUTION,
@@ -435,7 +528,7 @@ export class AfterHoursManagementOverlay {
       }
 
       const hit = this.scene.add
-        .zone(0, 0, w, h)
+        .zone(0, 0, w + 16, h)
         .setOrigin(0.5)
         .setInteractive({ useHandCursor: true });
 
@@ -458,6 +551,60 @@ export class AfterHoursManagementOverlay {
 
       this.navContainer.add(tabContainer);
     });
+  }
+
+  private drawNavTabIcon(
+    tabId: Exclude<ShopTabId, 'results'>,
+    cx: number,
+    cy: number,
+    isActive: boolean,
+  ): Phaser.GameObjects.Graphics {
+    const g = this.scene.add.graphics();
+    const accent = isActive ? 0xd97d34 : 0x7d4c49;
+
+    if (tabId === 'upgrades') {
+      // Cozy shop roof / upward house icon
+      g.fillStyle(accent, 1);
+      g.fillTriangle(cx, cy - 13, cx - 13, cy - 1, cx + 13, cy - 1);
+      g.fillRoundedRect(cx - 9, cy - 2, 18, 13, 3);
+      g.fillStyle(CARD_CREAM, 1);
+      g.fillRoundedRect(cx - 3, cy + 3, 6, 8, 2);
+      g.lineStyle(2, COLORS.PLUM_INK, 1);
+      g.strokeTriangle(cx, cy - 13, cx - 13, cy - 1, cx + 13, cy - 1);
+      g.strokeRoundedRect(cx - 9, cy - 2, 18, 13, 3);
+    } else if (tabId === 'ingredients') {
+      // Hand-drawn spice bowl + leaf icon
+      g.fillStyle(accent, 1);
+      g.fillCircle(cx, cy + 1, 10);
+      g.fillStyle(RAIL_BG, 1);
+      g.fillRect(cx - 12, cy - 12, 24, 12);
+      g.fillStyle(0x5d9a54, 1);
+      g.fillEllipse(cx + 4, cy - 5, 11, 6);
+      g.lineStyle(2, COLORS.PLUM_INK, 1);
+      g.strokeCircle(cx, cy + 1, 10);
+      g.lineBetween(cx - 11, cy, cx + 11, cy);
+    } else if (tabId === 'decorations') {
+      // Cozy Bengali marigold lantern icon
+      g.fillStyle(isActive ? 0xe69538 : 0x8f564c, 1);
+      g.fillRoundedRect(cx - 9, cy - 8, 18, 17, 7);
+      g.lineStyle(2, COLORS.PLUM_INK, 1);
+      g.strokeRoundedRect(cx - 9, cy - 8, 18, 17, 7);
+      g.lineBetween(cx, cy - 13, cx, cy - 8);
+      g.lineBetween(cx, cy + 9, cx, cy + 13);
+      g.fillStyle(0xffe79b, 1);
+      g.fillCircle(cx, cy + 1, 3.5);
+    } else {
+      // Crisp mechanic wrench icon
+      g.lineStyle(5, accent, 1);
+      g.lineBetween(cx - 9, cy + 9, cx + 6, cy - 6);
+      g.fillStyle(accent, 1);
+      g.fillCircle(cx + 7, cy - 7, 6);
+      g.fillStyle(isActive ? CARD_CREAM : 0xe8d5c7, 1);
+      g.fillCircle(cx + 9, cy - 9, 3);
+      g.lineStyle(2, COLORS.PLUM_INK, 1);
+      g.strokeCircle(cx - 9, cy + 9, 3.5);
+    }
+    return g;
   }
 
   private renderActiveSection(state: RestaurantState): void {
@@ -491,39 +638,34 @@ export class AfterHoursManagementOverlay {
       getDayReceiptSummary(state.dailyStats, state.money);
     const modifiers = getActiveShopModifiers(state);
 
-    this.addSectionHeader(
-      `Day ${receipt.dayNumber} Financial Results`,
-      `Completed shift report · ${getShiftHoursLabel(modifiers.extraShiftMinutes)}`,
-    );
-
     // Left panel: Frozen Day-End Financial Receipt Card
-    const cardX = 262;
-    const cardY = 166;
-    const cardW = 474;
-    const cardH = 428;
+    const cardX = SHELF_X + 34;
+    const cardY = TRAY_TOP + 28;
+    const cardW = 486;
+    const cardH = 480;
 
     const card = this.scene.add.graphics();
-    card.fillStyle(COLORS.PLUM_INK, 0.12);
-    card.fillRoundedRect(cardX + 3, cardY + 5, cardW, cardH, 16);
-    card.fillStyle(0xfffaf0, 1);
-    card.fillRoundedRect(cardX, cardY, cardW, cardH, 16);
-    card.lineStyle(2.8, COLORS.PLUM_INK, 1);
-    card.strokeRoundedRect(cardX, cardY, cardW, cardH, 16);
+    card.fillStyle(COLORS.PLUM_INK, 0.16);
+    card.fillRoundedRect(cardX + 3, cardY + 6, cardW, cardH, 14);
+    card.fillStyle(CARD_CREAM, 1);
+    card.fillRoundedRect(cardX, cardY, cardW, cardH, 14);
+    card.lineStyle(3, COLORS.PLUM_INK, 1);
+    card.strokeRoundedRect(cardX, cardY, cardW, cardH, 14);
 
-    // Coral header ribbon inside receipt card
-    card.fillStyle(0xe56b52, 1);
-    card.fillRoundedRect(cardX + 18, cardY + 16, cardW - 36, 38, 10);
-    card.lineStyle(2.2, COLORS.PLUM_INK, 1);
-    card.strokeRoundedRect(cardX + 18, cardY + 16, cardW - 36, 38, 10);
+    // Full-width coral-terracotta header band inside receipt
+    card.fillStyle(0xe06d53, 1);
+    card.fillRoundedRect(cardX + 16, cardY + 16, cardW - 32, 46, 10);
+    card.lineStyle(2.4, COLORS.PLUM_INK, 1);
+    card.strokeRoundedRect(cardX + 16, cardY + 16, cardW - 32, 46, 10);
 
     const ribbonTitle = this.scene.add
       .text(
         cardX + cardW / 2,
-        cardY + 35,
-        `DAY ${receipt.dayNumber} SHIFT RECEIPT`,
+        cardY + 39,
+        `DAY ${receipt.dayNumber} FINANCIAL RECEIPT`,
         {
           fontFamily: FONTS.TITLE,
-          fontSize: '18px',
+          fontSize: '20px',
           fontStyle: 'bold',
           color: '#FFFDF7',
           resolution: TEXT_RESOLUTION,
@@ -531,7 +673,22 @@ export class AfterHoursManagementOverlay {
       )
       .setOrigin(0.5);
 
-    this.contentContainer.add([card, ribbonTitle]);
+    const hoursNote = this.scene.add
+      .text(
+        cardX + cardW / 2,
+        cardY + 78,
+        `Completed Shift · ${getShiftHoursLabel(modifiers.extraShiftMinutes)}`,
+        {
+          fontFamily: FONTS.UI,
+          fontSize: '13.5px',
+          fontStyle: '700',
+          color: MUTED_INK,
+          resolution: TEXT_RESOLUTION,
+        },
+      )
+      .setOrigin(0.5);
+
+    this.contentContainer.add([card, ribbonTitle, hoursNote]);
 
     const rows: readonly {
       label: string;
@@ -575,9 +732,9 @@ export class AfterHoursManagementOverlay {
     ];
 
     rows.forEach((row, idx) => {
-      const ry = cardY + 86 + idx * 42;
+      const ry = cardY + 118 + idx * 45;
       const lbl = this.scene.add
-        .text(cardX + 28, ry, row.label, {
+        .text(cardX + 30, ry, row.label, {
           fontFamily: FONTS.UI,
           fontSize: '18px',
           fontStyle: '700',
@@ -586,9 +743,9 @@ export class AfterHoursManagementOverlay {
         })
         .setOrigin(0, 0.5);
       const val = this.scene.add
-        .text(cardX + cardW - 28, ry, row.value, {
+        .text(cardX + cardW - 30, ry, row.value, {
           fontFamily: FONTS.TITLE,
-          fontSize: '19px',
+          fontSize: '20px',
           fontStyle: 'bold',
           color: row.color,
           resolution: TEXT_RESOLUTION,
@@ -597,19 +754,19 @@ export class AfterHoursManagementOverlay {
       this.contentContainer.add([lbl, val]);
     });
 
-    // Dashed divider
-    const divY = cardY + 300;
+    // Dashed ledger divider
+    const divY = cardY + 346;
     const div = this.scene.add.graphics();
     div.lineStyle(2.6, 0xc3adbd, 0.9);
-    for (let dx = cardX + 24; dx < cardX + cardW - 24; dx += 20) {
-      div.lineBetween(dx, divY, Math.min(dx + 12, cardX + cardW - 24), divY);
+    for (let dx = cardX + 26; dx < cardX + cardW - 26; dx += 20) {
+      div.lineBetween(dx, divY, Math.min(dx + 12, cardX + cardW - 26), divY);
     }
 
     const isLoss = receipt.netProfit < 0;
     const profitLabel = this.scene.add
-      .text(cardX + 28, divY + 38, isLoss ? 'Net Loss' : 'Net Profit', {
+      .text(cardX + 30, divY + 42, isLoss ? 'Net Loss' : 'Net Profit', {
         fontFamily: FONTS.TITLE,
-        fontSize: '23px',
+        fontSize: '24px',
         fontStyle: 'bold',
         color: COLORS.PLUM_INK_HEX,
         resolution: TEXT_RESOLUTION,
@@ -617,9 +774,9 @@ export class AfterHoursManagementOverlay {
       .setOrigin(0, 0.5);
 
     const profitVal = this.scene.add
-      .text(cardX + cardW - 28, divY + 38, formatTaka(receipt.netProfit, true), {
+      .text(cardX + cardW - 30, divY + 42, formatTaka(receipt.netProfit, true), {
         fontFamily: FONTS.TITLE,
-        fontSize: '25px',
+        fontSize: '27px',
         fontStyle: 'bold',
         color: isLoss ? EXPENSE_RED : INCOME_GREEN,
         resolution: TEXT_RESOLUTION,
@@ -629,7 +786,7 @@ export class AfterHoursManagementOverlay {
     const balanceFoot = this.scene.add
       .text(
         cardX + cardW / 2,
-        cardY + cardH - 28,
+        cardY + cardH - 30,
         `Opening: ${formatTaka(receipt.openingBalance)}  →  Day-End: ${formatTaka(receipt.closingBalance)}`,
         {
           fontFamily: FONTS.UI,
@@ -643,26 +800,36 @@ export class AfterHoursManagementOverlay {
 
     this.contentContainer.add([div, profitLabel, profitVal, balanceFoot]);
 
-    // Right panel: Shift Summary + After-Hours Wallet & Readiness Overview
-    const rightX = 758;
-    const rightW = 460;
+    // Right column: Shift Performance + After-Hours Wallet & Shop Status
+    const rightX = cardX + cardW + 28;
+    const rightW = 474;
 
-    // Top-right KPI Box
     const kpiBox = this.scene.add.graphics();
-    kpiBox.fillStyle(0xf5e8d3, 1);
-    kpiBox.fillRoundedRect(rightX, cardY, rightW, 134, 16);
-    kpiBox.lineStyle(2.4, COLORS.PLUM_INK, 0.85);
-    kpiBox.strokeRoundedRect(rightX, cardY, rightW, 134, 16);
+    kpiBox.fillStyle(COLORS.PLUM_INK, 0.14);
+    kpiBox.fillRoundedRect(rightX + 3, cardY + 5, rightW, 152, 14);
+    kpiBox.fillStyle(CARD_CREAM, 1);
+    kpiBox.fillRoundedRect(rightX, cardY, rightW, 152, 14);
+    kpiBox.fillStyle(RIBBON_TINT, 1);
+    kpiBox.fillRoundedRect(rightX + 2, cardY + 2, rightW - 4, 38, {
+      tl: 12,
+      tr: 12,
+      bl: 0,
+      br: 0,
+    });
+    kpiBox.lineStyle(2.4, COLORS.PLUM_INK, 0.9);
+    kpiBox.lineBetween(rightX, cardY + 40, rightX + rightW, cardY + 40);
+    kpiBox.lineStyle(3, COLORS.PLUM_INK, 1);
+    kpiBox.strokeRoundedRect(rightX, cardY, rightW, 152, 14);
 
     const kpiTitle = this.scene.add
-      .text(rightX + 22, cardY + 24, 'SHIFT PERFORMANCE', {
-        fontFamily: FONTS.UI,
-        fontSize: '12px',
-        fontStyle: '800',
-        color: MUTED_INK,
+      .text(rightX + rightW / 2, cardY + 21, 'SHIFT PERFORMANCE', {
+        fontFamily: FONTS.TITLE,
+        fontSize: '15px',
+        fontStyle: 'bold',
+        color: COLORS.PLUM_INK_HEX,
         resolution: TEXT_RESOLUTION,
       })
-      .setOrigin(0, 0.5);
+      .setOrigin(0.5);
 
     const kpis: readonly { label: string; value: string; color: string }[] = [
       {
@@ -684,20 +851,20 @@ export class AfterHoursManagementOverlay {
 
     this.contentContainer.add([kpiBox, kpiTitle]);
     kpis.forEach((item, idx) => {
-      const cx = rightX + 78 + idx * 152;
+      const cx = rightX + 80 + idx * 156;
       const valTxt = this.scene.add
-        .text(cx, cardY + 68, item.value, {
+        .text(cx, cardY + 84, item.value, {
           fontFamily: FONTS.TITLE,
-          fontSize: '26px',
+          fontSize: '28px',
           fontStyle: 'bold',
           color: item.color,
           resolution: TEXT_RESOLUTION,
         })
         .setOrigin(0.5);
       const lblTxt = this.scene.add
-        .text(cx, cardY + 104, item.label, {
+        .text(cx, cardY + 122, item.label, {
           fontFamily: FONTS.UI,
-          fontSize: '13px',
+          fontSize: '13.5px',
           fontStyle: '700',
           color: MUTED_INK,
           resolution: TEXT_RESOLUTION,
@@ -706,29 +873,45 @@ export class AfterHoursManagementOverlay {
       this.contentContainer.add([valTxt, lblTxt]);
     });
 
-    // Bottom-right Shop Status & Quick Overview Box
-    const statusY = cardY + 154;
-    const statusH = 274;
+    // Bottom-Right Tonight's Shop Readiness & Wallet Card
+    const statusY = cardY + 174;
+    const statusH = 306;
     const statusBox = this.scene.add.graphics();
-    statusBox.fillStyle(0xfffaf0, 1);
-    statusBox.fillRoundedRect(rightX, statusY, rightW, statusH, 16);
-    statusBox.lineStyle(2.4, COLORS.PLUM_INK, 0.85);
-    statusBox.strokeRoundedRect(rightX, statusY, rightW, statusH, 16);
+    statusBox.fillStyle(COLORS.PLUM_INK, 0.14);
+    statusBox.fillRoundedRect(rightX + 3, statusY + 5, rightW, statusH, 14);
+    statusBox.fillStyle(CARD_CREAM, 1);
+    statusBox.fillRoundedRect(rightX, statusY, rightW, statusH, 14);
+    statusBox.fillStyle(RIBBON_TINT, 1);
+    statusBox.fillRoundedRect(rightX + 2, statusY + 2, rightW - 4, 38, {
+      tl: 12,
+      tr: 12,
+      bl: 0,
+      br: 0,
+    });
+    statusBox.lineStyle(2.4, COLORS.PLUM_INK, 0.9);
+    statusBox.lineBetween(rightX, statusY + 40, rightX + rightW, statusY + 40);
+    statusBox.lineStyle(3, COLORS.PLUM_INK, 1);
+    statusBox.strokeRoundedRect(rightX, statusY, rightW, statusH, 14);
 
     const walletHeading = this.scene.add
-      .text(rightX + 24, statusY + 28, 'AVAILABLE TO SPEND TONIGHT', {
-        fontFamily: FONTS.UI,
-        fontSize: '12px',
-        fontStyle: '800',
-        color: MUTED_INK,
+      .text(rightX + rightW / 2, statusY + 21, 'AFTER-HOURS SHOP WALLET', {
+        fontFamily: FONTS.TITLE,
+        fontSize: '15px',
+        fontStyle: 'bold',
+        color: COLORS.PLUM_INK_HEX,
         resolution: TEXT_RESOLUTION,
       })
-      .setOrigin(0, 0.5);
+      .setOrigin(0.5);
+
+    const cashBadge = this.scene.add
+      .image(rightX + 52, statusY + 86, ASSET_KEYS.HUD_ICON_CASH)
+      .setScale(0.52)
+      .setAngle(-6);
 
     const walletValue = this.scene.add
-      .text(rightX + 24, statusY + 66, formatTaka(state.money), {
+      .text(rightX + 92, statusY + 86, formatTaka(state.money), {
         fontFamily: FONTS.TITLE,
-        fontSize: '34px',
+        fontSize: '36px',
         fontStyle: 'bold',
         color: INCOME_GREEN,
         resolution: TEXT_RESOLUTION,
@@ -746,44 +929,43 @@ export class AfterHoursManagementOverlay {
 
     const overviewLines = [
       `• Upgrades installed: ${upgradesPurchased}`,
-      `• Kitchen ingredients active: ${unlockedSpices}`,
+      `• Active kitchen ingredients: ${unlockedSpices}`,
       `• Decorations owned: ${ownedDecor}`,
       repairsNeeded > 0
-        ? `• Equipment alerts: ${repairsNeeded} unit${repairsNeeded === 1 ? ' needs' : 's need'} repair!`
+        ? `• Equipment alert: ${repairsNeeded} unit${repairsNeeded === 1 ? ' needs' : 's need'} repair!`
         : '• Equipment status: All units in great shape',
     ];
 
     const summaryText = this.scene.add
-      .text(rightX + 24, statusY + 110, overviewLines.join('\n'), {
+      .text(rightX + 28, statusY + 132, overviewLines.join('\n'), {
         fontFamily: FONTS.UI,
-        fontSize: '15px',
+        fontSize: '15.5px',
         fontStyle: '700',
         color: COLORS.PLUM_INK_HEX,
-        lineSpacing: 7,
+        lineSpacing: 8,
         resolution: TEXT_RESOLUTION,
       })
       .setOrigin(0, 0);
 
     const tipNote = this.scene.add
       .text(
-        rightX + 24,
-        statusY + statusH - 28,
-        'Tip: Purchases tonight never alter your Day ' +
-          receipt.dayNumber +
-          ' receipt.',
+        rightX + rightW / 2,
+        statusY + statusH - 26,
+        `Purchases tonight never alter your Day ${receipt.dayNumber} receipt.`,
         {
           fontFamily: FONTS.UI,
-          fontSize: '12.5px',
+          fontSize: '13px',
           fontStyle: '700',
           color: MUTED_INK,
           resolution: TEXT_RESOLUTION,
         },
       )
-      .setOrigin(0, 0.5);
+      .setOrigin(0.5);
 
     this.contentContainer.add([
       statusBox,
       walletHeading,
+      cashBadge,
       walletValue,
       summaryText,
       tipNote,
@@ -791,7 +973,7 @@ export class AfterHoursManagementOverlay {
   }
 
   // =========================================================================
-  // 2. UPGRADES SECTION (Multi-level operational improvements)
+  // 2. UPGRADES SECTION (Tall GPGP-inspired portrait card shelf)
   // =========================================================================
   private renderUpgradesSection(state: RestaurantState): void {
     const perPage = 4;
@@ -802,32 +984,27 @@ export class AfterHoursManagementOverlay {
       this.upgradesPage * perPage + perPage,
     );
 
-    this.addSectionHeader(
-      'Restaurant Upgrades',
-      'Permanent operational improvements that carry into every future shift',
-    );
+    const cardW = 224;
+    const cardH = 446;
+    const gap = 18;
+    const totalRowW = slice.length * cardW + (slice.length - 1) * gap;
+    const startX = SHELF_X + Math.round((SHELF_WIDTH - totalRowW) / 2);
+    const cardY = TRAY_TOP + 30;
 
     slice.forEach((def, idx) => {
-      const col = idx % 2;
-      const row = Math.floor(idx / 2);
-      const x = 262 + col * 484;
-      const y = 168 + row * 194;
-      this.renderUpgradeCard(state, def, x, y, 472, 180);
+      const x = startX + idx * (cardW + gap);
+      this.renderUpgradePortraitCard(state, def, x, cardY, cardW, cardH);
     });
 
     if (totalPages > 1) {
-      this.addPaginationBar(
-        this.upgradesPage,
-        totalPages,
-        (nextPage) => {
-          this.upgradesPage = nextPage;
-          if (this.currentState) this.renderActiveSection(this.currentState);
-        },
-      );
+      this.renderShelfPager(this.upgradesPage, totalPages, (nextPage) => {
+        this.upgradesPage = nextPage;
+        if (this.currentState) this.renderActiveSection(this.currentState);
+      });
     }
   }
 
-  private renderUpgradeCard(
+  private renderUpgradePortraitCard(
     state: RestaurantState,
     def: UpgradeDefinition,
     x: number,
@@ -838,125 +1015,141 @@ export class AfterHoursManagementOverlay {
     const currentLevel = state.shopProgress.upgradeLevels[def.id] ?? 0;
     const maxLevel = getUpgradeMaxLevel(def.id);
     const nextTier = getNextUpgradeTier(def.id, currentLevel);
-    const isMaxed = nextTier === null;
-    const canAfford = nextTier !== null && state.money >= nextTier.cost;
+    const isLocked = !isUnlockRequirementMet(def.unlockRequirement, state.dayNumber);
+    const isMaxed = !isLocked && nextTier === null;
+    const canAfford = !isLocked && nextTier !== null && state.money >= nextTier.cost;
+
+    const artH = 176;
+    const ribbonH = 44;
 
     const g = this.scene.add.graphics();
-    g.fillStyle(COLORS.PLUM_INK, 0.12);
-    g.fillRoundedRect(x + 2, y + 4, w, h, 16);
-    g.fillStyle(0xfffaf0, 1);
-    g.fillRoundedRect(x, y, w, h, 16);
-    g.lineStyle(2.6, COLORS.PLUM_INK, 1);
-    g.strokeRoundedRect(x, y, w, h, 16);
+    // Cast shadow
+    g.fillStyle(COLORS.PLUM_INK, 0.16);
+    g.fillRoundedRect(x + 3, y + 6, w, h, 10);
+    // Card cream body
+    g.fillStyle(isLocked ? 0xf3ece4 : CARD_CREAM, 1);
+    g.fillRoundedRect(x, y, w, h, 10);
+    // Title banner ribbon across middle
+    g.fillStyle(isLocked ? 0xe4d7cc : isMaxed ? RIBBON_OWNED : RIBBON_TINT, 1);
+    g.fillRect(x + 2, y + artH, w - 4, ribbonH);
+    g.lineStyle(2.4, COLORS.PLUM_INK, isLocked ? 0.65 : 0.95);
+    g.lineBetween(x, y + artH, x + w, y + artH);
+    g.lineBetween(x, y + artH + ribbonH, x + w, y + artH + ribbonH);
+    // Outer crisp plum-ink outline
+    g.lineStyle(3, isMaxed ? 0x5c9145 : COLORS.PLUM_INK, isLocked ? 0.65 : 1);
+    g.strokeRoundedRect(x, y, w, h, 10);
 
-    // Illustrated icon medallion
-    const iconBoxX = x + 56;
-    const iconBoxY = y + 66;
-    g.fillStyle(0xf6ead6, 1);
-    g.fillRoundedRect(iconBoxX - 42, iconBoxY - 42, 84, 84, 14);
-    g.lineStyle(2.2, COLORS.PLUM_INK, 0.85);
-    g.strokeRoundedRect(iconBoxX - 42, iconBoxY - 42, 84, 84, 14);
-
-    const icon = this.scene.add.image(iconBoxX, iconBoxY, def.iconKey);
-    const iconScale = Math.min(68 / icon.width, 68 / icon.height);
-    icon.setScale(iconScale);
-
-    const nameText = this.scene.add
-      .text(x + 114, y + 26, def.name, {
-        fontFamily: FONTS.TITLE,
-        fontSize: '19px',
-        fontStyle: 'bold',
-        color: COLORS.PLUM_INK_HEX,
-        resolution: TEXT_RESOLUTION,
-      })
-      .setOrigin(0, 0.5);
-
-    // Level indicator pips
-    const lvlLabel = this.scene.add
-      .text(x + w - 18, y + 26, `Lv ${currentLevel}/${maxLevel}`, {
-        fontFamily: FONTS.TITLE,
-        fontSize: '14px',
-        fontStyle: 'bold',
-        color: isMaxed ? INCOME_GREEN : '#9B5630',
-        resolution: TEXT_RESOLUTION,
-      })
-      .setOrigin(1, 0.5);
-
+    // Level progression pips neatly tucked at bottom of illustration zone
+    const pipSpacing = 18;
+    const pipsStartX = x + w / 2 - ((maxLevel - 1) * pipSpacing) / 2;
+    const pipY = y + artH - 16;
     for (let i = 0; i < maxLevel; i += 1) {
-      const pipX = x + 122 + i * 18;
-      const pipY = y + 48;
-      g.fillStyle(i < currentLevel ? 0xeaa238 : 0xe4d5c0, 1);
-      g.fillCircle(pipX, pipY, 5.5);
-      g.lineStyle(1.6, COLORS.PLUM_INK, 0.9);
-      g.strokeCircle(pipX, pipY, 5.5);
+      g.fillStyle(i < currentLevel ? 0xeaa238 : 0xe6d6c3, 1);
+      g.fillCircle(pipsStartX + i * pipSpacing, pipY, 5.5);
+      g.lineStyle(1.8, COLORS.PLUM_INK, isLocked ? 0.5 : 0.95);
+      g.strokeCircle(pipsStartX + i * pipSpacing, pipY, 5.5);
     }
 
-    const descText = this.scene.add
-      .text(x + 114, y + 62, def.shortDescription, {
-        fontFamily: FONTS.UI,
-        fontSize: '13.5px',
-        fontStyle: '600',
-        color: MUTED_INK,
-        wordWrap: { width: w - 132 },
+    this.contentContainer.add(g);
+
+    // Level or Lock badge in top-right corner of art zone
+    const lvlBadge = this.createCornerTag(
+      x + w - 10,
+      y + 18,
+      isLocked ? 'LOCKED' : isMaxed ? 'MAX' : `Lv ${currentLevel}/${maxLevel}`,
+      isLocked ? 0x8b7274 : isMaxed ? 0x6ea352 : 0x7b4740,
+    );
+    this.contentContainer.add(lvlBadge);
+
+    // Large centered hand-drawn illustration
+    const icon = this.scene.add.image(x + w / 2, y + 84, def.iconKey);
+    const iconScale = Math.min(134 / icon.width, 122 / icon.height);
+    icon.setScale(iconScale).setAlpha(isLocked ? 0.55 : 1);
+    this.contentContainer.add(icon);
+
+    // Centered Title inside ribbon
+    const title = this.scene.add
+      .text(x + w / 2, y + artH + ribbonH / 2, def.name, {
+        fontFamily: FONTS.TITLE,
+        fontSize: '16.5px',
+        fontStyle: 'bold',
+        color: COLORS.PLUM_INK_HEX,
+        align: 'center',
+        wordWrap: { width: w - 16 },
         resolution: TEXT_RESOLUTION,
       })
-      .setOrigin(0, 0);
+      .setOrigin(0.5);
 
-    const effectSummary = isMaxed
-      ? def.levels[def.levels.length - 1]?.effectLabel ?? 'Max level active'
-      : nextTier.effectLabel;
+    // Concise gameplay effect + description
+    const effectSummary = isLocked
+      ? def.unlockRequirement?.label ?? 'Locked'
+      : !nextTier
+        ? def.levels[def.levels.length - 1]?.effectLabel ?? 'Max level active'
+        : nextTier.effectLabel;
 
     const effectText = this.scene.add
-      .text(x + 20, y + h - 34, effectSummary, {
+      .text(x + w / 2, y + artH + ribbonH + 28, effectSummary, {
         fontFamily: FONTS.UI,
-        fontSize: '13px',
+        fontSize: '13.5px',
         fontStyle: '800',
-        color: isMaxed ? INCOME_GREEN : COLORS.PLUM_INK_HEX,
-        wordWrap: { width: w - 190 },
+        color: isLocked ? MUTED_INK : isMaxed ? INCOME_GREEN : ACCENT_AMBER,
+        align: 'center',
+        wordWrap: { width: w - 26 },
         resolution: TEXT_RESOLUTION,
       })
-      .setOrigin(0, 0.5);
+      .setOrigin(0.5, 0);
 
-    this.contentContainer.add([g, icon, nameText, lvlLabel, descText, effectText]);
+    const descText = this.scene.add
+      .text(x + w / 2, y + artH + ribbonH + 74, def.shortDescription, {
+        fontFamily: FONTS.UI,
+        fontSize: '12.5px',
+        fontStyle: '600',
+        color: MUTED_INK,
+        align: 'center',
+        wordWrap: { width: w - 26 },
+        resolution: TEXT_RESOLUTION,
+      })
+      .setOrigin(0.5, 0);
 
-    const btnLabel = isMaxed
-      ? 'Maxed ✓'
-      : currentLevel === 0
-        ? `Buy ${formatTaka(nextTier.cost)}`
-        : `Upgrade ${formatTaka(nextTier.cost)}`;
-    const btnVariant = isMaxed ? 'owned' : canAfford ? 'buy' : 'disabled';
+    this.contentContainer.add([title, effectText, descText]);
 
-    const btn = this.createCardButton(
-      x + w - 88,
-      y + h - 34,
-      148,
-      38,
-      btnLabel,
-      btnVariant,
-      () => {
-        if (isMaxed) return;
+    // Bottom GPGP-style Price / Owned / Locked Button
+    const btn = this.createPriceActionButton({
+      x: x + w / 2,
+      y: y + h - 38,
+      w: w - 34,
+      h: 46,
+      label: isLocked
+        ? def.unlockRequirement?.label ?? 'Locked'
+        : !nextTier
+          ? 'Maxed ✓'
+          : formatTaka(nextTier.cost),
+      showCashIcon: !isLocked && !isMaxed,
+      variant: isLocked
+        ? 'disabled'
+        : isMaxed
+          ? 'owned'
+          : canAfford
+            ? 'buy'
+            : 'disabled',
+      onClick: () => {
+        if (isLocked || isMaxed) return;
         uiSound.playTap();
         this.callbacks.onPurchaseUpgrade(def.id);
       },
-    );
+    });
     this.contentContainer.add(btn);
   }
 
   // =========================================================================
-  // 3. INGREDIENTS SECTION (Unlock-once vs Per-Use Cost + Story-Locked Clarity)
+  // 3. INGREDIENTS SECTION (Playable ingredients only · Unlock vs Per-Use)
   // =========================================================================
   private renderIngredientsSection(state: RestaurantState): void {
-    this.addSectionHeader(
-      'Ingredients Catalogue',
-      'Unlock new authentic Bengali spices once · Per-use costs apply during shifts',
-    );
-
-    const filters: readonly { id: IngredientFilterId; label: string }[] = [
-      { id: 'all', label: 'All' },
-      { id: 'seasonings', label: 'Seasonings' },
+    const filters: readonly { id: PlayableIngredientFilterId; label: string }[] = [
+      { id: 'all', label: 'All Ingredients' },
+      { id: 'seasonings', label: 'Unlockable Spices' },
       { id: 'fuchka', label: 'Fuchka Core' },
-      { id: 'garnishes', label: 'Garnishes' },
-      { id: 'special', label: 'Special' },
+      { id: 'garnishes', label: 'Fresh Garnishes' },
     ];
     this.renderSubFilterStrip(
       filters,
@@ -968,22 +1161,25 @@ export class AfterHoursManagementOverlay {
       },
     );
 
-    // Order playable unlockables FIRST on 'all' so players immediately discover purchasable spices
-    const filtered = INGREDIENT_CATALOG.filter(
-      (item) =>
-        this.ingredientsFilter === 'all' ||
-        item.category === this.ingredientsFilter,
-    ).sort((a, b) => {
-      const rank = (item: ShopIngredientDefinition): number => {
-        const unlocked = state.shopProgress.unlockedIngredients.includes(
-          item.id as never,
-        );
-        if (item.playable && !unlocked) return 0;
-        if (item.playable && unlocked) return 1;
-        return 2;
-      };
-      return rank(a) - rank(b);
-    });
+    // Only display ingredients genuinely supported in our recipe & kitchen systems
+    const playableItems = INGREDIENT_CATALOG.filter((item) => item.playable);
+    const filtered = playableItems
+      .filter(
+        (item) =>
+          this.ingredientsFilter === 'all' ||
+          item.category === this.ingredientsFilter,
+      )
+      .sort((a, b) => {
+        const rank = (item: ShopIngredientDefinition): number => {
+          const unlocked = state.shopProgress.unlockedIngredients.includes(
+            item.id as never,
+          );
+          if (!unlocked) return 0;
+          if (!item.starterUnlocked) return 1;
+          return 2;
+        };
+        return rank(a) - rank(b);
+      });
 
     const perPage = 4;
     const totalPages = Math.max(1, Math.ceil(filtered.length / perPage));
@@ -996,27 +1192,27 @@ export class AfterHoursManagementOverlay {
       this.ingredientsPage * perPage + perPage,
     );
 
+    const cardW = 224;
+    const cardH = 414;
+    const gap = 18;
+    const totalRowW = slice.length * cardW + (slice.length - 1) * gap;
+    const startX = SHELF_X + Math.round((SHELF_WIDTH - totalRowW) / 2);
+    const cardY = TRAY_TOP + 62;
+
     slice.forEach((def, idx) => {
-      const col = idx % 2;
-      const row = Math.floor(idx / 2);
-      const x = 262 + col * 484;
-      const y = 204 + row * 174;
-      this.renderIngredientCard(state, def, x, y, 472, 162);
+      const x = startX + idx * (cardW + gap);
+      this.renderIngredientPortraitCard(state, def, x, cardY, cardW, cardH);
     });
 
     if (totalPages > 1) {
-      this.addPaginationBar(
-        this.ingredientsPage,
-        totalPages,
-        (nextPage) => {
-          this.ingredientsPage = nextPage;
-          if (this.currentState) this.renderActiveSection(this.currentState);
-        },
-      );
+      this.renderShelfPager(this.ingredientsPage, totalPages, (nextPage) => {
+        this.ingredientsPage = nextPage;
+        if (this.currentState) this.renderActiveSection(this.currentState);
+      });
     }
   }
 
-  private renderIngredientCard(
+  private renderIngredientPortraitCard(
     state: RestaurantState,
     def: ShopIngredientDefinition,
     x: number,
@@ -1027,253 +1223,259 @@ export class AfterHoursManagementOverlay {
     const isUnlocked = state.shopProgress.unlockedIngredients.includes(
       def.id as never,
     );
-    const isStoryLocked = !def.playable;
-    const canAfford =
-      def.playable && !isUnlocked && state.money >= def.unlockCost;
+    const canAfford = !isUnlocked && state.money >= def.unlockCost;
+    const artH = 156;
+    const ribbonH = 42;
 
     const g = this.scene.add.graphics();
-    g.fillStyle(COLORS.PLUM_INK, 0.12);
-    g.fillRoundedRect(x + 2, y + 4, w, h, 16);
-    g.fillStyle(isStoryLocked ? 0xf2eae0 : 0xfffaf0, 1);
-    g.fillRoundedRect(x, y, w, h, 16);
-    g.lineStyle(2.5, COLORS.PLUM_INK, isStoryLocked ? 0.65 : 1);
-    g.strokeRoundedRect(x, y, w, h, 16);
-
-    // Icon box
-    const iconBoxX = x + 54;
-    const iconBoxY = y + 60;
-    g.fillStyle(isStoryLocked ? 0xe5dacb : 0xf6ead6, 1);
-    g.fillRoundedRect(iconBoxX - 40, iconBoxY - 40, 80, 80, 14);
-    g.lineStyle(2, COLORS.PLUM_INK, 0.8);
-    g.strokeRoundedRect(iconBoxX - 40, iconBoxY - 40, 80, 80, 14);
-
-    if (!def.iconKey) {
-      // Crisp lock emblem for future story-locked items
-      g.fillStyle(def.accentColor, 0.65);
-      g.fillCircle(iconBoxX, iconBoxY, 24);
-      g.lineStyle(2.4, COLORS.PLUM_INK, 0.8);
-      g.strokeCircle(iconBoxX, iconBoxY, 24);
-    }
-
-    // Add card & icon frame graphics FIRST so icon art and text always render above the card
+    g.fillStyle(COLORS.PLUM_INK, 0.16);
+    g.fillRoundedRect(x + 3, y + 6, w, h, 10);
+    g.fillStyle(CARD_CREAM, 1);
+    g.fillRoundedRect(x, y, w, h, 10);
+    g.fillStyle(isUnlocked ? RIBBON_OWNED : RIBBON_TINT, 1);
+    g.fillRect(x + 2, y + artH, w - 4, ribbonH);
+    g.lineStyle(2.4, COLORS.PLUM_INK, 0.95);
+    g.lineBetween(x, y + artH, x + w, y + artH);
+    g.lineBetween(x, y + artH + ribbonH, x + w, y + artH + ribbonH);
+    g.lineStyle(3, isUnlocked ? 0x62964a : COLORS.PLUM_INK, 1);
+    g.strokeRoundedRect(x, y, w, h, 10);
     this.contentContainer.add(g);
 
+    // Top-right corner tag: NEW SPICE / STARTER / ACTIVE
+    const tagText = !isUnlocked
+      ? `+${formatTaka(def.menuBonus)}/order`
+      : def.starterUnlocked
+        ? 'CORE'
+        : 'UNLOCKED';
+    const tagColor = !isUnlocked
+      ? 0xd66b3a
+      : def.starterUnlocked
+        ? 0x7b5649
+        : 0x63984d;
+    this.contentContainer.add(this.createCornerTag(x + w - 10, y + 18, tagText, tagColor));
+
+    // Appetizing centered ingredient illustration (positioned with clear headroom under corner tag)
     if (def.iconKey) {
-      const img = this.scene.add.image(iconBoxX, iconBoxY, def.iconKey);
-      const scale = Math.min(68 / img.width, 68 / img.height);
+      const img = this.scene.add.image(x + w / 2, y + 92, def.iconKey);
+      const scale = Math.min(124 / img.width, 106 / img.height);
       img.setScale(scale);
       this.contentContainer.add(img);
-    } else {
-      const lockTxt = this.scene.add
-        .text(iconBoxX, iconBoxY, 'LOCK', {
-          fontFamily: FONTS.TITLE,
-          fontSize: '12px',
-          fontStyle: 'bold',
-          color: COLORS.PLUM_INK_HEX,
-          resolution: TEXT_RESOLUTION,
-        })
-        .setOrigin(0.5);
-      this.contentContainer.add(lockTxt);
     }
 
-    const nameText = this.scene.add
-      .text(x + 110, y + 24, def.name, {
+    // Centered Title inside ribbon
+    const title = this.scene.add
+      .text(x + w / 2, y + artH + ribbonH / 2, def.name, {
         fontFamily: FONTS.TITLE,
-        fontSize: '18.5px',
+        fontSize: '16px',
         fontStyle: 'bold',
+        color: COLORS.PLUM_INK_HEX,
+        align: 'center',
+        wordWrap: { width: w - 14 },
+        resolution: TEXT_RESOLUTION,
+      })
+      .setOrigin(0.5);
+
+    // Short appetizing description
+    const desc = this.scene.add
+      .text(x + w / 2, y + artH + ribbonH + 16, def.subtitle, {
+        fontFamily: FONTS.UI,
+        fontSize: '12.5px',
+        fontStyle: '600',
+        color: MUTED_INK,
+        align: 'center',
+        wordWrap: { width: w - 24 },
+        resolution: TEXT_RESOLUTION,
+      })
+      .setOrigin(0.5, 0);
+
+    // Clear per-use kitchen consumption cost distinction
+    const usagePill = this.scene.add.graphics();
+    usagePill.fillStyle(0xf5e9d9, 1);
+    usagePill.fillRoundedRect(x + 18, y + h - 98, w - 36, 26, 8);
+    usagePill.lineStyle(1.6, COLORS.PLUM_INK, 0.45);
+    usagePill.strokeRoundedRect(x + 18, y + h - 98, w - 36, 26, 8);
+
+    const usageTxt = this.scene.add
+      .text(x + w / 2, y + h - 85, `Shift usage: ${formatTaka(def.usageCost)} / use`, {
+        fontFamily: FONTS.UI,
+        fontSize: '12px',
+        fontStyle: '800',
         color: COLORS.PLUM_INK_HEX,
         resolution: TEXT_RESOLUTION,
       })
-      .setOrigin(0, 0.5);
+      .setOrigin(0.5);
 
-    const catText = this.scene.add
-      .text(x + w - 16, y + 24, INGREDIENT_CATEGORY_LABELS[def.category], {
-        fontFamily: FONTS.UI,
-        fontSize: '11.5px',
-        fontStyle: '800',
-        color: MUTED_INK,
-        resolution: TEXT_RESOLUTION,
-      })
-      .setOrigin(1, 0.5);
+    this.contentContainer.add([title, desc, usagePill, usageTxt]);
 
-    const subText = this.scene.add
-      .text(x + 110, y + 42, def.subtitle, {
-        fontFamily: FONTS.UI,
-        fontSize: '13px',
-        fontStyle: '600',
-        color: MUTED_INK,
-        wordWrap: { width: w - 126 },
-        resolution: TEXT_RESOLUTION,
-      })
-      .setOrigin(0, 0);
-
-    const usageLine = isStoryLocked
-      ? def.storyLockNote ?? 'Unlocks via Story Progression'
-      : `Per-use cost: ${formatTaka(def.usageCost)} / use`;
-
-    const usageText = this.scene.add
-      .text(x + 18, y + h - 28, usageLine, {
-        fontFamily: FONTS.UI,
-        fontSize: '13px',
-        fontStyle: '800',
-        color: isStoryLocked ? MUTED_INK : COLORS.PLUM_INK_HEX,
-        resolution: TEXT_RESOLUTION,
-      })
-      .setOrigin(0, 0.5);
-
-    this.contentContainer.add([nameText, catText, subText, usageText]);
-
-    let btnLabel: string;
-    let btnVariant: 'buy' | 'owned' | 'disabled';
-    if (isStoryLocked) {
-      btnLabel = 'Story Locked';
-      btnVariant = 'disabled';
-    } else if (isUnlocked) {
-      btnLabel = 'Unlocked ✓';
-      btnVariant = 'owned';
-    } else {
-      btnLabel = `Unlock ${formatTaka(def.unlockCost)}`;
-      btnVariant = canAfford ? 'buy' : 'disabled';
-    }
-
-    const btn = this.createCardButton(
-      x + w - 84,
-      y + h - 28,
-      142,
-      36,
-      btnLabel,
-      btnVariant,
-      () => {
-        if (isStoryLocked || isUnlocked) return;
+    const btn = this.createPriceActionButton({
+      x: x + w / 2,
+      y: y + h - 38,
+      w: w - 34,
+      h: 46,
+      label: isUnlocked ? 'In Kitchen ✓' : formatTaka(def.unlockCost),
+      showCashIcon: !isUnlocked,
+      variant: isUnlocked ? 'owned' : canAfford ? 'buy' : 'disabled',
+      onClick: () => {
+        if (isUnlocked) return;
         uiSound.playTap();
         this.callbacks.onPurchaseIngredient(def.id);
       },
-    );
+    });
     this.contentContainer.add(btn);
   }
 
   // =========================================================================
-  // 4. DECORATIONS SECTION (5 categories with live Buy / Equip / Equipped)
+  // 4. DECORATIONS SECTION (Visual collectible previews + Collections + Live Buy/Equip)
   // =========================================================================
   private renderDecorationsSection(state: RestaurantState): void {
-    this.addSectionHeader(
-      'Restaurant Decorations',
-      'Customize your Dhaka fuchka cafe · Equipped items appear live in your shop',
-    );
-
     this.renderSubFilterStrip(
       DECORATION_CATEGORIES,
       this.decorationsCategory,
       (nextCat) => {
         this.decorationsCategory = nextCat;
+        this.decorationsPage = 0;
         if (this.currentState) this.renderActiveSection(this.currentState);
       },
     );
 
-    const items = getDecorationsByCategory(this.decorationsCategory);
-    const cardW = items.length <= 2 ? 468 : 308;
-    const gap = 16;
-    const startX = 262;
-    const cardY = 208;
-    const cardH = 382;
+    const allItems = getDecorationsByCategory(this.decorationsCategory);
+    const perPage = 3;
+    const totalPages = Math.max(1, Math.ceil(allItems.length / perPage));
+    this.decorationsPage = Math.max(
+      0,
+      Math.min(totalPages - 1, this.decorationsPage),
+    );
+    const items = allItems.slice(
+      this.decorationsPage * perPage,
+      this.decorationsPage * perPage + perPage,
+    );
+
+    const cardW = 306;
+    const cardH = totalPages > 1 ? 412 : 424;
+    const gap = 20;
+    const totalRowW = items.length * cardW + (items.length - 1) * gap;
+    const startX = SHELF_X + Math.round((SHELF_WIDTH - totalRowW) / 2);
+    const cardY = TRAY_TOP + 62;
 
     items.forEach((def, idx) => {
       const x = startX + idx * (cardW + gap);
       const isOwned = state.shopProgress.ownedDecorations.includes(def.id);
       const isEquipped =
         state.shopProgress.equippedDecorations[def.category] === def.id;
-      const canAfford = !isOwned && state.money >= def.cost;
+      const isLocked =
+        !isOwned && !isUnlockRequirementMet(def.unlockRequirement, state.dayNumber);
+      const canAfford = !isOwned && !isLocked && state.money >= def.cost;
+      const collectionMeta = DECORATION_COLLECTIONS[def.collection];
+
+      const artH = 186;
+      const ribbonH = 44;
 
       const g = this.scene.add.graphics();
-      g.fillStyle(COLORS.PLUM_INK, 0.12);
-      g.fillRoundedRect(x + 2, cardY + 5, cardW, cardH, 16);
-      g.fillStyle(isEquipped ? 0xfff7df : 0xfffaf0, 1);
-      g.fillRoundedRect(x, cardY, cardW, cardH, 16);
-      g.lineStyle(isEquipped ? 3.2 : 2.5, isEquipped ? 0xc47e26 : COLORS.PLUM_INK, 1);
-      g.strokeRoundedRect(x, cardY, cardW, cardH, 16);
+      g.fillStyle(COLORS.PLUM_INK, 0.16);
+      g.fillRoundedRect(x + 3, cardY + 6, cardW, cardH, 12);
+      g.fillStyle(
+        isLocked ? 0xf3ece4 : isEquipped ? CARD_EQUIPPED_CREAM : CARD_CREAM,
+        1,
+      );
+      g.fillRoundedRect(x, cardY, cardW, cardH, 12);
 
-      // Visual Preview Showcase Window
-      const prevPad = 18;
-      const prevW = cardW - prevPad * 2;
-      const prevH = 164;
-      const prevX = x + prevPad;
-      const prevY = cardY + 18;
-      g.fillStyle(0xf3e5d0, 1);
-      g.fillRoundedRect(prevX, prevY, prevW, prevH, 12);
-      g.lineStyle(2, COLORS.PLUM_INK, 0.75);
-      g.strokeRoundedRect(prevX, prevY, prevW, prevH, 12);
+      // Soft warm showcase backdrop inside top preview area
+      g.fillStyle(0xf5e9d9, isLocked ? 0.5 : 0.72);
+      g.fillRoundedRect(x + 12, cardY + 12, cardW - 24, artH - 22, 10);
+      g.lineStyle(1.8, COLORS.PLUM_INK, 0.25);
+      g.strokeRoundedRect(x + 12, cardY + 12, cardW - 24, artH - 22, 10);
 
+      // Title banner ribbon across middle
+      const ribbonColor = isLocked
+        ? 0xe4d7cc
+        : isEquipped
+          ? RIBBON_EQUIPPED
+          : isOwned
+            ? RIBBON_OWNED
+            : RIBBON_TINT;
+      g.fillStyle(ribbonColor, 1);
+      g.fillRect(x + 2, cardY + artH, cardW - 4, ribbonH);
+      g.lineStyle(2.4, COLORS.PLUM_INK, isLocked ? 0.65 : 0.95);
+      g.lineBetween(x, cardY + artH, x + cardW, cardY + artH);
+      g.lineBetween(x, cardY + artH + ribbonH, x + cardW, cardY + artH + ribbonH);
+
+      // Card border (golden amber glow when equipped!)
+      g.lineStyle(
+        isEquipped ? 3.6 : 3,
+        isEquipped ? 0xc88224 : COLORS.PLUM_INK,
+        isLocked ? 0.65 : 1,
+      );
+      g.strokeRoundedRect(x, cardY, cardW, cardH, 12);
       this.contentContainer.add(g);
 
+      // Illustrated decoration preview object (positioned with clean breathing room below corner pills)
       if (def.previewKey) {
         const preview = this.scene.add.image(
-          prevX + prevW / 2,
-          prevY + prevH / 2,
+          x + cardW / 2,
+          cardY + artH / 2 + 12,
           def.previewKey,
         );
-        const scale = Math.min((prevW - 24) / preview.width, (prevH - 20) / preview.height);
-        preview.setScale(scale);
-        this.contentContainer.add(preview);
-      } else {
-        // Illustrated handcrafted swatch preview for procedural decor pieces
-        const swatch = this.drawDecorationSwatch(
-          def.id,
-          prevX + prevW / 2,
-          prevY + prevH / 2,
-          def.accentColor,
+        const scale = Math.min(
+          (cardW - 60) / preview.width,
+          (artH - 58) / preview.height,
         );
-        this.contentContainer.add(swatch);
+        preview.setScale(scale).setAlpha(isLocked ? 0.55 : 1);
+        this.contentContainer.add(preview);
       }
 
-      // Status ribbon pill in top-right of preview
-      const statusText = isEquipped
-        ? 'EQUIPPED'
-        : isOwned
-          ? 'OWNED'
-          : formatTaka(def.cost);
-      const statusFill = isEquipped
-        ? 0x7cb25a
-        : isOwned
-          ? 0xe8b959
-          : 0xe56b52;
-
-      const statusLbl = this.scene.add
-        .text(0, 0, statusText, {
-          fontFamily: FONTS.TITLE,
-          fontSize: '12px',
-          fontStyle: 'bold',
-          color: '#FFFDF7',
-          resolution: TEXT_RESOLUTION,
-        })
-        .setOrigin(0.5);
-      const sw = Math.max(76, statusLbl.width + 18);
-      const sbg = this.scene.add.graphics();
-      sbg.fillStyle(statusFill, 1);
-      sbg.fillRoundedRect(-sw / 2, -13, sw, 26, 9);
-      sbg.lineStyle(2, COLORS.PLUM_INK, 1);
-      sbg.strokeRoundedRect(-sw / 2, -13, sw, 26, 9);
-      const statusPill = this.scene.add.container(
-        prevX + prevW - sw / 2 - 8,
-        prevY + 20,
-        [sbg, statusLbl],
+      // Top-left collection badge (Maple Row / Dhaka Heritage / After Rain)
+      const collectionTag = this.createCornerTag(
+        x + 18,
+        cardY + 28,
+        collectionMeta.shortLabel,
+        collectionMeta.accentColor,
+        true,
       );
+      this.contentContainer.add(collectionTag);
 
+      // Top-right status ribbon (LOCKED / EQUIPPED / OWNED)
+      if (isLocked || isEquipped || isOwned) {
+        const statusTag = this.createCornerTag(
+          x + cardW - 18,
+          cardY + 28,
+          isLocked ? 'LOCKED' : isEquipped ? 'EQUIPPED' : 'OWNED',
+          isLocked ? 0x8b7274 : isEquipped ? 0x62964a : 0xd69634,
+        );
+        this.contentContainer.add(statusTag);
+      }
+
+      // Centered Title inside ribbon
       const title = this.scene.add
-        .text(x + cardW / 2, cardY + 206, def.name, {
+        .text(x + cardW / 2, cardY + artH + ribbonH / 2, def.name, {
           fontFamily: FONTS.TITLE,
-          fontSize: '18.5px',
+          fontSize: '17.5px',
           fontStyle: 'bold',
           color: COLORS.PLUM_INK_HEX,
           align: 'center',
-          wordWrap: { width: cardW - 28 },
+          wordWrap: { width: cardW - 22 },
           resolution: TEXT_RESOLUTION,
         })
+        .setOrigin(0.5);
+
+      const spotNote = this.scene.add
+        .text(
+          x + cardW / 2,
+          cardY + artH + ribbonH + 14,
+          `${DECORATION_SPOT_LABELS[def.category]} · ${collectionMeta.name}`,
+          {
+            fontFamily: FONTS.UI,
+            fontSize: '11.5px',
+            fontStyle: '800',
+            color: ACCENT_AMBER,
+            resolution: TEXT_RESOLUTION,
+          },
+        )
         .setOrigin(0.5, 0);
 
       const desc = this.scene.add
-        .text(x + cardW / 2, cardY + 240, def.description, {
+        .text(x + cardW / 2, cardY + artH + ribbonH + 34, def.description, {
           fontFamily: FONTS.UI,
-          fontSize: '13.5px',
+          fontSize: '13px',
           fontStyle: '600',
           color: MUTED_INK,
           align: 'center',
@@ -1282,30 +1484,32 @@ export class AfterHoursManagementOverlay {
         })
         .setOrigin(0.5, 0);
 
-      this.contentContainer.add([statusPill, title, desc]);
+      this.contentContainer.add([title, spotNote, desc]);
 
-      const ctaLabel = isEquipped
-        ? 'Equipped ✓'
-        : isOwned
-          ? 'Equip'
-          : `Buy ${formatTaka(def.cost)}`;
-      const ctaVariant = isEquipped
-        ? 'owned'
-        : isOwned
-          ? 'equip'
-          : canAfford
-            ? 'buy'
-            : 'disabled';
-
-      const btn = this.createCardButton(
-        x + cardW / 2,
-        cardY + cardH - 36,
-        Math.min(200, cardW - 44),
-        42,
-        ctaLabel,
-        ctaVariant,
-        () => {
-          if (isEquipped) return;
+      const btn = this.createPriceActionButton({
+        x: x + cardW / 2,
+        y: cardY + cardH - 36,
+        w: Math.min(220, cardW - 44),
+        h: 46,
+        label: isLocked
+          ? def.unlockRequirement?.label ?? 'Locked'
+          : isEquipped
+            ? 'Equipped ✓'
+            : isOwned
+              ? 'Equip'
+              : formatTaka(def.cost),
+        showCashIcon: !isOwned && !isLocked,
+        variant: isLocked
+          ? 'disabled'
+          : isEquipped
+            ? 'owned'
+            : isOwned
+              ? 'equip'
+              : canAfford
+                ? 'buy'
+                : 'disabled',
+        onClick: () => {
+          if (isLocked || isEquipped) return;
           uiSound.playTap();
           if (isOwned) {
             this.callbacks.onEquipDecoration(def.id);
@@ -1313,78 +1517,20 @@ export class AfterHoursManagementOverlay {
             this.callbacks.onPurchaseDecoration(def.id);
           }
         },
-      );
+      });
       this.contentContainer.add(btn);
     });
-  }
 
-  private drawDecorationSwatch(
-    id: DecorationId,
-    cx: number,
-    cy: number,
-    accentColor: number,
-  ): Phaser.GameObjects.Graphics {
-    const g = this.scene.add.graphics();
-    if (id === 'counter_jamdani_runner') {
-      g.fillStyle(0xb64342, 1);
-      g.fillRoundedRect(cx - 88, cy - 28, 176, 56, 10);
-      g.lineStyle(2.6, COLORS.PLUM_INK, 1);
-      g.strokeRoundedRect(cx - 88, cy - 28, 176, 56, 10);
-      g.lineStyle(1.8, 0xfdf2dc, 0.9);
-      g.strokeRoundedRect(cx - 80, cy - 20, 160, 40, 6);
-      g.fillStyle(0xf8cf7d, 1);
-      for (let dx = cx - 54; dx <= cx + 54; dx += 36) {
-        g.fillPoints(
-          [
-            new Phaser.Math.Vector2(dx, cy - 9),
-            new Phaser.Math.Vector2(dx + 9, cy),
-            new Phaser.Math.Vector2(dx, cy + 9),
-            new Phaser.Math.Vector2(dx - 9, cy),
-          ],
-          true,
-        );
-      }
-      return g;
+    if (totalPages > 1) {
+      this.renderShelfPager(this.decorationsPage, totalPages, (nextPage) => {
+        this.decorationsPage = nextPage;
+        if (this.currentState) this.renderActiveSection(this.currentState);
+      });
     }
-
-    if (id === 'kitchen_terracotta_mat') {
-      g.fillStyle(0xc96548, 1);
-      g.fillRoundedRect(cx - 80, cy - 48, 160, 96, 16);
-      g.lineStyle(2.8, COLORS.PLUM_INK, 1);
-      g.strokeRoundedRect(cx - 80, cy - 48, 160, 96, 16);
-      g.lineStyle(2, 0xfdf1dc, 0.9);
-      g.strokeRoundedRect(cx - 70, cy - 38, 140, 76, 11);
-      return g;
-    }
-
-    if (id === 'tabletop_flower_vase') {
-      g.fillStyle(0xc86442, 1);
-      g.fillRoundedRect(cx - 18, cy - 4, 36, 40, 8);
-      g.lineStyle(2.5, COLORS.PLUM_INK, 1);
-      g.strokeRoundedRect(cx - 18, cy - 4, 36, 40, 8);
-      g.fillStyle(0x4f944f, 1);
-      g.fillEllipse(cx - 16, cy - 12, 22, 12);
-      g.fillEllipse(cx + 16, cy - 12, 22, 12);
-      g.fillStyle(0xf39c2b, 1);
-      g.fillCircle(cx, cy - 22, 16);
-      g.fillStyle(0xffc952, 1);
-      g.fillCircle(cx - 10, cy - 14, 10);
-      g.fillCircle(cx + 10, cy - 14, 10);
-      g.lineStyle(2, COLORS.PLUM_INK, 1);
-      g.strokeCircle(cx, cy - 22, 16);
-      return g;
-    }
-
-    // Default clean architectural swatch badge
-    g.fillStyle(accentColor, 1);
-    g.fillRoundedRect(cx - 64, cy - 40, 128, 80, 14);
-    g.lineStyle(2.5, COLORS.PLUM_INK, 0.9);
-    g.strokeRoundedRect(cx - 64, cy - 40, 128, 80, 14);
-    return g;
   }
 
   // =========================================================================
-  // 5. REPAIRS SECTION (Real equipment condition & honest maintenance)
+  // 5. REPAIRS SECTION (Illustrated healthy state + tall equipment cards)
   // =========================================================================
   private renderRepairsSection(state: RestaurantState): void {
     const needingRepair = getEquipmentNeedingRepair(
@@ -1392,37 +1538,88 @@ export class AfterHoursManagementOverlay {
     );
     const allHealthy = needingRepair.length === 0;
 
-    this.addSectionHeader(
-      'Equipment Repairs & Maintenance',
-      'Inspect real kitchen & counter wear from daily service',
-    );
+    // Top Illustrated Maintenance Status Banner
+    const bannerX = SHELF_X + 36;
+    const bannerY = TRAY_TOP + 24;
+    const bannerW = SHELF_WIDTH - 72;
+    const bannerH = allHealthy ? 104 : 64;
 
-    // Honest status banner (clear healthy confirmation when nothing needs repair!)
-    const bannerX = 262;
-    const bannerY = 166;
-    const bannerW = 956;
-    const bannerH = 54;
     const bannerG = this.scene.add.graphics();
-    bannerG.fillStyle(allHealthy ? 0xe7f4dc : 0xfce7dc, 1);
-    bannerG.fillRoundedRect(bannerX, bannerY, bannerW, bannerH, 14);
-    bannerG.lineStyle(2.4, allHealthy ? 0x5c943e : 0xc95542, 1);
-    bannerG.strokeRoundedRect(bannerX, bannerY, bannerW, bannerH, 14);
+    bannerG.fillStyle(COLORS.PLUM_INK, 0.14);
+    bannerG.fillRoundedRect(bannerX + 2, bannerY + 4, bannerW, bannerH, 12);
+    bannerG.fillStyle(allHealthy ? 0xf3f9ec : 0xfeeae2, 1);
+    bannerG.fillRoundedRect(bannerX, bannerY, bannerW, bannerH, 12);
+    bannerG.lineStyle(2.8, allHealthy ? 0x5c943e : 0xc95542, 1);
+    bannerG.strokeRoundedRect(bannerX, bannerY, bannerW, bannerH, 12);
+    this.contentContainer.add(bannerG);
 
-    const bannerMsg = allHealthy
-      ? '✓ All restaurant equipment is in good condition — no repairs needed tonight!'
-      : `! ${needingRepair.length} equipment unit${needingRepair.length > 1 ? 's' : ''} showing wear from service — repair now to avoid penalties tomorrow.`;
+    if (allHealthy) {
+      // Charming hand-drawn wrench & sparkle checkmark emblem
+      const emblem = this.scene.add.image(
+        bannerX + 64,
+        bannerY + bannerH / 2,
+        ASSET_KEYS.SHOP_REPAIR_ALL_HEALTHY,
+      );
+      const scale = Math.min(80 / emblem.width, 80 / emblem.height);
+      emblem.setScale(scale);
 
-    const bannerTxt = this.scene.add
-      .text(bannerX + 22, bannerY + bannerH / 2, bannerMsg, {
-        fontFamily: FONTS.UI,
-        fontSize: '15.5px',
-        fontStyle: '800',
-        color: allHealthy ? INCOME_GREEN : EXPENSE_RED,
-        resolution: TEXT_RESOLUTION,
-      })
-      .setOrigin(0, 0.5);
+      const heading = this.scene.add
+        .text(
+          bannerX + 120,
+          bannerY + 34,
+          'Kitchen & Counter Are Spotless!',
+          {
+            fontFamily: FONTS.TITLE,
+            fontSize: '22px',
+            fontStyle: 'bold',
+            color: INCOME_GREEN,
+            resolution: TEXT_RESOLUTION,
+          },
+        )
+        .setOrigin(0, 0.5);
 
-    this.contentContainer.add([bannerG, bannerTxt]);
+      const sub = this.scene.add
+        .text(
+          bannerX + 120,
+          bannerY + 68,
+          'All equipment is in great condition — no repairs are needed tonight.',
+          {
+            fontFamily: FONTS.UI,
+            fontSize: '14.5px',
+            fontStyle: '700',
+            color: COLORS.PLUM_INK_HEX,
+            resolution: TEXT_RESOLUTION,
+          },
+        )
+        .setOrigin(0, 0.5);
+
+      this.contentContainer.add([emblem, heading, sub]);
+    } else {
+      const alertTxt = this.scene.add
+        .text(
+          bannerX + bannerW / 2,
+          bannerY + bannerH / 2,
+          `! ${needingRepair.length} equipment unit${needingRepair.length > 1 ? 's' : ''} showing wear from service — repair now to avoid penalties tomorrow.`,
+          {
+            fontFamily: FONTS.UI,
+            fontSize: '15.5px',
+            fontStyle: '800',
+            color: EXPENSE_RED,
+            resolution: TEXT_RESOLUTION,
+          },
+        )
+        .setOrigin(0.5);
+      this.contentContainer.add(alertTxt);
+    }
+
+    // 3 Tall Portrait Equipment Cards side-by-side
+    const cardW = 306;
+    const cardH = allHealthy ? 364 : 404;
+    const gap = 20;
+    const totalRowW =
+      EQUIPMENT_CATALOG.length * cardW + (EQUIPMENT_CATALOG.length - 1) * gap;
+    const startX = SHELF_X + Math.round((SHELF_WIDTH - totalRowW) / 2);
+    const cardY = bannerY + bannerH + 22;
 
     EQUIPMENT_CATALOG.forEach((def, idx) => {
       const entry = state.shopProgress.equipment[def.id];
@@ -1430,58 +1627,69 @@ export class AfterHoursManagementOverlay {
       const needsRepair = isEquipmentNeedingRepair(entry);
       const canAfford = needsRepair && state.money >= def.repairCost;
 
-      const x = 262;
-      const y = 236 + idx * 122;
-      const w = 956;
-      const h = 108;
+      const x = startX + idx * (cardW + gap);
+      const artH = allHealthy ? 132 : 148;
+      const ribbonH = 42;
 
       const g = this.scene.add.graphics();
-      g.fillStyle(COLORS.PLUM_INK, 0.1);
-      g.fillRoundedRect(x + 2, y + 4, w, h, 16);
-      g.fillStyle(needsRepair ? 0xfff4ee : 0xfffaf0, 1);
-      g.fillRoundedRect(x, y, w, h, 16);
-      g.lineStyle(2.5, needsRepair ? 0xc95542 : COLORS.PLUM_INK, 1);
-      g.strokeRoundedRect(x, y, w, h, 16);
+      g.fillStyle(COLORS.PLUM_INK, 0.16);
+      g.fillRoundedRect(x + 3, cardY + 6, cardW, cardH, 12);
+      g.fillStyle(needsRepair ? 0xfff5f0 : CARD_CREAM, 1);
+      g.fillRoundedRect(x, cardY, cardW, cardH, 12);
+      g.fillStyle(needsRepair ? RIBBON_ALERT : RIBBON_OWNED, 1);
+      g.fillRect(x + 2, cardY + artH, cardW - 4, ribbonH);
+      g.lineStyle(2.4, COLORS.PLUM_INK, 0.95);
+      g.lineBetween(x, cardY + artH, x + cardW, cardY + artH);
+      g.lineBetween(x, cardY + artH + ribbonH, x + cardW, cardY + artH + ribbonH);
+      g.lineStyle(3, needsRepair ? 0xc95542 : COLORS.PLUM_INK, 1);
+      g.strokeRoundedRect(x, cardY, cardW, cardH, 12);
 
-      // Equipment icon frame
-      g.fillStyle(0xf5e8d3, 1);
-      g.fillRoundedRect(x + 16, y + 16, 76, 76, 14);
-      g.lineStyle(2, COLORS.PLUM_INK, 0.8);
-      g.strokeRoundedRect(x + 16, y + 16, 76, 76, 14);
-
-      const icon = this.scene.add.image(x + 54, y + 54, def.iconKey);
-      const scale = Math.min(62 / icon.width, 62 / icon.height);
-      icon.setScale(scale);
-
-      const nameTxt = this.scene.add
-        .text(x + 110, y + 26, def.name, {
-          fontFamily: FONTS.TITLE,
-          fontSize: '19px',
-          fontStyle: 'bold',
-          color: COLORS.PLUM_INK_HEX,
-          resolution: TEXT_RESOLUTION,
-        })
-        .setOrigin(0, 0.5);
-
-      // Condition bar
-      const barX = x + 364;
-      const barY = y + 20;
-      const barW = 190;
+      // Condition bar inside lower-middle area
+      const barW = cardW - 96;
       const barH = 14;
+      const barX = x + 24;
+      const barY = cardY + artH + ribbonH + 18;
       g.fillStyle(0xe5d6c2, 1);
       g.fillRoundedRect(barX, barY, barW, barH, 7);
       const fillColor =
         cond >= 70 ? 0x7cb25a : cond >= 50 ? 0xe5ae46 : 0xd94e43;
-      const fillW = Math.max(8, (barW * cond) / 100);
       g.fillStyle(fillColor, 1);
-      g.fillRoundedRect(barX, barY, fillW, barH, 7);
+      g.fillRoundedRect(barX, barY, Math.max(10, (barW * cond) / 100), barH, 7);
       g.lineStyle(1.8, COLORS.PLUM_INK, 0.9);
       g.strokeRoundedRect(barX, barY, barW, barH, 7);
 
-      const pctTxt = this.scene.add
-        .text(barX + barW + 12, y + 26, `${cond}%`, {
+      this.contentContainer.add(g);
+
+      // Equipment illustration
+      const icon = this.scene.add.image(
+        x + cardW / 2,
+        cardY + artH / 2,
+        def.iconKey,
+      );
+      const scale = Math.min(110 / icon.width, (artH - 26) / icon.height);
+      icon.setScale(scale);
+      this.contentContainer.add(icon);
+
+      if (needsRepair) {
+        this.contentContainer.add(
+          this.createCornerTag(x + cardW - 12, cardY + 20, 'NEEDS REPAIR', 0xd94e43),
+        );
+      }
+
+      const nameTxt = this.scene.add
+        .text(x + cardW / 2, cardY + artH + ribbonH / 2, def.name, {
           fontFamily: FONTS.TITLE,
-          fontSize: '16px',
+          fontSize: '17.5px',
+          fontStyle: 'bold',
+          color: COLORS.PLUM_INK_HEX,
+          resolution: TEXT_RESOLUTION,
+        })
+        .setOrigin(0.5);
+
+      const pctTxt = this.scene.add
+        .text(barX + barW + 10, barY + barH / 2, `${cond}%`, {
+          fontFamily: FONTS.TITLE,
+          fontSize: '15.5px',
           fontStyle: 'bold',
           color: needsRepair ? EXPENSE_RED : INCOME_GREEN,
           resolution: TEXT_RESOLUTION,
@@ -1489,64 +1697,92 @@ export class AfterHoursManagementOverlay {
         .setOrigin(0, 0.5);
 
       const detailLine = needsRepair
-        ? `${def.wornIssueTitle} — ${def.wornConsequence}`
+        ? `${def.wornIssueTitle}.\n${def.wornConsequence}`
         : def.healthyDescription;
 
       const detailTxt = this.scene.add
-        .text(x + 110, y + 52, detailLine, {
+        .text(x + cardW / 2, barY + 28, detailLine, {
           fontFamily: FONTS.UI,
-          fontSize: '14px',
+          fontSize: '13px',
           fontStyle: '700',
           color: needsRepair ? EXPENSE_RED : MUTED_INK,
-          wordWrap: { width: 640 },
+          align: 'center',
+          wordWrap: { width: cardW - 36 },
+          lineSpacing: 4,
           resolution: TEXT_RESOLUTION,
         })
-        .setOrigin(0, 0);
+        .setOrigin(0.5, 0);
 
-      this.contentContainer.add([g, icon, nameTxt, pctTxt, detailTxt]);
+      this.contentContainer.add([nameTxt, pctTxt, detailTxt]);
 
-      const btn = this.createCardButton(
-        x + w - 98,
-        y + h / 2,
-        164,
-        44,
-        needsRepair ? `Repair ${formatTaka(def.repairCost)}` : 'Good Shape ✓',
-        needsRepair ? (canAfford ? 'repair' : 'disabled') : 'owned',
-        () => {
+      const btn = this.createPriceActionButton({
+        x: x + cardW / 2,
+        y: cardY + cardH - 36,
+        w: cardW - 54,
+        h: 46,
+        label: needsRepair ? `Repair · ${formatTaka(def.repairCost)}` : 'Good Shape ✓',
+        showCashIcon: needsRepair,
+        variant: needsRepair ? (canAfford ? 'repair' : 'disabled') : 'owned',
+        onClick: () => {
           if (!needsRepair) return;
           uiSound.playTap();
           this.callbacks.onRepairEquipment(def.id);
         },
-      );
+      });
       this.contentContainer.add(btn);
     });
   }
 
   // =========================================================================
-  // SHARED HAND-DRAWN UI HELPERS
+  // SHARED ILLUSTRATED UI HELPERS
   // =========================================================================
-  private addSectionHeader(title: string, subtitle: string): void {
-    const titleTxt = this.scene.add
-      .text(262, 118, title, {
+  private createShopkeeperAvatarBadge(
+    x: number,
+    y: number,
+    size: number,
+  ): Phaser.GameObjects.Container {
+    const cx = x + size / 2;
+    const cy = y + size / 2;
+    const g = this.scene.add.graphics();
+    g.fillStyle(0x180b22, 0.4);
+    g.fillRoundedRect(-size / 2, -size / 2 + 4, size, size, 11);
+    g.fillStyle(0xfff5e4, 1);
+    g.fillRoundedRect(-size / 2, -size / 2, size, size, 11);
+    g.lineStyle(3, NIGHT_PLAQUE_BORDER, 1);
+    g.strokeRoundedRect(-size / 2, -size / 2, size, size, 11);
+
+    const mascot = this.scene.add.image(0, 2, ASSET_KEYS.TITLE_MASCOT_MAMA);
+    const scale = Math.min((size - 10) / mascot.width, (size - 8) / mascot.height);
+    mascot.setScale(scale);
+
+    return this.scene.add.container(cx, cy, [g, mascot]);
+  }
+
+  private createCornerTag(
+    anchorX: number,
+    centerY: number,
+    text: string,
+    fillColor: number,
+    alignLeft = false,
+  ): Phaser.GameObjects.Container {
+    const lbl = this.scene.add
+      .text(0, 0, text, {
         fontFamily: FONTS.TITLE,
-        fontSize: '25px',
+        fontSize: '11.5px',
         fontStyle: 'bold',
-        color: COLORS.PLUM_INK_HEX,
+        color: '#FFFDF7',
         resolution: TEXT_RESOLUTION,
       })
-      .setOrigin(0, 0.5);
-
-    const subTxt = this.scene.add
-      .text(262, 144, subtitle, {
-        fontFamily: FONTS.UI,
-        fontSize: '13.5px',
-        fontStyle: '700',
-        color: MUTED_INK,
-        resolution: TEXT_RESOLUTION,
-      })
-      .setOrigin(0, 0.5);
-
-    this.contentContainer.add([titleTxt, subTxt]);
+      .setOrigin(0.5);
+    const w = Math.max(58, lbl.width + 16);
+    const h = 23;
+    const bg = this.scene.add.graphics();
+    bg.fillStyle(fillColor, 1);
+    bg.fillRoundedRect(-w / 2, -h / 2, w, h, 7);
+    bg.lineStyle(1.8, COLORS.PLUM_INK, 0.95);
+    bg.strokeRoundedRect(-w / 2, -h / 2, w, h, 7);
+    const cx = alignLeft ? anchorX + w / 2 : anchorX - w / 2;
+    return this.scene.add.container(cx, centerY, [bg, lbl]);
   }
 
   private renderSubFilterStrip<T extends string>(
@@ -1554,35 +1790,48 @@ export class AfterHoursManagementOverlay {
     activeId: T,
     onSelect: (id: T) => void,
   ): void {
-    let cursorX = 262;
-    const y = 178;
+    const y = TRAY_TOP + 31;
+    // Pre-measure total width so sub-tabs sit cleanly centered over the shelf
+    const widths = items.map((item) => Math.max(96, item.label.length * 9 + 30));
+    const gap = 10;
+    const totalW =
+      widths.reduce((sum, w) => sum + w, 0) + (items.length - 1) * gap;
+    let cursorX = SHELF_X + Math.round((SHELF_WIDTH - totalW) / 2);
 
-    for (const item of items) {
+    items.forEach((item, idx) => {
       const isActive = item.id === activeId;
+      const w = widths[idx] ?? 100;
+      const h = 34;
+
+      const bg = this.scene.add.graphics();
+      bg.fillStyle(COLORS.PLUM_INK, 0.14);
+      bg.fillRoundedRect(-w / 2 + 1, -h / 2 + 3, w, h, 10);
+      bg.fillStyle(isActive ? 0x6f3e3b : 0xf6eadc, 1);
+      bg.fillRoundedRect(-w / 2, -h / 2, w, h, 10);
+      bg.lineStyle(2.4, COLORS.PLUM_INK, 1);
+      bg.strokeRoundedRect(-w / 2, -h / 2, w, h, 10);
+
       const label = this.scene.add
         .text(0, 0, item.label, {
           fontFamily: FONTS.TITLE,
-          fontSize: '14px',
+          fontSize: '14.5px',
           fontStyle: 'bold',
           color: isActive ? '#FFFDF7' : COLORS.PLUM_INK_HEX,
           resolution: TEXT_RESOLUTION,
         })
         .setOrigin(0.5);
 
-      const w = Math.max(84, label.width + 26);
-      const h = 30;
-      const bg = this.scene.add.graphics();
-      bg.fillStyle(isActive ? 0x733f3b : 0xf1e3cd, 1);
-      bg.fillRoundedRect(-w / 2, -h / 2, w, h, 10);
-      bg.lineStyle(2, COLORS.PLUM_INK, 0.95);
-      bg.strokeRoundedRect(-w / 2, -h / 2, w, h, 10);
-
       const hit = this.scene.add
         .zone(0, 0, w, h)
         .setOrigin(0.5)
         .setInteractive({ useHandCursor: true });
+
       const chip = this.scene.add.container(cursorX + w / 2, y, [bg, label, hit]);
 
+      hit.on('pointerover', () => {
+        if (!isActive) chip.setScale(1.03);
+      });
+      hit.on('pointerout', () => chip.setScale(1));
       hit.on('pointerup', () => {
         if (!isActive) {
           uiSound.playTap();
@@ -1591,81 +1840,88 @@ export class AfterHoursManagementOverlay {
       });
 
       this.contentContainer.add(chip);
-      cursorX += w + 10;
-    }
+      cursorX += w + gap;
+    });
   }
 
-  private addPaginationBar(
+  private renderShelfPager(
     pageIndex: number,
     totalPages: number,
     onChangePage: (next: number) => void,
   ): void {
-    const centerX = 740;
-    const y = 582;
+    const centerX = SHELF_X + SHELF_WIDTH / 2;
+    const y = TRAY_BOTTOM - 26;
 
-    const prevBtn = this.createCardButton(
-      centerX - 110,
+    const prevBtn = this.createPriceActionButton({
+      x: centerX - 114,
       y,
-      96,
-      34,
-      '‹ Prev',
-      pageIndex > 0 ? 'equip' : 'disabled',
-      () => {
+      w: 94,
+      h: 34,
+      label: '‹ Prev',
+      showCashIcon: false,
+      variant: pageIndex > 0 ? 'equip' : 'disabled',
+      onClick: () => {
         if (pageIndex > 0) {
           uiSound.playTap();
           onChangePage(pageIndex - 1);
         }
       },
-    );
+    });
 
-    const pageLbl = this.scene.add
-      .text(centerX, y, `Page ${pageIndex + 1} / ${totalPages}`, {
-        fontFamily: FONTS.TITLE,
-        fontSize: '15px',
-        fontStyle: 'bold',
-        color: COLORS.PLUM_INK_HEX,
-        resolution: TEXT_RESOLUTION,
-      })
-      .setOrigin(0.5);
+    // Tactile page indicator dots
+    const dotsG = this.scene.add.graphics();
+    const dotSpacing = 18;
+    const startDotX = centerX - ((totalPages - 1) * dotSpacing) / 2;
+    for (let i = 0; i < totalPages; i += 1) {
+      const dx = startDotX + i * dotSpacing;
+      const active = i === pageIndex;
+      dotsG.fillStyle(active ? 0x6f3e3b : 0xf6eadc, 1);
+      dotsG.fillCircle(dx, y, active ? 6.5 : 5);
+      dotsG.lineStyle(2, COLORS.PLUM_INK, 0.9);
+      dotsG.strokeCircle(dx, y, active ? 6.5 : 5);
+    }
 
-    const nextBtn = this.createCardButton(
-      centerX + 110,
+    const nextBtn = this.createPriceActionButton({
+      x: centerX + 114,
       y,
-      96,
-      34,
-      'Next ›',
-      pageIndex < totalPages - 1 ? 'equip' : 'disabled',
-      () => {
+      w: 94,
+      h: 34,
+      label: 'Next ›',
+      showCashIcon: false,
+      variant: pageIndex < totalPages - 1 ? 'equip' : 'disabled',
+      onClick: () => {
         if (pageIndex < totalPages - 1) {
           uiSound.playTap();
           onChangePage(pageIndex + 1);
         }
       },
-    );
+    });
 
-    this.contentContainer.add([prevBtn, pageLbl, nextBtn]);
+    this.contentContainer.add([prevBtn, dotsG, nextBtn]);
   }
 
-  private createCardButton(
-    x: number,
-    y: number,
-    w: number,
-    h: number,
-    label: string,
-    variant: 'buy' | 'equip' | 'repair' | 'owned' | 'disabled',
-    onClick: () => void,
-  ): Phaser.GameObjects.Container {
+  private createPriceActionButton(opts: {
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+    label: string;
+    showCashIcon: boolean;
+    variant: 'buy' | 'equip' | 'repair' | 'owned' | 'disabled';
+    onClick: () => void;
+  }): Phaser.GameObjects.Container {
+    const { x, y, w, h, label, showCashIcon, variant, onClick } = opts;
     const hw = w / 2;
     const hh = h / 2;
     const palette: Record<
       typeof variant,
       { face: number; bevel: number; text: string }
     > = {
-      buy: { face: 0x8cc06a, bevel: 0x629245, text: COLORS.PLUM_INK_HEX },
-      equip: { face: 0xf4c462, bevel: 0xcf9834, text: COLORS.PLUM_INK_HEX },
+      buy: { face: 0xf4e8dc, bevel: 0xd8c3b1, text: COLORS.PLUM_INK_HEX },
+      equip: { face: 0xf5c969, bevel: 0xcf9b36, text: COLORS.PLUM_INK_HEX },
       repair: { face: 0xe87b56, bevel: 0xbe5536, text: '#FFFDF7' },
-      owned: { face: 0xe6f2dc, bevel: 0xc5d9b6, text: INCOME_GREEN },
-      disabled: { face: 0xe3d7c6, bevel: 0xc9b9a3, text: '#8C7476' },
+      owned: { face: 0xe3f1da, bevel: 0xc2d8b4, text: INCOME_GREEN },
+      disabled: { face: 0xe6dcd1, bevel: 0xcabca9, text: '#8C7476' },
     };
 
     const colors = palette[variant];
@@ -1674,30 +1930,44 @@ export class AfterHoursManagementOverlay {
       const py = pressed ? 2 : 0;
       bg.clear();
       if (!pressed && variant !== 'disabled' && variant !== 'owned') {
-        bg.fillStyle(COLORS.PLUM_INK, 0.18);
-        bg.fillRoundedRect(-hw + 1, -hh + 3, w, h, 11);
+        bg.fillStyle(COLORS.PLUM_INK, 0.16);
+        bg.fillRoundedRect(-hw + 1, -hh + 3, w, h, 10);
       }
       bg.fillStyle(colors.bevel, 1);
-      bg.fillRoundedRect(-hw, -hh + py, w, h, 11);
+      bg.fillRoundedRect(-hw, -hh + py, w, h, 10);
       bg.fillStyle(colors.face, 1);
-      bg.fillRoundedRect(-hw, -hh + py, w, h - 4, 11);
-      bg.lineStyle(2.4, COLORS.PLUM_INK, variant === 'disabled' ? 0.55 : 1);
-      bg.strokeRoundedRect(-hw, -hh + py, w, h, 11);
+      bg.fillRoundedRect(-hw, -hh + py, w, h - 5, 10);
+      bg.lineStyle(2.5, COLORS.PLUM_INK, variant === 'disabled' ? 0.55 : 1);
+      bg.strokeRoundedRect(-hw, -hh + py, w, h, 10);
     };
     draw(false);
 
+    const children: Phaser.GameObjects.GameObject[] = [bg];
+
     const txt = this.scene.add
-      .text(0, -1, label, {
+      .text(showCashIcon ? 14 : 0, -2, label, {
         fontFamily: FONTS.TITLE,
-        fontSize: '15px',
+        fontSize: h <= 36 ? '14.5px' : '17.5px',
         fontStyle: 'bold',
         color: colors.text,
         resolution: TEXT_RESOLUTION,
       })
       .setOrigin(0.5);
 
-    const container = this.scene.add.container(x, y, [bg, txt]);
-    const interactive = variant === 'buy' || variant === 'equip' || variant === 'repair';
+    let cashImg: Phaser.GameObjects.Image | null = null;
+    if (showCashIcon) {
+      cashImg = this.scene.add
+        .image(-txt.width / 2 - 6, -2, ASSET_KEYS.HUD_ICON_CASH)
+        .setScale(0.32)
+        .setAngle(-6)
+        .setAlpha(variant === 'disabled' ? 0.55 : 1);
+      children.push(cashImg);
+    }
+    children.push(txt);
+
+    const container = this.scene.add.container(x, y, children);
+    const interactive =
+      variant === 'buy' || variant === 'equip' || variant === 'repair';
 
     if (interactive) {
       const hit = this.scene.add
@@ -1710,21 +1980,86 @@ export class AfterHoursManagementOverlay {
       hit.on('pointerout', () => {
         container.setScale(1);
         draw(false);
-        txt.setY(-1);
+        txt.setY(-2);
+        cashImg?.setY(-2);
       });
       hit.on('pointerdown', () => {
         draw(true);
-        txt.setY(1);
+        txt.setY(0);
+        cashImg?.setY(0);
       });
       hit.on('pointerup', () => {
         draw(false);
-        txt.setY(-1);
+        txt.setY(-2);
+        cashImg?.setY(-2);
         container.setScale(1);
         onClick();
       });
     }
 
     return container;
+  }
+
+  private bindResultsButton(): void {
+    this.resultsHit.on('pointerover', () => {
+      if (!this.isOpen) return;
+      this.isResultsHovered = true;
+      this.redrawResultsButton();
+      this.resultsButton.setScale(1.03);
+    });
+    this.resultsHit.on('pointerout', () => {
+      this.isResultsHovered = false;
+      this.isResultsPressed = false;
+      this.redrawResultsButton();
+      this.resultsButton.setScale(1);
+    });
+    this.resultsHit.on('pointerdown', () => {
+      if (!this.isOpen) return;
+      this.isResultsPressed = true;
+      this.redrawResultsButton();
+      this.resultsButton.setScale(0.97);
+    });
+    this.resultsHit.on('pointerup', () => {
+      if (!this.isOpen || !this.isResultsPressed) return;
+      this.isResultsPressed = false;
+      this.redrawResultsButton();
+      this.resultsButton.setScale(1);
+      if (this.currentState?.activeShopTab !== 'results') {
+        uiSound.playTap();
+        this.callbacks.onSelectTab('results');
+      }
+    });
+  }
+
+  private redrawResultsButton(): void {
+    const isResultsActive = this.currentState?.activeShopTab === 'results';
+    const w = 214;
+    const h = 56;
+    const hw = w / 2;
+    const hh = h / 2;
+    const py = this.isResultsPressed ? 2.5 : 0;
+
+    const faceFill = isResultsActive
+      ? 0xf7cf74
+      : this.isResultsPressed
+        ? 0xd6968b
+        : this.isResultsHovered
+          ? 0xf1b9ae
+          : 0xe8a89d;
+    const bevelFill = isResultsActive ? 0xd4a03c : 0xc27c71;
+
+    this.resultsBg.clear();
+    if (!this.isResultsPressed) {
+      this.resultsBg.fillStyle(0x1f1126, 0.36);
+      this.resultsBg.fillRoundedRect(-hw + 2, -hh + 5, w, h, 12);
+    }
+    this.resultsBg.fillStyle(bevelFill, 1);
+    this.resultsBg.fillRoundedRect(-hw, -hh + py, w, h, 12);
+    this.resultsBg.fillStyle(faceFill, 1);
+    this.resultsBg.fillRoundedRect(-hw, -hh + py, w, h - 6, 12);
+    this.resultsBg.lineStyle(3.2, COLORS.PLUM_INK, 1);
+    this.resultsBg.strokeRoundedRect(-hw, -hh + py, w, h, 12);
+    this.resultsLabel.setY(-2 + py);
   }
 
   private bindNextDayButton(): void {
@@ -1756,30 +2091,30 @@ export class AfterHoursManagementOverlay {
   }
 
   private redrawNextDayButton(): void {
-    const w = 260;
-    const h = 54;
+    const w = 232;
+    const h = 56;
     const hw = w / 2;
     const hh = h / 2;
     const py = this.isNextPressed ? 2.5 : 0;
 
     const faceFill = this.isNextPressed
-      ? 0x89b36b
+      ? 0x85b168
       : this.isNextHovered
-        ? 0xb5da94
-        : 0xa4cb84;
-    const bevelFill = 0x769f59;
+        ? 0xb1d790
+        : 0x9ec87d;
+    const bevelFill = 0x719b54;
 
     this.nextDayBg.clear();
     if (!this.isNextPressed) {
-      this.nextDayBg.fillStyle(0x1f1126, 0.34);
-      this.nextDayBg.fillRoundedRect(-hw + 2, -hh + 5, w, h, 14);
+      this.nextDayBg.fillStyle(0x1f1126, 0.36);
+      this.nextDayBg.fillRoundedRect(-hw + 2, -hh + 5, w, h, 12);
     }
     this.nextDayBg.fillStyle(bevelFill, 1);
-    this.nextDayBg.fillRoundedRect(-hw, -hh + py, w, h, 14);
+    this.nextDayBg.fillRoundedRect(-hw, -hh + py, w, h, 12);
     this.nextDayBg.fillStyle(faceFill, 1);
-    this.nextDayBg.fillRoundedRect(-hw, -hh + py, w, h - 5, 14);
+    this.nextDayBg.fillRoundedRect(-hw, -hh + py, w, h - 6, 12);
     this.nextDayBg.lineStyle(3.2, COLORS.PLUM_INK, 1);
-    this.nextDayBg.strokeRoundedRect(-hw, -hh + py, w, h, 14);
+    this.nextDayBg.strokeRoundedRect(-hw, -hh + py, w, h, 12);
     this.nextDayLabel.setY(-2 + py);
   }
 
@@ -1790,21 +2125,21 @@ export class AfterHoursManagementOverlay {
     h: number,
   ): Phaser.GameObjects.Graphics {
     const g = this.scene.add.graphics();
-    g.fillStyle(0x1b0e24, 0.36);
-    g.fillRoundedRect(x, y + 4, w, h, 12);
+    g.fillStyle(0x180b22, 0.4);
+    g.fillRoundedRect(x, y + 4, w, h, 11);
     g.fillStyle(NIGHT_PLAQUE_FILL, 0.96);
-    g.fillRoundedRect(x, y, w, h, 12);
+    g.fillRoundedRect(x, y, w, h, 11);
     g.lineStyle(3, NIGHT_PLAQUE_BORDER, 1);
-    g.strokeRoundedRect(x, y, w, h, 12);
+    g.strokeRoundedRect(x, y, w, h, 11);
     return g;
   }
 
   private drawCrescentMoon(cx: number, cy: number): Phaser.GameObjects.Graphics {
     const g = this.scene.add.graphics();
-    g.fillStyle(0xfff1c9, 1);
-    g.fillCircle(cx, cy, 13);
+    g.fillStyle(0xffeeb8, 1);
+    g.fillCircle(cx, cy, 13.5);
     g.lineStyle(2.4, NIGHT_PLAQUE_BORDER, 1);
-    g.strokeCircle(cx, cy, 13);
+    g.strokeCircle(cx, cy, 13.5);
     g.fillStyle(NIGHT_PLAQUE_FILL, 1);
     g.fillCircle(cx + 6.5, cy - 2, 10.5);
     return g;

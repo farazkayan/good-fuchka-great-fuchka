@@ -24,9 +24,17 @@ export class RestaurantBackdrop {
   // Dynamic equipped decoration layers
   private rickshawFrameGroup!: Phaser.GameObjects.Container;
   private marigoldGarlandSprite!: Phaser.GameObjects.Image;
+  private forestWallPanel!: Phaser.GameObjects.Container;
+  private botanicalTriptychGroup!: Phaser.GameObjects.Container;
   private warmLanternsGroup!: Phaser.GameObjects.Container;
+  private brassGlobesGroup!: Phaser.GameObjects.Container;
+  private rainPlantersGroup!: Phaser.GameObjects.Container;
   private jamdaniRunner!: Phaser.GameObjects.Graphics;
+  private forestRunner!: Phaser.GameObjects.Graphics;
+  private slateRunner!: Phaser.GameObjects.Graphics;
   private tableFlowerVases!: Phaser.GameObjects.Graphics;
+  private tablePottedHerbs!: Phaser.GameObjects.Graphics;
+  private tableAmberCandles!: Phaser.GameObjects.Graphics;
 
   public constructor(scene: Phaser.Scene, offsetX = 0) {
     this.scene = scene;
@@ -47,14 +55,38 @@ export class RestaurantBackdrop {
     this.marigoldGarlandSprite.setVisible(
       equipped.interior === 'interior_marigold_garland',
     );
+    this.forestWallPanel.setVisible(
+      equipped.interior === 'interior_forest_tile',
+    );
+    this.botanicalTriptychGroup.setVisible(
+      equipped.interior === 'interior_botanical_print',
+    );
     this.warmLanternsGroup.setVisible(
       equipped.exterior === 'exterior_warm_lanterns',
+    );
+    this.brassGlobesGroup.setVisible(
+      equipped.exterior === 'exterior_brass_globes',
+    );
+    this.rainPlantersGroup.setVisible(
+      equipped.exterior === 'exterior_rain_planters',
     );
     this.jamdaniRunner.setVisible(
       equipped.counter === 'counter_jamdani_runner',
     );
+    this.forestRunner.setVisible(
+      equipped.counter === 'counter_forest_runner',
+    );
+    this.slateRunner.setVisible(
+      equipped.counter === 'counter_slate_runner',
+    );
     this.tableFlowerVases.setVisible(
       equipped.tabletop === 'tabletop_flower_vase',
+    );
+    this.tablePottedHerbs.setVisible(
+      equipped.tabletop === 'tabletop_potted_herbs',
+    );
+    this.tableAmberCandles.setVisible(
+      equipped.tabletop === 'tabletop_table_candles',
     );
 
     const useBrassTipPot = equipped.counter === 'counter_brass_tip_jar';
@@ -125,6 +157,32 @@ export class RestaurantBackdrop {
       .setDepth(12)
       .setVisible(false);
 
+    // 2b. Interior (Maple Row Modern): Deep Forest Green Tile Accent Wall Panel
+    const forestPanelBg = this.scene.add.graphics();
+    forestPanelBg.fillStyle(0x1e5c42, 0.88);
+    forestPanelBg.fillRoundedRect(-92, -74, 184, 148, 12);
+    forestPanelBg.lineStyle(3, 0xe5a638, 0.95);
+    forestPanelBg.strokeRoundedRect(-84, -66, 168, 132, 8);
+    forestPanelBg.lineStyle(2.6, COLORS.PLUM_INK, 1);
+    forestPanelBg.strokeRoundedRect(-92, -74, 184, 148, 12);
+    const forestSprite = this.scene.add
+      .image(0, 0, ASSET_KEYS.SHOP_DECO_FOREST_TILE)
+      .setScale(0.32);
+    this.forestWallPanel = this.scene.add
+      .container(ox + 1152, 232, [forestPanelBg, forestSprite])
+      .setDepth(11)
+      .setVisible(false);
+
+    // 2c. Interior (After Rain): Botanical Triptych Frames on the dining wall
+    const botShadow = this.scene.add.rectangle(4, 6, 176, 136, COLORS.PLUM_INK, 0.22);
+    const botSprite = this.scene.add
+      .image(0, 0, ASSET_KEYS.SHOP_DECO_BOTANICAL_PRINT)
+      .setScale(0.48);
+    this.botanicalTriptychGroup = this.scene.add
+      .container(ox + 1152, 232, [botShadow, botSprite])
+      .setDepth(11)
+      .setVisible(false);
+
     // 3. Exterior: Festive Bengal Street Lanterns hanging cleanly inside the sunlit storefront archway
     const lanternGlow = this.scene.add.graphics();
     lanternGlow.fillStyle(0xffcb74, 0.22);
@@ -134,6 +192,30 @@ export class RestaurantBackdrop {
       .setScale(0.42);
     this.warmLanternsGroup = this.scene.add
       .container(ox + 640, 206, [lanternGlow, lanternImg])
+      .setDepth(10)
+      .setVisible(false);
+
+    // 3b. Exterior (Maple Row Modern): Warm Brass Globe Window Lights
+    const globeGlow = this.scene.add.graphics();
+    globeGlow.fillStyle(0xffe69c, 0.26);
+    globeGlow.fillCircle(0, 14, 92);
+    const globeImg = this.scene.add
+      .image(0, 0, ASSET_KEYS.SHOP_DECO_BRASS_GLOBES)
+      .setScale(0.44);
+    this.brassGlobesGroup = this.scene.add
+      .container(ox + 640, 198, [globeGlow, globeImg])
+      .setDepth(10)
+      .setVisible(false);
+
+    // 3c. Exterior (After Rain): Window Planters & soft rain-washed glow
+    const rainGlow = this.scene.add.graphics();
+    rainGlow.fillStyle(0x88b0c4, 0.16);
+    rainGlow.fillRoundedRect(-110, -76, 220, 152, 20);
+    const rainImg = this.scene.add
+      .image(0, 10, ASSET_KEYS.SHOP_DECO_RAIN_PLANTERS)
+      .setScale(0.46);
+    this.rainPlantersGroup = this.scene.add
+      .container(ox + 640, 212, [rainGlow, rainImg])
       .setDepth(10)
       .setVisible(false);
 
@@ -172,8 +254,32 @@ export class RestaurantBackdrop {
       );
     }
 
+    // 4b. Counter (Maple Row Modern): Forest Green Counter Runner with brass piping
+    this.forestRunner = this.scene.add.graphics().setDepth(31).setVisible(false);
+    this.forestRunner.fillStyle(COLORS.PLUM_INK, 0.16);
+    this.forestRunner.fillRoundedRect(runnerX + 2, runnerY + 4, runnerW, runnerH, 10);
+    this.forestRunner.fillStyle(0x1e5c42, 0.94);
+    this.forestRunner.fillRoundedRect(runnerX, runnerY, runnerW, runnerH, 10);
+    this.forestRunner.lineStyle(2.4, COLORS.PLUM_INK, 0.92);
+    this.forestRunner.strokeRoundedRect(runnerX, runnerY, runnerW, runnerH, 10);
+    this.forestRunner.lineStyle(2, 0xe5a638, 0.9);
+    this.forestRunner.strokeRoundedRect(runnerX + 7, runnerY + 6, runnerW - 14, runnerH - 12, 6);
+
+    // 4c. Counter (After Rain): Monsoon Slate Counter Mat
+    this.slateRunner = this.scene.add.graphics().setDepth(31).setVisible(false);
+    this.slateRunner.fillStyle(COLORS.PLUM_INK, 0.16);
+    this.slateRunner.fillRoundedRect(runnerX + 2, runnerY + 4, runnerW, runnerH, 10);
+    this.slateRunner.fillStyle(0x4a6072, 0.94);
+    this.slateRunner.fillRoundedRect(runnerX, runnerY, runnerW, runnerH, 10);
+    this.slateRunner.lineStyle(2.4, COLORS.PLUM_INK, 0.92);
+    this.slateRunner.strokeRoundedRect(runnerX, runnerY, runnerW, runnerH, 10);
+    this.slateRunner.lineStyle(2, 0x9ebe96, 0.88);
+    this.slateRunner.strokeRoundedRect(runnerX + 7, runnerY + 6, runnerW - 14, runnerH - 12, 6);
+
     // 5. Tabletop: Hand-drawn Terracotta Marigold Bud Vases brightening the dining room tables
     this.tableFlowerVases = this.scene.add.graphics().setDepth(11).setVisible(false);
+    this.tablePottedHerbs = this.scene.add.graphics().setDepth(11).setVisible(false);
+    this.tableAmberCandles = this.scene.add.graphics().setDepth(11).setVisible(false);
     const tableSpots: readonly [number, number][] = [
       [ox + 545, 368],
       [ox + 802, 372],
@@ -200,6 +306,31 @@ export class RestaurantBackdrop {
       this.tableFlowerVases.fillCircle(vx + 4, vy - 12, 4.2);
       this.tableFlowerVases.lineStyle(1.4, COLORS.PLUM_INK, 0.9);
       this.tableFlowerVases.strokeCircle(vx, vy - 15, 6.2);
+
+      // 5b. Sage Table Planters (Maple Row Modern)
+      this.tablePottedHerbs.fillStyle(COLORS.PLUM_INK, 0.18);
+      this.tablePottedHerbs.fillEllipse(vx, vy + 9, 22, 7);
+      this.tablePottedHerbs.fillStyle(0xfff5e4, 1);
+      this.tablePottedHerbs.fillRoundedRect(vx - 8, vy - 5, 16, 14, 4);
+      this.tablePottedHerbs.lineStyle(1.8, COLORS.PLUM_INK, 1);
+      this.tablePottedHerbs.strokeRoundedRect(vx - 8, vy - 5, 16, 14, 4);
+      this.tablePottedHerbs.fillStyle(0x2f7c58, 1);
+      this.tablePottedHerbs.fillCircle(vx, vy - 12, 8);
+      this.tablePottedHerbs.fillStyle(0x769874, 1);
+      this.tablePottedHerbs.fillCircle(vx - 6, vy - 9, 5.5);
+      this.tablePottedHerbs.fillCircle(vx + 6, vy - 9, 5.5);
+      this.tablePottedHerbs.lineStyle(1.4, COLORS.PLUM_INK, 0.9);
+      this.tablePottedHerbs.strokeCircle(vx, vy - 12, 8);
+
+      // 5c. Amber Glass Table Candles (After Rain)
+      this.tableAmberCandles.fillStyle(0xffe08a, 0.3);
+      this.tableAmberCandles.fillCircle(vx, vy - 8, 18);
+      this.tableAmberCandles.fillStyle(0xe89a3c, 1);
+      this.tableAmberCandles.fillRoundedRect(vx - 6, vy - 6, 12, 14, 3);
+      this.tableAmberCandles.lineStyle(1.6, COLORS.PLUM_INK, 1);
+      this.tableAmberCandles.strokeRoundedRect(vx - 6, vy - 6, 12, 14, 3);
+      this.tableAmberCandles.fillStyle(0xfff1a8, 1);
+      this.tableAmberCandles.fillCircle(vx, vy - 11, 3.6);
     }
   }
 

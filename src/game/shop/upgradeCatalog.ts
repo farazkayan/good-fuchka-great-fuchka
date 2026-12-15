@@ -59,7 +59,7 @@ export const UPGRADE_CATALOG: readonly UpgradeDefinition[] = [
     id: 'serving_counter',
     name: 'Serving Counter Polish',
     shortDescription: 'Smooth mahogany pass-through makes handoffs effortless and ups tips.',
-    iconKey: ASSET_KEYS.SHOP_DECO_BRASS_TIP_JAR,
+    iconKey: ASSET_KEYS.SHOP_UPGRADE_SERVING_COUNTER,
     accentColor: 0xc97b3e,
     levels: [
       { level: 1, cost: 18, effectLabel: '+10% tips & wider handoff zone' },
@@ -68,10 +68,15 @@ export const UPGRADE_CATALOG: readonly UpgradeDefinition[] = [
   },
   {
     id: 'customer_capacity',
-    name: 'Neighborhood Foot Traffic',
-    shortDescription: 'Street aroma & word-of-mouth bring lively Dhaka foodies faster.',
-    iconKey: ASSET_KEYS.SHOP_DECO_WARM_LANTERNS,
+    name: 'Extra Seating & Foot Traffic',
+    shortDescription: 'Expanded seating & street aroma welcome lively neighborhood foodies faster.',
+    iconKey: ASSET_KEYS.SHOP_UPGRADE_FOOT_TRAFFIC,
     accentColor: 0xd95f4e,
+    unlockRequirement: {
+      type: 'day',
+      minDay: 2,
+      label: 'Unlocks on Day 2',
+    },
     levels: [
       { level: 1, cost: 20, effectLabel: 'Faster arrivals & more foodie visits' },
       { level: 2, cost: 35, effectLabel: 'Bustling queue & top foodie crowd' },
@@ -79,10 +84,15 @@ export const UPGRADE_CATALOG: readonly UpgradeDefinition[] = [
   },
   {
     id: 'filling_dispenser',
-    name: 'Heirloom Filling Scoop',
+    name: 'Assisted Filling Scoop',
     shortDescription: 'Portions spiced potato-chickpea filling cleanly with less waste.',
-    iconKey: ASSET_KEYS.PREP_BIN_ALOO_CHOLA,
+    iconKey: ASSET_KEYS.SHOP_UPGRADE_FILLING_SCOOP,
     accentColor: 0xb87333,
+    unlockRequirement: {
+      type: 'day',
+      minDay: 3,
+      label: 'Unlocks on Day 3',
+    },
     levels: [
       { level: 1, cost: 22, effectLabel: '+৳0.50 plate craft bonus & -15% filling cost' },
       { level: 2, cost: 38, effectLabel: '+৳1.00 plate craft bonus & -25% filling cost' },

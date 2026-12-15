@@ -38,6 +38,7 @@ export const INGREDIENT_CATALOG: readonly ShopIngredientDefinition[] = [
     starterUnlocked: true,
     playable: true,
     menuBonus: 0,
+    supportedDishes: ['classic_fuchka', 'doi_fuchka', 'chotpoti'],
   },
   {
     id: 'aloo_chola',
@@ -118,6 +119,7 @@ export const INGREDIENT_CATALOG: readonly ShopIngredientDefinition[] = [
     starterUnlocked: false,
     playable: true,
     menuBonus: 1.5,
+    supportedDishes: ['classic_fuchka', 'chotpoti'],
   },
   {
     id: 'black_salt',
@@ -131,9 +133,10 @@ export const INGREDIENT_CATALOG: readonly ShopIngredientDefinition[] = [
     starterUnlocked: false,
     playable: true,
     menuBonus: 1.25,
+    supportedDishes: ['classic_fuchka', 'doi_fuchka', 'chotpoti'],
   },
 
-  // Future Story-Locked Menu Additions (clearly locked, non-purchasable, never appear in kitchen)
+  // Future Recipe & Story-Locked Menu Additions (structured for future Doi Fuchka & Chotpoti; never purchasable until implemented)
   {
     id: 'sweet_yogurt',
     name: 'Sweet Doi (Yogurt)',
@@ -146,12 +149,17 @@ export const INGREDIENT_CATALOG: readonly ShopIngredientDefinition[] = [
     starterUnlocked: false,
     playable: false,
     menuBonus: 2.0,
+    supportedDishes: ['doi_fuchka'],
+    unlockRequirement: {
+      type: 'recipe',
+      label: 'Unlocks with Doi Fuchka Recipe',
+    },
     storyLockNote: 'Unlocks in Chapter 2 · Doi Fuchka Story',
   },
   {
     id: 'boiled_egg',
     name: 'Grated Boiled Egg',
-    subtitle: 'Fluffy grated dim topping favored on Dhaka evening carts.',
+    subtitle: 'Fluffy grated dim topping for specialty plates & future Chotpoti.',
     category: 'special',
     iconKey: null,
     accentColor: 0xe3ba54,
@@ -160,7 +168,12 @@ export const INGREDIENT_CATALOG: readonly ShopIngredientDefinition[] = [
     starterUnlocked: false,
     playable: false,
     menuBonus: 1.8,
-    storyLockNote: 'Unlocks via Story Progression',
+    supportedDishes: ['classic_fuchka', 'chotpoti'],
+    unlockRequirement: {
+      type: 'recipe',
+      label: 'Unlocks with Chotpoti Recipe',
+    },
+    storyLockNote: 'Unlocks via Chotpoti Progression',
   },
   {
     id: 'naga_chili',
@@ -174,12 +187,17 @@ export const INGREDIENT_CATALOG: readonly ShopIngredientDefinition[] = [
     starterUnlocked: false,
     playable: false,
     menuBonus: 2.25,
+    supportedDishes: ['classic_fuchka', 'chotpoti'],
+    unlockRequirement: {
+      type: 'story',
+      label: 'Unlocks via Story Progression',
+    },
     storyLockNote: 'Unlocks via Story Progression',
   },
   {
     id: 'crisp_cucumber',
     name: 'Crisp Cucumber',
-    subtitle: 'Cooling finely diced shosha ribbons for summer specials.',
+    subtitle: 'Cooling finely diced shosha ribbons for summer specials & Chotpoti.',
     category: 'garnishes',
     iconKey: null,
     accentColor: 0x73a86b,
@@ -188,7 +206,50 @@ export const INGREDIENT_CATALOG: readonly ShopIngredientDefinition[] = [
     starterUnlocked: false,
     playable: false,
     menuBonus: 1.0,
+    supportedDishes: ['classic_fuchka', 'chotpoti'],
+    unlockRequirement: {
+      type: 'story',
+      label: 'Unlocks via Story Progression',
+    },
     storyLockNote: 'Unlocks via Story Progression',
+  },
+  {
+    id: 'fresh_mint',
+    name: 'Fresh Mint (Pudina)',
+    subtitle: 'Aromatic mint leaves for future herbal pani variations.',
+    category: 'special',
+    iconKey: null,
+    accentColor: 0x4ca372,
+    unlockCost: 0,
+    usageCost: 0.14,
+    starterUnlocked: false,
+    playable: false,
+    menuBonus: 1.4,
+    supportedDishes: ['classic_fuchka'],
+    unlockRequirement: {
+      type: 'recipe',
+      label: 'Unlocks with Pani Variations',
+    },
+    storyLockNote: 'Unlocks with Mint Pani Recipe',
+  },
+  {
+    id: 'premium_tamarind',
+    name: 'Premium Tamarind Blend',
+    subtitle: 'Slow-steeped aged tamarind reduction for connoisseur sourness.',
+    category: 'special',
+    iconKey: null,
+    accentColor: 0x8a4526,
+    unlockCost: 0,
+    usageCost: 0.32,
+    starterUnlocked: false,
+    playable: false,
+    menuBonus: 1.75,
+    supportedDishes: ['classic_fuchka', 'chotpoti'],
+    unlockRequirement: {
+      type: 'festival',
+      label: 'Unlocks at Monsoon Food Festival',
+    },
+    storyLockNote: 'Unlocks at Future Food Festival',
   },
 ];
 

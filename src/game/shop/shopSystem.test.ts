@@ -26,7 +26,11 @@ import {
   saveGameProgress,
   type StorageAdapter,
 } from '../state/saveStorage';
-import { DECORATION_CATALOG } from './decorationCatalog';
+import {
+  DECORATION_CATALOG,
+  DECORATION_COLLECTIONS,
+  getDecorationsByCollection,
+} from './decorationCatalog';
 import {
   EQUIPMENT_REPAIR_THRESHOLD,
   applyDailyEquipmentWear,
@@ -432,4 +436,56 @@ test('save storage migrates v1 saves cleanly and persists all v2 shop progress a
     'counter_brass_tip_jar',
   );
   assert.equal(reloaded.shopProgress?.transactions.length, 3);
+});
+
+test('day-progression locks and curated decoration collections enforce honest progression without fake bonuses', () => {
+  const initial = createInitialShopProgress();
+
+  // 24 total decorations: 5 free defaults + 19 purchasables across 3 curated collections
+  const defaults = DECORATION_CATALOG.filter((d) => d.isDefault);
+  const purchasables = DECORATION_CATALOG.filter((d) => !d.isDefault);
+  assert.equal(DECORATION_CATALOG.length, 24);
+  assert.equal(defaults.length, 5);
+  assert.equal(purchasables.length, 19);
+  assert.deepEqual(Object.keys(DECORATION_COLLECTIONS), [
+    'maple_row_modern',
+    'dhaka_heritage',
+    'after_rain',
+  ]);
+  assert.ok(getDecorationsByCollection('maple_row_modern').length >= 5);
+  assert.ok(getDecorationsByCollection('dhaka_heritage').length >= 5);
+  assert.ok(getDecorationsByCollection('after_rain').length >= 5);
+
+  // Mid/late-game upgrades enforce day-progression locks
+  const capDay1 = purchaseUpgrade(100, initial, 'customer_capacity', 1);
+  assert.equal(capDay1.ok, false);
+  assert.equal(capDay1.reason, 'locked');
+
+  const capDay2 = purchaseUpgrade(100, initial, 'customer_capacity', 2);
+  assert.equal(capDay2.ok, true);
+  assert.equal(capDay2.shopProgress.upgradeLevels.customer_capacity, 1);
+
+  const scoopDay2 = purchaseUpgrade(100, capDay2.shopProgress, 'filling_dispenser', 2);
+  assert.equal(scoopDay2.ok, false);
+  assert.equal(scoopDay2.reason, 'locked');
+
+  const scoopDay3 = purchaseUpgrade(100, capDay2.shopProgress, 'filling_dispenser', 3);
+  assert.equal(scoopDay3.ok, true);
+  assert.equal(scoopDay3.shopProgress.upgradeLevels.filling_dispenser, 1);
+
+  // Collection decorations enforce day locks and never alter gameplay upgrade modifiers
+  const lockedDeco = purchaseDecoration(100, initial, 'interior_forest_tile', 1);
+  assert.equal(lockedDeco.ok, false);
+  assert.equal(lockedDeco.reason, 'locked');
+
+  const unlockedDeco = purchaseDecoration(100, initial, 'interior_forest_tile', 2);
+  assert.equal(unlockedDeco.ok, true);
+  assert.equal(unlockedDeco.shopProgress.equippedDecorations.interior, 'interior_forest_tile');
+
+  const baseMods = computeUpgradeModifiers(initial.upgradeLevels, initial.equipment);
+  const decoMods = computeUpgradeModifiers(
+    unlockedDeco.shopProgress.upgradeLevels,
+    unlockedDeco.shopProgress.equipment,
+  );
+  assert.deepEqual(decoMods, baseMods);
 });
