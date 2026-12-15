@@ -23,6 +23,8 @@ export const CUSTOMER_ROSTER: readonly CustomerDefinition[] = [
       prefersOnion: true,
       prefersCilantro: true,
       likesBhajaMasala: true,
+      likesBoiledEgg: true,
+      likesLime: true,
       favoriteLabel: '6pc · Medium · Extra Tok',
     },
     visuals: {
@@ -117,6 +119,8 @@ export const CUSTOMER_ROSTER: readonly CustomerDefinition[] = [
       prefersCilantro: true,
       likesBhajaMasala: true,
       likesBlackSalt: true,
+      likesMustardOil: true,
+      likesNagaChili: true,
       favoriteLabel: '6pc · Spicy · Extra Tok',
     },
     visuals: {
@@ -210,6 +214,8 @@ export const CUSTOMER_ROSTER: readonly CustomerDefinition[] = [
       prefersOnion: false,
       prefersCilantro: true,
       likesBlackSalt: true,
+      likesMustardOil: true,
+      likesLime: true,
       favoriteLabel: '4pc · Spicy · No Onions',
     },
     visuals: {
@@ -299,6 +305,8 @@ export const CUSTOMER_ROSTER: readonly CustomerDefinition[] = [
       prefersCilantro: true,
       likesBhajaMasala: true,
       likesBlackSalt: true,
+      likesFreshMint: true,
+      likesNagaChili: true,
       favoriteLabel: '6pc · Spicy · Extra Tok',
     },
     visuals: {
@@ -388,6 +396,8 @@ export const CUSTOMER_ROSTER: readonly CustomerDefinition[] = [
       prefersOnion: true,
       prefersCilantro: true,
       likesBlackSalt: true,
+      likesBoiledEgg: true,
+      likesKhejurGur: true,
       favoriteLabel: '4pc · Medium · Extra Tok',
     },
     visuals: {
@@ -476,6 +486,8 @@ export const CUSTOMER_ROSTER: readonly CustomerDefinition[] = [
       prefersOnion: true,
       prefersCilantro: true,
       likesBhajaMasala: true,
+      likesBoiledEgg: true,
+      likesKhejurGur: true,
       favoriteLabel: '4pc · Mild · Regular Tok',
     },
     visuals: {
@@ -564,6 +576,8 @@ export const CUSTOMER_ROSTER: readonly CustomerDefinition[] = [
       prefersOnion: true,
       prefersCilantro: false,
       likesBhajaMasala: true,
+      likesMustardOil: true,
+      likesLime: true,
       favoriteLabel: '6pc · Medium · No Cilantro',
     },
     visuals: {
@@ -651,6 +665,8 @@ export const CUSTOMER_ROSTER: readonly CustomerDefinition[] = [
       preferredTok: 'extra',
       prefersOnion: true,
       prefersCilantro: true,
+      likesFreshMint: true,
+      likesKhejurGur: true,
       favoriteLabel: '4pc · Mild · Extra Tok',
     },
     visuals: {
@@ -738,6 +754,8 @@ export const CUSTOMER_ROSTER: readonly CustomerDefinition[] = [
       preferredTok: 'regular',
       prefersOnion: false,
       prefersCilantro: false,
+      likesMustardOil: true,
+      likesLime: true,
       favoriteLabel: '4pc · Mild · Plain Garnish',
     },
     visuals: {
@@ -827,6 +845,8 @@ export const CUSTOMER_ROSTER: readonly CustomerDefinition[] = [
       prefersCilantro: false,
       likesBhajaMasala: true,
       likesBlackSalt: true,
+      likesFreshMint: true,
+      likesLime: true,
       favoriteLabel: '6pc · Medium · No Cilantro',
     },
     visuals: {
@@ -915,6 +935,8 @@ export const CUSTOMER_ROSTER: readonly CustomerDefinition[] = [
       prefersOnion: true,
       prefersCilantro: true,
       likesBhajaMasala: true,
+      likesBoiledEgg: true,
+      likesKhejurGur: true,
       favoriteLabel: '6pc · Medium · Extra Tok',
     },
     visuals: {
@@ -1003,6 +1025,8 @@ export const CUSTOMER_ROSTER: readonly CustomerDefinition[] = [
       prefersOnion: true,
       prefersCilantro: true,
       likesBlackSalt: true,
+      likesBoiledEgg: true,
+      likesNagaChili: true,
       favoriteLabel: '6pc · Spicy · Regular Tok',
     },
     visuals: {

@@ -1,3 +1,6 @@
+import type { PrepToolId } from '../prep/ingredients';
+import type { GarnishType, TokAdditionType } from '../prep/prepState';
+import { SoundCooldownTracker } from '../prep/prepFeedbackLogic';
 import {
   createDefaultUserSettings,
   getEffectiveMusicGain,
@@ -7,16 +10,21 @@ import {
 } from '../state/userSettings';
 
 /**
- * Lightweight synthesized UI, cooking SFX, and gentle cozy ambient cafe music
- * using the browser Web Audio API with independent Master, Music, and SFX channels.
- * Gracefully degrades to a no-op if audio is blocked or unsupported.
+ * Original procedural culinary, serving, and UI audio engine built on Web Audio API.
+ * Uses filtered noise transients, shaped pitch envelopes, subtle round-robin pitch/timbre
+ * variation, per-category cooldown throttling, and a soft master dynamics compressor so
+ * repeated food-preparation actions stay crisp, tactile, warm, and clipping-free.
+ * Fully respects Task 008 Master, Music, SFX, and Mute settings and browser autoplay rules.
  */
 class UiSoundPlayer {
   private context: AudioContext | null = null;
   private musicGainNode: GainNode | null = null;
+  private sfxBusNode: GainNode | null = null;
+  private noiseBuffer: AudioBuffer | null = null;
   private musicIntervalId: number | null = null;
   private musicStep = 0;
   private settings: UserSettings = createDefaultUserSettings();
+  private readonly cooldowns = new SoundCooldownTracker();
 
   public constructor() {
     this.settings = loadStandaloneSettings();
@@ -46,7 +54,7 @@ class UiSoundPlayer {
     if (typeof window === 'undefined' || this.musicIntervalId !== null) {
       return;
     }
-    // Gentle warm pentatonic cafe chords every 2.2s, routed through dedicated musicGainNode
+    // Gentle warm pentatonic cafe notes every 2.2s, routed through dedicated musicGainNode
     const notes = [261.63, 293.66, 329.63, 392.0, 440.0, 392.0, 329.63, 293.66];
     this.musicIntervalId = window.setInterval(() => {
       if (typeof document !== 'undefined' && document.hidden) {
@@ -56,7 +64,7 @@ class UiSoundPlayer {
       if (musicLevel <= 0.001) {
         return;
       }
-      const ctx = this.getContext();
+      const ctx = this.getContext(false);
       if (!ctx || ctx.state !== 'running') {
         return;
       }
@@ -90,6 +98,927 @@ class UiSoundPlayer {
     }
   }
 
+  // =========================================================================
+  // UI & NAVIGATION SOUNDS
+  // =========================================================================
+
+  public playTap(): void {
+    if (!this.cooldowns.canPlay('ui_tap', 40)) return;
+    const v = this.cooldowns.nextVariant('ui_tap', 3);
+    const pitch = [1.0, 1.04, 0.97][v]!;
+    this.playShapedTone({
+      startFreq: 510 * pitch,
+      endFreq: 440 * pitch,
+      durationSec: 0.055,
+      type: 'triangle',
+      volume: 0.075,
+    });
+  }
+
+  public playToolSelect(toolId?: PrepToolId): void {
+    if (!this.cooldowns.canPlay('tool_select', 45)) return;
+    const v = this.cooldowns.nextVariant('tool_select', 3);
+    const detune = [0.97, 1.0, 1.04][v]!;
+
+    switch (toolId) {
+      case 'shells':
+        // Light crispy basket rustle
+        this.playFilteredNoise({
+          durationSec: 0.055,
+          filterType: 'bandpass',
+          frequency: 2400 * detune,
+          q: 2.2,
+          volume: 0.09,
+        });
+        this.playShapedTone({
+          startFreq: 660 * detune,
+          endFreq: 580 * detune,
+          durationSec: 0.045,
+          type: 'triangle',
+          volume: 0.055,
+        });
+        break;
+      case 'aloo_chola':
+        // Warm metallic/ceramic scoop tap
+        this.playShapedTone({
+          startFreq: 440 * detune,
+          endFreq: 520 * detune,
+          durationSec: 0.065,
+          type: 'sine',
+          volume: 0.08,
+        });
+        this.playFilteredNoise({
+          durationSec: 0.04,
+          filterType: 'lowpass',
+          frequency: 900,
+          q: 1.0,
+          volume: 0.055,
+        });
+        break;
+      case 'tamarind_tok':
+        // Brass ladle dip into tamarind pot
+        this.playShapedTone({
+          startFreq: 380 * detune,
+          endFreq: 560 * detune,
+          durationSec: 0.075,
+          type: 'sine',
+          volume: 0.075,
+        });
+        this.playFilteredNoise({
+          durationSec: 0.06,
+          filterType: 'bandpass',
+          frequency: 1150 * detune,
+          q: 3.0,
+          volume: 0.065,
+        });
+        break;
+      case 'bhaja_masala':
+      case 'black_salt':
+      case 'mustard_oil':
+        // Crisp glass jar / oil cruet pick-up clink
+        this.playShapedTone({
+          startFreq: (toolId === 'mustard_oil' ? 980 : 1180) * detune,
+          endFreq: (toolId === 'mustard_oil' ? 900 : 1080) * detune,
+          durationSec: 0.055,
+          type: 'sine',
+          volume: 0.055,
+        });
+        this.playFilteredNoise({
+          durationSec: 0.045,
+          filterType: 'highpass',
+          frequency: 3600,
+          q: 1.2,
+          volume: 0.045,
+        });
+        break;
+      case 'khejur_gur':
+      case 'boiled_egg':
+        // Warm clay pot / ceramic bowl pick-up tap
+        this.playShapedTone({
+          startFreq: 490 * detune,
+          endFreq: 560 * detune,
+          durationSec: 0.06,
+          type: 'triangle',
+          volume: 0.065,
+        });
+        break;
+      case 'onion':
+      case 'cilantro':
+      case 'chili':
+      case 'lime':
+      case 'fresh_mint':
+      case 'naga_chili':
+        // Fresh produce tray pick-up rustle
+        this.playFilteredNoise({
+          durationSec: 0.05,
+          filterType: 'bandpass',
+          frequency: 2800 * detune,
+          q: 1.8,
+          volume: 0.07,
+        });
+        this.playShapedTone({
+          startFreq: (toolId === 'naga_chili' ? 680 : 580) * detune,
+          endFreq: (toolId === 'naga_chili' ? 800 : 660) * detune,
+          durationSec: 0.05,
+          type: 'triangle',
+          volume: 0.05,
+        });
+        break;
+      default:
+        this.playTap();
+        break;
+    }
+  }
+
+  public playToolDeselect(): void {
+    if (!this.cooldowns.canPlay('tool_deselect', 45)) return;
+    this.playShapedTone({
+      startFreq: 420,
+      endFreq: 320,
+      durationSec: 0.055,
+      type: 'sine',
+      volume: 0.06,
+    });
+  }
+
+  public playInvalidAction(): void {
+    if (!this.cooldowns.canPlay('invalid_action', 160)) return;
+    // Soft muted wooden knock — clear without sounding harsh or punishing
+    this.playShapedTone({
+      startFreq: 245,
+      endFreq: 185,
+      durationSec: 0.075,
+      type: 'triangle',
+      volume: 0.085,
+    });
+    this.playShapedTone({
+      startFreq: 205,
+      endFreq: 160,
+      durationSec: 0.08,
+      type: 'sine',
+      volume: 0.065,
+      delaySec: 0.06,
+    });
+  }
+
+  public playOrderAccepted(): void {
+    if (!this.cooldowns.canPlay('order_accepted', 140)) return;
+    this.playShapedTone({
+      startFreq: 523.25,
+      endFreq: 523.25,
+      durationSec: 0.1,
+      type: 'triangle',
+      volume: 0.085,
+    });
+    this.playShapedTone({
+      startFreq: 659.25,
+      endFreq: 659.25,
+      durationSec: 0.14,
+      type: 'triangle',
+      volume: 0.09,
+      delaySec: 0.068,
+    });
+  }
+
+  public playCustomerAcknowledge(mood: 'happy' | 'curious' | 'neutral'): void {
+    if (!this.cooldowns.canPlay('customer_ack', 120)) return;
+    if (mood === 'curious') {
+      this.playShapedTone({
+        startFreq: 440,
+        endFreq: 540,
+        durationSec: 0.09,
+        type: 'sine',
+        volume: 0.06,
+      });
+    } else if (mood === 'happy') {
+      this.playShapedTone({
+        startFreq: 560,
+        endFreq: 680,
+        durationSec: 0.09,
+        type: 'sine',
+        volume: 0.06,
+      });
+    } else {
+      this.playShapedTone({
+        startFreq: 410,
+        endFreq: 350,
+        durationSec: 0.1,
+        type: 'sine',
+        volume: 0.055,
+      });
+    }
+  }
+
+  public playViewReturn(): void {
+    if (!this.cooldowns.canPlay('view_return', 120)) return;
+    this.playShapedTone({
+      startFreq: 470,
+      endFreq: 420,
+      durationSec: 0.08,
+      type: 'sine',
+      volume: 0.065,
+    });
+    this.playShapedTone({
+      startFreq: 392,
+      endFreq: 360,
+      durationSec: 0.09,
+      type: 'sine',
+      volume: 0.055,
+      delaySec: 0.055,
+    });
+  }
+
+  // =========================================================================
+  // FOOD PREPARATION CULINARY SOUNDS
+  // =========================================================================
+
+  public playPlatePlace(): void {
+    if (!this.cooldowns.canPlay('plate_place', 90)) return;
+    // Warm ceramic plate & banana leaf settle onto oak mat
+    this.playShapedTone({
+      startFreq: 260,
+      endFreq: 168,
+      durationSec: 0.095,
+      type: 'triangle',
+      volume: 0.11,
+    });
+    this.playFilteredNoise({
+      durationSec: 0.055,
+      filterType: 'bandpass',
+      frequency: 1100,
+      q: 1.8,
+      volume: 0.085,
+    });
+    this.playShapedTone({
+      startFreq: 520,
+      endFreq: 480,
+      durationSec: 0.07,
+      type: 'sine',
+      volume: 0.05,
+      delaySec: 0.025,
+    });
+  }
+
+  public playShellPlace(): void {
+    if (!this.cooldowns.canPlay('shell_place', 48)) return;
+    const v = this.cooldowns.nextVariant('shell_place', 4);
+    const pitch = [0.94, 1.0, 1.06, 0.98][v]!;
+
+    // Crisp hollow fried pastry puff landing on banana leaf
+    this.playShapedTone({
+      startFreq: 690 * pitch,
+      endFreq: 480 * pitch,
+      durationSec: 0.055,
+      type: 'triangle',
+      volume: 0.08,
+    });
+    this.playFilteredNoise({
+      durationSec: 0.042,
+      filterType: 'bandpass',
+      frequency: 2600 * pitch,
+      q: 2.6,
+      volume: 0.085,
+    });
+  }
+
+  public playShellCrack(): void {
+    if (!this.cooldowns.canPlay('shell_crack', 50)) return;
+    const v = this.cooldowns.nextVariant('shell_crack', 4);
+    const pitch = [0.95, 1.02, 1.08, 0.91][v]!;
+
+    // Crisp hollow crunch: layered filtered noise transients + delicate hollow pop
+    this.playFilteredNoise({
+      durationSec: 0.048,
+      filterType: 'bandpass',
+      frequency: 3100 * pitch,
+      q: 1.4,
+      volume: 0.15,
+    });
+    this.playFilteredNoise({
+      durationSec: 0.052,
+      filterType: 'highpass',
+      frequency: 2200 * pitch,
+      q: 1.0,
+      volume: 0.11,
+      delaySec: 0.024,
+    });
+    this.playShapedTone({
+      startFreq: 720 * pitch,
+      endFreq: 340 * pitch,
+      durationSec: 0.052,
+      type: 'triangle',
+      volume: 0.075,
+    });
+  }
+
+  public playScoopFill(): void {
+    if (!this.cooldowns.canPlay('scoop_fill', 50)) return;
+    const v = this.cooldowns.nextVariant('scoop_fill', 4);
+    const pitch = [0.96, 1.02, 1.06, 0.93][v]!;
+
+    // Soft hearty aloo & chola masala scoop plop into hollow shell
+    this.playShapedTone({
+      startFreq: 295 * pitch,
+      endFreq: 430 * pitch,
+      durationSec: 0.075,
+      type: 'sine',
+      volume: 0.095,
+    });
+    this.playFilteredNoise({
+      durationSec: 0.068,
+      filterType: 'bandpass',
+      frequency: 980 * pitch,
+      q: 1.7,
+      volume: 0.09,
+    });
+    this.playShapedTone({
+      startFreq: 470 * pitch,
+      endFreq: 390 * pitch,
+      durationSec: 0.065,
+      type: 'triangle',
+      volume: 0.06,
+      delaySec: 0.036,
+    });
+  }
+
+  public playGarnishSprinkle(garnish?: GarnishType, isExtraSpicy = false): void {
+    if (!this.cooldowns.canPlay('garnish_sprinkle', 45)) return;
+    const v = this.cooldowns.nextVariant('garnish_sprinkle', 4);
+    const pitch = [0.95, 1.0, 1.06, 0.98][v]!;
+
+    if (garnish === 'bhaja_masala' || garnish === 'black_salt') {
+      // Fine dry spice / salt shaker cascade
+      this.playFilteredNoise({
+        durationSec: 0.085,
+        filterType: 'highpass',
+        frequency: 4200 * pitch,
+        q: 0.9,
+        volume: 0.095,
+      });
+      this.playFilteredNoise({
+        durationSec: 0.065,
+        filterType: 'bandpass',
+        frequency: 5200 * pitch,
+        q: 1.6,
+        volume: 0.075,
+        delaySec: 0.045,
+      });
+      return;
+    }
+
+    if (garnish === 'cilantro') {
+      // Soft fresh leafy brush & flutter
+      this.playFilteredNoise({
+        durationSec: 0.065,
+        filterType: 'bandpass',
+        frequency: 2700 * pitch,
+        q: 2.0,
+        volume: 0.085,
+      });
+      this.playShapedTone({
+        startFreq: 740 * pitch,
+        endFreq: 860 * pitch,
+        durationSec: 0.048,
+        type: 'sine',
+        volume: 0.04,
+        delaySec: 0.02,
+      });
+      return;
+    }
+
+    if (garnish === 'chili') {
+      // Crisp fresh green chili chop sprinkle (with energetic second accent on 2x)
+      this.playFilteredNoise({
+        durationSec: 0.046,
+        filterType: 'bandpass',
+        frequency: 3400 * pitch,
+        q: 2.2,
+        volume: 0.095,
+      });
+      this.playShapedTone({
+        startFreq: (isExtraSpicy ? 940 : 800) * pitch,
+        endFreq: (isExtraSpicy ? 1160 : 920) * pitch,
+        durationSec: 0.052,
+        type: 'triangle',
+        volume: 0.055,
+      });
+      if (isExtraSpicy) {
+        this.playShapedTone({
+          startFreq: 1120 * pitch,
+          endFreq: 1320 * pitch,
+          durationSec: 0.06,
+          type: 'sine',
+          volume: 0.055,
+          delaySec: 0.042,
+        });
+      }
+      return;
+    }
+
+    if (garnish === 'boiled_egg') {
+      // Soft fluffy grated egg shower
+      this.playFilteredNoise({
+        durationSec: 0.075,
+        filterType: 'bandpass',
+        frequency: 2200 * pitch,
+        q: 1.5,
+        volume: 0.08,
+      });
+      this.playShapedTone({
+        startFreq: 540 * pitch,
+        endFreq: 640 * pitch,
+        durationSec: 0.055,
+        type: 'sine',
+        volume: 0.05,
+      });
+      return;
+    }
+
+    if (garnish === 'mustard_oil') {
+      // Silky golden oil drizzle droplets
+      this.playFilteredNoise({
+        durationSec: 0.08,
+        filterType: 'bandpass',
+        frequency: 1750 * pitch,
+        q: 2.8,
+        volume: 0.075,
+      });
+      this.playShapedTone({
+        startFreq: 620 * pitch,
+        endFreq: 780 * pitch,
+        durationSec: 0.065,
+        type: 'sine',
+        volume: 0.055,
+      });
+      return;
+    }
+
+    if (garnish === 'naga_chili') {
+      // Bold fiery Sylheti Naga sizzle pop
+      this.playFilteredNoise({
+        durationSec: 0.07,
+        filterType: 'highpass',
+        frequency: 3600 * pitch,
+        q: 1.6,
+        volume: 0.105,
+      });
+      this.playShapedTone({
+        startFreq: 960 * pitch,
+        endFreq: 1280 * pitch,
+        durationSec: 0.07,
+        type: 'triangle',
+        volume: 0.065,
+      });
+      this.playShapedTone({
+        startFreq: 1240 * pitch,
+        endFreq: 1460 * pitch,
+        durationSec: 0.055,
+        type: 'sine',
+        volume: 0.05,
+        delaySec: 0.04,
+      });
+      return;
+    }
+
+    // Default / diced red onion crisp scatter
+    this.playFilteredNoise({
+      durationSec: 0.048,
+      filterType: 'bandpass',
+      frequency: 3000 * pitch,
+      q: 2.4,
+      volume: 0.09,
+    });
+    this.playShapedTone({
+      startFreq: 760 * pitch,
+      endFreq: 680 * pitch,
+      durationSec: 0.042,
+      type: 'sine',
+      volume: 0.045,
+    });
+    this.playFilteredNoise({
+      durationSec: 0.036,
+      filterType: 'bandpass',
+      frequency: 3600 * pitch,
+      q: 2.5,
+      volume: 0.065,
+      delaySec: 0.035,
+    });
+  }
+
+  public playTokPour(isExtra = false): void {
+    if (!this.cooldowns.canPlay('tok_pour', 120)) return;
+    const v = this.cooldowns.nextVariant('tok_pour', 3);
+    const pitch = [0.97, 1.0, 1.04][v]!;
+
+    // Continuous amber tamarind liquid splash + rising resonant droplet glugs
+    this.playFilteredNoise({
+      durationSec: isExtra ? 0.22 : 0.17,
+      filterType: 'bandpass',
+      frequency: (isExtra ? 1450 : 1250) * pitch,
+      q: 2.6,
+      volume: 0.105,
+    });
+    this.playShapedTone({
+      startFreq: 380 * pitch,
+      endFreq: 540 * pitch,
+      durationSec: 0.08,
+      type: 'sine',
+      volume: 0.07,
+      delaySec: 0.015,
+    });
+    this.playShapedTone({
+      startFreq: 490 * pitch,
+      endFreq: 670 * pitch,
+      durationSec: 0.085,
+      type: 'sine',
+      volume: 0.075,
+      delaySec: 0.075,
+    });
+    if (isExtra) {
+      this.playShapedTone({
+        startFreq: 610 * pitch,
+        endFreq: 810 * pitch,
+        durationSec: 0.095,
+        type: 'sine',
+        volume: 0.07,
+        delaySec: 0.135,
+      });
+    }
+  }
+
+  public playTokInfusion(addition: TokAdditionType): void {
+    if (!this.cooldowns.canPlay('tok_infusion', 110)) return;
+    if (addition === 'lime') {
+      // Bright zesty citrus squeeze spritz
+      this.playFilteredNoise({
+        durationSec: 0.13,
+        filterType: 'highpass',
+        frequency: 3300,
+        q: 1.2,
+        volume: 0.105,
+      });
+      this.playShapedTone({
+        startFreq: 740,
+        endFreq: 980,
+        durationSec: 0.085,
+        type: 'sine',
+        volume: 0.06,
+        delaySec: 0.03,
+      });
+      return;
+    }
+
+    if (addition === 'fresh_mint') {
+      // Crisp leafy flutter + cool splash
+      this.playFilteredNoise({
+        durationSec: 0.09,
+        filterType: 'bandpass',
+        frequency: 2600,
+        q: 2.1,
+        volume: 0.085,
+      });
+      this.playShapedTone({
+        startFreq: 580,
+        endFreq: 760,
+        durationSec: 0.09,
+        type: 'sine',
+        volume: 0.065,
+        delaySec: 0.035,
+      });
+      return;
+    }
+
+    // Khejur Gur: warm velvety molasses swirl
+    this.playShapedTone({
+      startFreq: 320,
+      endFreq: 460,
+      durationSec: 0.13,
+      type: 'sine',
+      volume: 0.08,
+    });
+    this.playShapedTone({
+      startFreq: 440,
+      endFreq: 590,
+      durationSec: 0.11,
+      type: 'triangle',
+      volume: 0.065,
+      delaySec: 0.07,
+    });
+  }
+
+  public playOrderReady(): void {
+    if (!this.cooldowns.canPlay('order_ready', 600)) return;
+    // Gentle warm two-note kitchen chime signifying the plate matches the full order
+    this.playShapedTone({
+      startFreq: 659.25,
+      endFreq: 659.25,
+      durationSec: 0.11,
+      type: 'sine',
+      volume: 0.065,
+    });
+    this.playShapedTone({
+      startFreq: 880.0,
+      endFreq: 880.0,
+      durationSec: 0.16,
+      type: 'triangle',
+      volume: 0.065,
+      delaySec: 0.075,
+    });
+  }
+
+  public playTrashClear(): void {
+    if (!this.cooldowns.canPlay('trash_clear', 90)) return;
+    // Soft papery bin drop thud (replaces harsh sawtooth)
+    this.playFilteredNoise({
+      durationSec: 0.095,
+      filterType: 'lowpass',
+      frequency: 720,
+      q: 1.1,
+      volume: 0.11,
+    });
+    this.playShapedTone({
+      startFreq: 240,
+      endFreq: 145,
+      durationSec: 0.105,
+      type: 'triangle',
+      volume: 0.075,
+      delaySec: 0.015,
+    });
+  }
+
+  // =========================================================================
+  // SERVING, HANDOFF & OUTCOME SOUNDS
+  // =========================================================================
+
+  public playPlatePickup(): void {
+    if (!this.cooldowns.canPlay('plate_pickup', 90)) return;
+    this.playShapedTone({
+      startFreq: 420,
+      endFreq: 560,
+      durationSec: 0.065,
+      type: 'triangle',
+      volume: 0.075,
+    });
+    this.playFilteredNoise({
+      durationSec: 0.04,
+      filterType: 'bandpass',
+      frequency: 1600,
+      q: 2.0,
+      volume: 0.055,
+    });
+  }
+
+  public playPlateSetDown(): void {
+    if (!this.cooldowns.canPlay('plate_setdown', 90)) return;
+    this.playShapedTone({
+      startFreq: 310,
+      endFreq: 215,
+      durationSec: 0.08,
+      type: 'triangle',
+      volume: 0.085,
+    });
+    this.playFilteredNoise({
+      durationSec: 0.042,
+      filterType: 'bandpass',
+      frequency: 1200,
+      q: 1.8,
+      volume: 0.065,
+    });
+  }
+
+  public playPlateHandoff(): void {
+    if (!this.cooldowns.canPlay('plate_handoff', 140)) return;
+    this.playShapedTone({
+      startFreq: 440,
+      endFreq: 520,
+      durationSec: 0.08,
+      type: 'triangle',
+      volume: 0.075,
+    });
+    this.playShapedTone({
+      startFreq: 587.33,
+      endFreq: 659.25,
+      durationSec: 0.11,
+      type: 'sine',
+      volume: 0.07,
+      delaySec: 0.05,
+    });
+  }
+
+  public playServeComplete(isPerfect: boolean, hasTip = false): void {
+    if (!this.cooldowns.canPlay('serve_complete', 240)) return;
+    if (isPerfect) {
+      // Warm ascending Bengali-cafe chime triad
+      this.playShapedTone({
+        startFreq: 523.25,
+        endFreq: 523.25,
+        durationSec: 0.12,
+        type: 'triangle',
+        volume: 0.09,
+      });
+      this.playShapedTone({
+        startFreq: 659.25,
+        endFreq: 659.25,
+        durationSec: 0.13,
+        type: 'triangle',
+        volume: 0.09,
+        delaySec: 0.075,
+      });
+      this.playShapedTone({
+        startFreq: 783.99,
+        endFreq: 783.99,
+        durationSec: 0.2,
+        type: 'triangle',
+        volume: 0.095,
+        delaySec: 0.15,
+      });
+      this.playShapedTone({
+        startFreq: 1046.5,
+        endFreq: 1046.5,
+        durationSec: 0.22,
+        type: 'sine',
+        volume: 0.055,
+        delaySec: 0.16,
+      });
+    } else {
+      // Warm polite two-note completion cadence for 'good' partial match
+      this.playShapedTone({
+        startFreq: 440,
+        endFreq: 440,
+        durationSec: 0.1,
+        type: 'triangle',
+        volume: 0.08,
+      });
+      this.playShapedTone({
+        startFreq: 554.37,
+        endFreq: 554.37,
+        durationSec: 0.15,
+        type: 'sine',
+        volume: 0.075,
+        delaySec: 0.08,
+      });
+    }
+
+    if (hasTip) {
+      // Delicate coin clink landing in tip jar
+      this.playShapedTone({
+        startFreq: 1760,
+        endFreq: 1920,
+        durationSec: 0.07,
+        type: 'sine',
+        volume: 0.042,
+        delaySec: isPerfect ? 0.24 : 0.16,
+      });
+      this.playShapedTone({
+        startFreq: 2349,
+        endFreq: 2349,
+        durationSec: 0.09,
+        type: 'sine',
+        volume: 0.036,
+        delaySec: isPerfect ? 0.28 : 0.2,
+      });
+    }
+  }
+
+  public playOrderDisappointed(): void {
+    if (!this.cooldowns.canPlay('order_disappointed', 240)) return;
+    // Gentle empathetic descending warm notes — informative, never harsh
+    this.playShapedTone({
+      startFreq: 370,
+      endFreq: 345,
+      durationSec: 0.12,
+      type: 'triangle',
+      volume: 0.075,
+    });
+    this.playShapedTone({
+      startFreq: 295,
+      endFreq: 265,
+      durationSec: 0.17,
+      type: 'sine',
+      volume: 0.07,
+      delaySec: 0.1,
+    });
+  }
+
+  public playDoorChime(): void {
+    if (!this.cooldowns.canPlay('door_chime', 250)) return;
+    this.playShapedTone({
+      startFreq: 740,
+      endFreq: 740,
+      durationSec: 0.1,
+      type: 'sine',
+      volume: 0.06,
+    });
+    this.playShapedTone({
+      startFreq: 987.77,
+      endFreq: 987.77,
+      durationSec: 0.15,
+      type: 'sine',
+      volume: 0.055,
+      delaySec: 0.07,
+    });
+  }
+
+  public playShopOpen(): void {
+    if (!this.cooldowns.canPlay('shop_open', 250)) return;
+    this.playShapedTone({
+      startFreq: 523.25,
+      endFreq: 523.25,
+      durationSec: 0.1,
+      type: 'triangle',
+      volume: 0.07,
+    });
+    this.playShapedTone({
+      startFreq: 659.25,
+      endFreq: 659.25,
+      durationSec: 0.11,
+      type: 'triangle',
+      volume: 0.07,
+      delaySec: 0.07,
+    });
+    this.playShapedTone({
+      startFreq: 783.99,
+      endFreq: 783.99,
+      durationSec: 0.16,
+      type: 'sine',
+      volume: 0.065,
+      delaySec: 0.14,
+    });
+  }
+
+  public playClosingBell(): void {
+    if (!this.cooldowns.canPlay('closing_bell', 400)) return;
+    this.playShapedTone({
+      startFreq: 659.25,
+      endFreq: 659.25,
+      durationSec: 0.14,
+      type: 'sine',
+      volume: 0.065,
+    });
+    this.playShapedTone({
+      startFreq: 523.25,
+      endFreq: 523.25,
+      durationSec: 0.18,
+      type: 'sine',
+      volume: 0.06,
+      delaySec: 0.12,
+    });
+    this.playShapedTone({
+      startFreq: 392.0,
+      endFreq: 392.0,
+      durationSec: 0.24,
+      type: 'triangle',
+      volume: 0.055,
+      delaySec: 0.24,
+    });
+  }
+
+  public playReceiptPrint(): void {
+    if (!this.cooldowns.canPlay('receipt_print', 250)) return;
+    this.playFilteredNoise({
+      durationSec: 0.04,
+      filterType: 'bandpass',
+      frequency: 2400,
+      q: 1.5,
+      volume: 0.05,
+    });
+    this.playShapedTone({
+      startFreq: 640,
+      endFreq: 640,
+      durationSec: 0.04,
+      type: 'triangle',
+      volume: 0.045,
+    });
+    this.playShapedTone({
+      startFreq: 720,
+      endFreq: 720,
+      durationSec: 0.04,
+      type: 'triangle',
+      volume: 0.045,
+      delaySec: 0.05,
+    });
+    this.playShapedTone({
+      startFreq: 587.33,
+      endFreq: 587.33,
+      durationSec: 0.11,
+      type: 'sine',
+      volume: 0.065,
+      delaySec: 0.12,
+    });
+    this.playShapedTone({
+      startFreq: 880,
+      endFreq: 880,
+      durationSec: 0.14,
+      type: 'sine',
+      volume: 0.06,
+      delaySec: 0.2,
+    });
+  }
+
+  // =========================================================================
+  // LOW-LEVEL WEB AUDIO SYNTHESIS PRIMITIVES
+  // =========================================================================
+
   private ensureMusicBus(ctx: AudioContext): GainNode | null {
     if (!this.musicGainNode) {
       try {
@@ -106,7 +1035,54 @@ class UiSoundPlayer {
     return this.musicGainNode;
   }
 
-  private getContext(): AudioContext | null {
+  private ensureSfxBus(ctx: AudioContext): GainNode | null {
+    if (!this.sfxBusNode) {
+      try {
+        const gain = ctx.createGain();
+        gain.gain.setValueAtTime(1.0, ctx.currentTime);
+        if (typeof ctx.createDynamicsCompressor === 'function') {
+          const compressor = ctx.createDynamicsCompressor();
+          compressor.threshold.setValueAtTime(-12, ctx.currentTime);
+          compressor.knee.setValueAtTime(18, ctx.currentTime);
+          compressor.ratio.setValueAtTime(6, ctx.currentTime);
+          compressor.attack.setValueAtTime(0.004, ctx.currentTime);
+          compressor.release.setValueAtTime(0.09, ctx.currentTime);
+          gain.connect(compressor);
+          compressor.connect(ctx.destination);
+        } else {
+          gain.connect(ctx.destination);
+        }
+        this.sfxBusNode = gain;
+      } catch {
+        return null;
+      }
+    }
+    return this.sfxBusNode;
+  }
+
+  private ensureNoiseBuffer(ctx: AudioContext): AudioBuffer | null {
+    if (this.noiseBuffer && this.noiseBuffer.sampleRate === ctx.sampleRate) {
+      return this.noiseBuffer;
+    }
+    try {
+      const length = Math.floor(ctx.sampleRate * 0.45);
+      const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
+      const data = buffer.getChannelData(0);
+      // Warm slightly smoothed noise for natural organic food textures
+      let last = 0;
+      for (let i = 0; i < length; i += 1) {
+        const white = Math.random() * 2 - 1;
+        last = last * 0.25 + white * 0.75;
+        data[i] = last;
+      }
+      this.noiseBuffer = buffer;
+      return buffer;
+    } catch {
+      return null;
+    }
+  }
+
+  private getContext(allowResume = true): AudioContext | null {
     if (typeof window === 'undefined') {
       return null;
     }
@@ -128,148 +1104,114 @@ class UiSoundPlayer {
       }
     }
 
-    if (this.context.state === 'suspended') {
+    if (allowResume && this.context.state === 'suspended') {
       void this.context.resume().catch(() => {});
     }
 
     return this.context;
   }
 
-  public playTap(): void {
-    this.playTone(520, 0.06, 'triangle', 0.07);
-  }
-
-  public playOrderAccepted(): void {
-    this.playTone(523.25, 0.09, 'triangle', 0.08, 0);
-    this.playTone(659.25, 0.12, 'triangle', 0.08, 0.07);
-  }
-
-  public playViewReturn(): void {
-    this.playTone(460, 0.08, 'sine', 0.06, 0);
-    this.playTone(392, 0.09, 'sine', 0.05, 0.06);
-  }
-
-  public playPlatePlace(): void {
-    this.playTone(330, 0.07, 'triangle', 0.08, 0);
-    this.playTone(440, 0.09, 'sine', 0.06, 0.03);
-  }
-
-  public playShellPlace(): void {
-    this.playTone(620, 0.055, 'triangle', 0.065, 0);
-  }
-
-  public playShellCrack(): void {
-    this.playTone(860, 0.035, 'square', 0.04, 0);
-    this.playTone(540, 0.05, 'triangle', 0.05, 0.02);
-  }
-
-  public playScoopFill(): void {
-    this.playTone(380, 0.07, 'sine', 0.07, 0);
-    this.playTone(470, 0.07, 'triangle', 0.06, 0.04);
-  }
-
-  public playGarnishSprinkle(): void {
-    this.playTone(760, 0.04, 'sine', 0.045, 0);
-    this.playTone(920, 0.045, 'sine', 0.04, 0.035);
-  }
-
-  public playTokPour(): void {
-    this.playTone(420, 0.09, 'sine', 0.06, 0);
-    this.playTone(560, 0.1, 'sine', 0.065, 0.06);
-    this.playTone(660, 0.09, 'triangle', 0.05, 0.12);
-  }
-
-  public playTrashClear(): void {
-    this.playTone(300, 0.08, 'sawtooth', 0.035, 0);
-    this.playTone(210, 0.1, 'triangle', 0.045, 0.05);
-  }
-
-  public playServeComplete(isPerfect: boolean): void {
-    if (isPerfect) {
-      this.playTone(523.25, 0.1, 'triangle', 0.08, 0);
-      this.playTone(659.25, 0.1, 'triangle', 0.08, 0.08);
-      this.playTone(783.99, 0.16, 'triangle', 0.09, 0.16);
-    } else {
-      this.playTone(440, 0.09, 'triangle', 0.07, 0);
-      this.playTone(523.25, 0.12, 'triangle', 0.07, 0.08);
-    }
-  }
-
-  public playPlatePickup(): void {
-    this.playTone(490, 0.055, 'triangle', 0.065, 0);
-    this.playTone(640, 0.065, 'sine', 0.055, 0.03);
-  }
-
-  public playPlateHandoff(): void {
-    this.playTone(420, 0.07, 'triangle', 0.07, 0);
-    this.playTone(560, 0.09, 'sine', 0.065, 0.04);
-  }
-
-  public playOrderDisappointed(): void {
-    this.playTone(370, 0.11, 'triangle', 0.065, 0);
-    this.playTone(295, 0.15, 'sine', 0.06, 0.09);
-  }
-
-  public playDoorChime(): void {
-    this.playTone(740, 0.09, 'sine', 0.055, 0);
-    this.playTone(987.77, 0.14, 'sine', 0.05, 0.07);
-  }
-
-  public playShopOpen(): void {
-    this.playTone(523.25, 0.1, 'triangle', 0.065, 0);
-    this.playTone(659.25, 0.11, 'triangle', 0.065, 0.07);
-    this.playTone(783.99, 0.16, 'sine', 0.06, 0.14);
-  }
-
-  public playClosingBell(): void {
-    this.playTone(659.25, 0.14, 'sine', 0.06, 0);
-    this.playTone(523.25, 0.18, 'sine', 0.055, 0.12);
-    this.playTone(392.0, 0.24, 'triangle', 0.05, 0.24);
-  }
-
-  public playReceiptPrint(): void {
-    this.playTone(640, 0.04, 'triangle', 0.04, 0);
-    this.playTone(720, 0.04, 'triangle', 0.04, 0.05);
-    this.playTone(587.33, 0.11, 'sine', 0.06, 0.12);
-    this.playTone(880, 0.14, 'sine', 0.055, 0.2);
-  }
-
-  private playTone(
-    frequency: number,
-    durationSec: number,
-    type: OscillatorType,
-    volume: number,
-    delaySec = 0,
-  ): void {
+  private playShapedTone(opts: {
+    startFreq: number;
+    endFreq: number;
+    durationSec: number;
+    type: OscillatorType;
+    volume: number;
+    delaySec?: number;
+  }): void {
     const sfxScale = getEffectiveSfxGain(this.settings);
-    if (sfxScale <= 0.001) {
-      return;
-    }
+    if (sfxScale <= 0.001) return;
 
-    const ctx = this.getContext();
-    if (!ctx) {
-      return;
-    }
+    const ctx = this.getContext(true);
+    if (!ctx) return;
+    const bus = this.ensureSfxBus(ctx);
+    if (!bus) return;
 
-    const scaledVolume = Math.max(0.001, volume * sfxScale);
+    const scaledVolume = Math.max(0.001, Math.min(0.32, opts.volume * sfxScale));
+    const delaySec = opts.delaySec ?? 0;
 
     try {
       const startTime = ctx.currentTime + delaySec;
       const oscillator = ctx.createOscillator();
       const gain = ctx.createGain();
 
-      oscillator.type = type;
-      oscillator.frequency.setValueAtTime(frequency, startTime);
+      oscillator.type = opts.type;
+      oscillator.frequency.setValueAtTime(
+        Math.max(40, opts.startFreq),
+        startTime,
+      );
+      if (Math.abs(opts.endFreq - opts.startFreq) > 1) {
+        oscillator.frequency.exponentialRampToValueAtTime(
+          Math.max(40, opts.endFreq),
+          startTime + opts.durationSec,
+        );
+      }
 
-      gain.gain.setValueAtTime(0.001, startTime);
-      gain.gain.exponentialRampToValueAtTime(scaledVolume, startTime + 0.015);
-      gain.gain.exponentialRampToValueAtTime(0.0001, startTime + durationSec);
+      const attack = Math.min(0.012, opts.durationSec * 0.25);
+      gain.gain.setValueAtTime(0.0001, startTime);
+      gain.gain.linearRampToValueAtTime(scaledVolume, startTime + attack);
+      gain.gain.exponentialRampToValueAtTime(
+        0.0001,
+        startTime + opts.durationSec,
+      );
 
       oscillator.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(bus);
 
       oscillator.start(startTime);
-      oscillator.stop(startTime + durationSec + 0.02);
+      oscillator.stop(startTime + opts.durationSec + 0.02);
+    } catch {
+      // Ignore audio errors in headless or restricted environments
+    }
+  }
+
+  private playFilteredNoise(opts: {
+    durationSec: number;
+    filterType: BiquadFilterType;
+    frequency: number;
+    q: number;
+    volume: number;
+    delaySec?: number;
+  }): void {
+    const sfxScale = getEffectiveSfxGain(this.settings);
+    if (sfxScale <= 0.001) return;
+
+    const ctx = this.getContext(true);
+    if (!ctx) return;
+    const bus = this.ensureSfxBus(ctx);
+    const buffer = this.ensureNoiseBuffer(ctx);
+    if (!bus || !buffer) return;
+
+    const scaledVolume = Math.max(0.001, Math.min(0.32, opts.volume * sfxScale));
+    const delaySec = opts.delaySec ?? 0;
+
+    try {
+      const startTime = ctx.currentTime + delaySec;
+      const source = ctx.createBufferSource();
+      source.buffer = buffer;
+
+      const filter = ctx.createBiquadFilter();
+      filter.type = opts.filterType;
+      filter.frequency.setValueAtTime(opts.frequency, startTime);
+      filter.Q.setValueAtTime(opts.q, startTime);
+
+      const gain = ctx.createGain();
+      const attack = Math.min(0.008, opts.durationSec * 0.2);
+      gain.gain.setValueAtTime(0.0001, startTime);
+      gain.gain.linearRampToValueAtTime(scaledVolume, startTime + attack);
+      gain.gain.exponentialRampToValueAtTime(
+        0.0001,
+        startTime + opts.durationSec,
+      );
+
+      source.connect(filter);
+      filter.connect(gain);
+      gain.connect(bus);
+
+      // Slight random offset into cached noise buffer for natural variation
+      const maxOffset = Math.max(0, buffer.duration - opts.durationSec - 0.02);
+      const offset = maxOffset > 0 ? Math.random() * maxOffset : 0;
+      source.start(startTime, offset, opts.durationSec + 0.015);
     } catch {
       // Ignore audio errors in headless or restricted environments
     }

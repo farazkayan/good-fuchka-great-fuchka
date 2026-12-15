@@ -1,4 +1,5 @@
 import type { FuchkaOrderSpec, SpicePreference, TokPreference } from '../prep/recipes';
+import { resolveRecipeForOrderSpec } from '../prep/recipeCatalog';
 import type { PlayableIngredientId } from '../shop/shopTypes';
 import type { CustomerOrder } from '../types';
 import {
@@ -55,6 +56,10 @@ export function classifyOrderComplexity(spec: FuchkaOrderSpec): OrderComplexity 
   if (spec.tokLevel === 'extra') points += 1;
   if (spec.includeBhajaMasala) points += 1;
   if (spec.includeBlackSalt) points += 1;
+  if (spec.includeEgg) points += 1;
+  if (spec.includeMustardOil) points += 1;
+  if (spec.includeNagaChili) points += 1;
+  if (spec.includeLime || spec.includeMint || spec.includeKhejurGur) points += 1;
 
   if (points <= 1) return 'simple';
   if (points <= 3) return 'moderate';
@@ -126,6 +131,12 @@ export function generateOrderSpecForCustomer(
   const unlocked = options.unlockedIngredients ?? [];
   const hasBhaja = unlocked.includes('bhaja_masala');
   const hasSalt = unlocked.includes('black_salt');
+  const hasEgg = unlocked.includes('boiled_egg');
+  const hasMustard = unlocked.includes('mustard_oil');
+  const hasLime = unlocked.includes('lime');
+  const hasMint = unlocked.includes('fresh_mint');
+  const hasGur = unlocked.includes('khejur_gur');
+  const hasNaga = unlocked.includes('naga_chili');
 
   const safeDay = Math.max(1, Math.floor(dayNumber));
   const targetComplexity = selectTargetComplexity(safeDay, personality, rng);
@@ -144,6 +155,12 @@ export function generateOrderSpecForCustomer(
   let includeCilantro: boolean;
   let includeBhajaMasala = false;
   let includeBlackSalt = false;
+  let includeEgg = false;
+  let includeMustardOil = false;
+  let includeNagaChili = false;
+  let includeLime = false;
+  let includeMint = false;
+  let includeKhejurGur = false;
   let isUsualOrder = false;
 
   if (orderFavorite) {
@@ -159,10 +176,10 @@ export function generateOrderSpecForCustomer(
       includeCilantro = true;
     }
 
-    if (hasBhaja && (prefs.likesBhajaMasala ? rng() < 0.72 : rng() < 0.25)) {
+    if (hasBhaja && (prefs.likesBhajaMasala ? rng() < 0.65 : rng() < 0.2)) {
       includeBhajaMasala = true;
     }
-    if (hasSalt && (prefs.likesBlackSalt ? rng() < 0.7 : rng() < 0.22)) {
+    if (hasSalt && (prefs.likesBlackSalt ? rng() < 0.62 : rng() < 0.18)) {
       includeBlackSalt = true;
     }
   } else {
@@ -221,19 +238,113 @@ export function generateOrderSpecForCustomer(
     // Unlocked seasonings ONLY — never requested when locked
     const seasoningChance =
       targetComplexity === 'particular'
-        ? 0.65
+        ? 0.58
         : targetComplexity === 'moderate'
-          ? 0.48
-          : 0.3;
+          ? 0.42
+          : 0.25;
     if (hasBhaja && rng() < seasoningChance) {
       includeBhajaMasala = true;
     }
-    if (hasSalt && rng() < seasoningChance * 0.9) {
+    if (hasSalt && rng() < seasoningChance * 0.85) {
       includeBlackSalt = true;
     }
   }
 
-  const spec: FuchkaOrderSpec = {
+  // Unlocked specialty shell toppings (at most 1 hallmark topping per plate for culinary clarity)
+  const toppingCandidates: { id: 'egg' | 'mustard' | 'naga'; weight: number }[] = [];
+  if (hasEgg) {
+    toppingCandidates.push({ id: 'egg', weight: prefs.likesBoiledEgg ? 3.2 : 1.0 });
+  }
+  if (hasMustard) {
+    toppingCandidates.push({ id: 'mustard', weight: prefs.likesMustardOil ? 3.2 : 0.9 });
+  }
+  if (hasNaga && spiceLevel !== 'mild') {
+    toppingCandidates.push({
+      id: 'naga',
+      weight:
+        prefs.likesNagaChili || personality.spiceBias === 'spicy_preferred' ? 3.6 : 0.65,
+    });
+  }
+
+  if (toppingCandidates.length > 0) {
+    const specialtyToppingChance =
+      targetComplexity === 'particular'
+        ? 0.64
+        : targetComplexity === 'moderate'
+          ? 0.52
+          : 0.34;
+    if (rng() < specialtyToppingChance) {
+      const totalWeight = toppingCandidates.reduce((s, c) => s + c.weight, 0);
+      let pick = rng() * totalWeight;
+      let chosen = toppingCandidates[0]!;
+      for (const candidate of toppingCandidates) {
+        pick -= candidate.weight;
+        if (pick <= 0) {
+          chosen = candidate;
+          break;
+        }
+      }
+      if (chosen.id === 'egg') includeEgg = true;
+      else if (chosen.id === 'mustard') includeMustardOil = true;
+      else if (chosen.id === 'naga') includeNagaChili = true;
+    }
+  }
+
+  // Unlocked tok infusions (strictly at most 1 infusion per katori so flavours never clash)
+  const tokCandidates: { id: 'lime' | 'mint' | 'gur'; weight: number }[] = [];
+  if (hasLime) {
+    tokCandidates.push({ id: 'lime', weight: prefs.likesLime ? 3.2 : 1.0 });
+  }
+  if (hasMint) {
+    tokCandidates.push({ id: 'mint', weight: prefs.likesFreshMint ? 3.2 : 1.0 });
+  }
+  if (hasGur) {
+    tokCandidates.push({ id: 'gur', weight: prefs.likesKhejurGur ? 3.2 : 0.9 });
+  }
+
+  if (tokCandidates.length > 0) {
+    const tokInfusionChance =
+      targetComplexity === 'particular'
+        ? 0.6
+        : targetComplexity === 'moderate'
+          ? 0.48
+          : 0.32;
+    if (rng() < tokInfusionChance) {
+      const totalWeight = tokCandidates.reduce((s, c) => s + c.weight, 0);
+      let pick = rng() * totalWeight;
+      let chosen = tokCandidates[0]!;
+      for (const candidate of tokCandidates) {
+        pick -= candidate.weight;
+        if (pick <= 0) {
+          chosen = candidate;
+          break;
+        }
+      }
+      if (chosen.id === 'lime') includeLime = true;
+      else if (chosen.id === 'mint') includeMint = true;
+      else if (chosen.id === 'gur') includeKhejurGur = true;
+    }
+  }
+
+  // Keep total optional add-ons readable (max 3 extras per order)
+  let extraCount =
+    (includeBhajaMasala ? 1 : 0) +
+    (includeBlackSalt ? 1 : 0) +
+    (includeEgg ? 1 : 0) +
+    (includeMustardOil ? 1 : 0) +
+    (includeNagaChili ? 1 : 0) +
+    (includeLime ? 1 : 0) +
+    (includeMint ? 1 : 0) +
+    (includeKhejurGur ? 1 : 0);
+  if (extraCount > 3 && includeBlackSalt) {
+    includeBlackSalt = false;
+    extraCount -= 1;
+  }
+  if (extraCount > 3 && includeBhajaMasala) {
+    includeBhajaMasala = false;
+  }
+
+  const baseSpec: FuchkaOrderSpec = {
     dish: 'classic_fuchka',
     pieceCount,
     spiceLevel,
@@ -242,7 +353,19 @@ export function generateOrderSpecForCustomer(
     includeCilantro,
     ...(includeBhajaMasala ? { includeBhajaMasala: true } : {}),
     ...(includeBlackSalt ? { includeBlackSalt: true } : {}),
+    ...(includeEgg ? { includeEgg: true } : {}),
+    ...(includeMustardOil ? { includeMustardOil: true } : {}),
+    ...(includeNagaChili ? { includeNagaChili: true } : {}),
+    ...(includeLime ? { includeLime: true } : {}),
+    ...(includeMint ? { includeMint: true } : {}),
+    ...(includeKhejurGur ? { includeKhejurGur: true } : {}),
   };
+
+  const resolvedRecipe = resolveRecipeForOrderSpec(baseSpec);
+  const spec: FuchkaOrderSpec =
+    resolvedRecipe.id !== 'classic_fuchka'
+      ? { ...baseSpec, recipeId: resolvedRecipe.id }
+      : baseSpec;
 
   return {
     spec,
@@ -289,10 +412,17 @@ function describeGarnishNatural(spec: FuchkaOrderSpec): string {
 
 function describeSeasoningsNatural(spec: FuchkaOrderSpec): string {
   const parts: string[] = [];
+  if (spec.includeEgg) parts.push('grated boiled egg');
+  if (spec.includeMustardOil) parts.push('raw mustard oil');
+  if (spec.includeNagaChili) parts.push('Sylheti Naga chili');
   if (spec.includeBhajaMasala) parts.push('roasted Bhaja Masala');
   if (spec.includeBlackSalt) parts.push('a pinch of Bit Lobon');
+  if (spec.includeLime) parts.push('fresh lebu lime in the tok');
+  if (spec.includeMint) parts.push('fresh pudina mint in the tok');
+  if (spec.includeKhejurGur) parts.push('sweet khejur gur in the tok');
   if (parts.length === 0) return '';
-  return ` plus ${parts.join(' and ')}`;
+  if (parts.length === 1) return ` plus ${parts[0]}`;
+  return ` plus ${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`;
 }
 
 /**
@@ -302,6 +432,7 @@ export function formatOrderSummary(
   spec: FuchkaOrderSpec,
   isUsualOrder = false,
 ): string {
+  const recipe = resolveRecipeForOrderSpec(spec);
   const spiceTitle =
     spec.spiceLevel === 'spicy'
       ? 'Spicy'
@@ -309,21 +440,29 @@ export function formatOrderSummary(
         ? 'Mild'
         : 'Medium';
   const tokTitle = spec.tokLevel === 'extra' ? 'Extra Tok' : 'Regular Tok';
-  const parts: string[] = [
-    isUsualOrder ? 'The Usual' : 'Classic Fuchka',
-    `${spec.pieceCount} Pieces`,
-    spiceTitle,
-  ];
+  const title =
+    recipe.id !== 'classic_fuchka'
+      ? recipe.name
+      : isUsualOrder
+        ? 'The Usual'
+        : 'Classic Fuchka';
+  const parts: string[] = [title, `${spec.pieceCount} Pieces`, spiceTitle];
   if (!spec.includeOnion) parts.push('No Onions');
   if (!spec.includeCilantro) parts.push('No Cilantro');
   parts.push(tokTitle);
 
-  const seasonings: string[] = [];
-  if (spec.includeBhajaMasala) seasonings.push('Bhaja Masala');
-  if (spec.includeBlackSalt) seasonings.push('Bit Lobon');
+  const extras: string[] = [];
+  if (spec.includeEgg) extras.push('Grated Egg');
+  if (spec.includeMustardOil) extras.push('Mustard Oil');
+  if (spec.includeNagaChili) extras.push('Naga Chili');
+  if (spec.includeBhajaMasala) extras.push('Bhaja Masala');
+  if (spec.includeBlackSalt) extras.push('Bit Lobon');
+  if (spec.includeLime) extras.push('Lebu Lime');
+  if (spec.includeMint) extras.push('Pudina Mint');
+  if (spec.includeKhejurGur) extras.push('Khejur Gur');
 
   const base = parts.join(' · ');
-  return seasonings.length > 0 ? `${base} + ${seasonings.join(' & ')}` : base;
+  return extras.length > 0 ? `${base} + ${extras.join(' & ')}` : base;
 }
 
 /**
@@ -347,10 +486,18 @@ export function buildClarificationDialogue(spec: FuchkaOrderSpec): string {
       : 'regular (1×) tamarind tok';
 
   const extras: string[] = [];
+  if (spec.includeEgg) extras.push('grated boiled egg on every shell');
+  if (spec.includeMustardOil) extras.push('raw mustard oil drizzle');
+  if (spec.includeNagaChili) extras.push('Sylheti Naga chili');
   if (spec.includeBhajaMasala) extras.push('roasted Bhaja Masala');
   if (spec.includeBlackSalt) extras.push('a pinch of Bit Lobon');
+  if (spec.includeLime) extras.push('fresh lebu lime squeezed into the tok');
+  if (spec.includeMint) extras.push('fresh pudina mint steeped in the tok');
+  if (spec.includeKhejurGur) extras.push('sweet khejur gur swirled into the tok');
   const extraClause =
-    extras.length > 0 ? ` Don't forget ${extras.join(' and ')}!` : '';
+    extras.length > 0
+      ? ` Don't forget ${extras.length === 1 ? extras[0] : `${extras.slice(0, -1).join(', ')} and ${extras[extras.length - 1]}`}!`
+      : '';
 
   return `${capPiece} crispy shells with Aloo & Chola, ${onionPart}, ${cilantroPart}, ${spicePart}, and ${tokPart}.${extraClause}`;
 }
@@ -373,8 +520,11 @@ export function buildRequestDialogue(params: {
   const tokDesc = describeTokNatural(spec.tokLevel, rng);
   const garnishDesc = describeGarnishNatural(spec);
   const seasoningDesc = describeSeasoningsNatural(spec);
+  const recipe = resolveRecipeForOrderSpec(spec);
+  const dishName =
+    recipe.id !== 'classic_fuchka' ? recipe.name : 'fuchka';
 
-  const coreOrder = `${pieceWord} fuchka, ${spiceDesc}, ${garnishDesc}, and ${tokDesc}${seasoningDesc}`;
+  const coreOrder = `${pieceWord} ${dishName}, ${spiceDesc}, ${garnishDesc}, and ${tokDesc}${seasoningDesc}`;
 
   if (isReturning && isUsualOrder) {
     switch (personality.dialogueStyle) {

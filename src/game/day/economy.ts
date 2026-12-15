@@ -6,7 +6,13 @@ export type IngredientExpenseType =
   | 'chili'
   | 'tok_pour'
   | 'bhaja_masala'
-  | 'black_salt';
+  | 'black_salt'
+  | 'boiled_egg'
+  | 'mustard_oil'
+  | 'lime'
+  | 'fresh_mint'
+  | 'khejur_gur'
+  | 'naga_chili';
 
 export const CURRENCY_SYMBOL = '৳';
 
@@ -24,6 +30,12 @@ export const INGREDIENT_UNIT_COSTS: Readonly<Record<IngredientExpenseType, numbe
   tok_pour: 0.25,
   bhaja_masala: 0.1,
   black_salt: 0.08,
+  boiled_egg: 0.24,
+  mustard_oil: 0.12,
+  lime: 0.12,
+  fresh_mint: 0.14,
+  khejur_gur: 0.16,
+  naga_chili: 0.2,
 };
 
 /** Fixed daily operating rent settled exactly once when closing the shop. */

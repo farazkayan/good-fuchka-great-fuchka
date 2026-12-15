@@ -21,6 +21,12 @@ import type {
   MyPadAppId,
 } from '../mypad/mypadTypes';
 import { calculateReviewSummary } from '../mypad/reviews';
+import {
+  FUCHKA_RECIPE_CATALOG,
+  getUnlockedRecipes,
+  isRecipeUnlocked,
+} from '../prep/recipeCatalog';
+import { INGREDIENT_CATALOG_BY_ID } from '../shop/ingredientCatalog';
 import type { RestaurantState } from '../types';
 import { uiSound } from '../utils/audio';
 
@@ -69,6 +75,7 @@ export class MyPadOverlay {
   private achievementCategory: AchievementCategoryId = 'journey';
   private reviewsPage = 0;
   private neighbourhoodPage = 0;
+  private recipesPage = 0;
   private currentState: RestaurantState | null = null;
 
   public constructor(scene: Phaser.Scene, callbacks: MyPadOverlayCallbacks) {
@@ -260,6 +267,7 @@ export class MyPadOverlay {
     this.activeView = initialView;
     this.reviewsPage = 0;
     this.neighbourhoodPage = 0;
+    this.recipesPage = 0;
     this.render(state);
     this.root.setVisible(true);
   }
@@ -310,6 +318,7 @@ export class MyPadOverlay {
       achievements: 'ACHIEVEMENTS',
       reviews: 'CUSTOMER REVIEWS',
       neighbourhood: 'NEIGHBOURHOOD',
+      recipes: 'RECIPE BOOK',
     };
     this.statusTitleText.setText(titles[this.activeView]);
 
@@ -328,6 +337,9 @@ export class MyPadOverlay {
         break;
       case 'neighbourhood':
         this.renderNeighbourhoodApp(state);
+        break;
+      case 'recipes':
+        this.renderRecipesApp(state);
         break;
     }
   }
@@ -386,10 +398,17 @@ export class MyPadOverlay {
         bevel: 0x588a56,
         badge: badges.neighbourhood,
       },
+      {
+        id: 'recipes',
+        label: 'Recipe Book',
+        face: 0xe8a45c,
+        bevel: 0xc27a34,
+        badge: 0,
+      },
     ];
 
-    const iconSize = 122;
-    const gap = 42;
+    const iconSize = 108;
+    const gap = 26;
     const totalW = apps.length * iconSize + (apps.length - 1) * gap;
     const startX = SCREEN_X + Math.round((SCREEN_W - totalW) / 2) + iconSize / 2;
     const rowY = SCREEN_Y + 216;
@@ -402,29 +421,32 @@ export class MyPadOverlay {
 
     // Bottom cozy restaurant status strip inside the launcher
     const revSummary = calculateReviewSummary(state.mypadProgress.reviews);
+    const unlockedRecipes = getUnlockedRecipes(
+      state.shopProgress.unlockedIngredients,
+    );
     const metCount = Object.values(state.customerRecords).filter(
       (r) => r.visitCount > 0,
     ).length;
     const stripY = SCREEN_Y + SCREEN_H - 54;
     const stripG = this.scene.add.graphics();
     stripG.fillStyle(0xf3e5d4, 0.95);
-    stripG.fillRoundedRect(SCREEN_X + 36, stripY - 22, SCREEN_W - 72, 44, 12);
+    stripG.fillRoundedRect(SCREEN_X + 26, stripY - 22, SCREEN_W - 52, 44, 12);
     stripG.lineStyle(2, COLORS.PLUM_INK, 0.55);
-    stripG.strokeRoundedRect(SCREEN_X + 36, stripY - 22, SCREEN_W - 72, 44, 12);
+    stripG.strokeRoundedRect(SCREEN_X + 26, stripY - 22, SCREEN_W - 52, 44, 12);
 
     const ratingStr =
       revSummary.totalReviews > 0
         ? `★ ${revSummary.averageRating.toFixed(1)} (${revSummary.totalReviews})`
-        : '★ No reviews yet';
+        : '★ No reviews';
 
     const stripTxt = this.scene.add
       .text(
         cx,
         stripY,
-        `Balance: ${formatTaka(state.money)}   ·   ${ratingStr}   ·   Regulars Met: ${metCount}/${CUSTOMER_ROSTER.length}`,
+        `${formatTaka(state.money)}  ·  ${ratingStr}  ·  Recipes: ${unlockedRecipes.length}/${FUCHKA_RECIPE_CATALOG.length}  ·  Guests: ${metCount}/${CUSTOMER_ROSTER.length}`,
         {
           fontFamily: FONTS.UI,
-          fontSize: '14px',
+          fontSize: '13.5px',
           fontStyle: '700',
           color: COLORS.PLUM_INK_HEX,
           resolution: TEXT_RESOLUTION,
@@ -450,20 +472,20 @@ export class MyPadOverlay {
     const hs = size / 2;
     const bg = this.scene.add.graphics();
     bg.fillStyle(COLORS.PLUM_INK, 0.18);
-    bg.fillRoundedRect(-hs + 3, -hs + 6, size, size, 24);
+    bg.fillRoundedRect(-hs + 3, -hs + 6, size, size, 22);
     bg.fillStyle(app.bevel, 1);
-    bg.fillRoundedRect(-hs, -hs, size, size, 24);
+    bg.fillRoundedRect(-hs, -hs, size, size, 22);
     bg.fillStyle(app.face, 1);
-    bg.fillRoundedRect(-hs, -hs, size, size - 8, 24);
+    bg.fillRoundedRect(-hs, -hs, size, size - 8, 22);
     bg.lineStyle(3.2, COLORS.PLUM_INK, 1);
-    bg.strokeRoundedRect(-hs, -hs, size, size, 24);
+    bg.strokeRoundedRect(-hs, -hs, size, size, 22);
 
     const icon = this.drawAppIconArt(app.id);
 
     const label = this.scene.add
-      .text(0, hs + 24, app.label, {
+      .text(0, hs + 22, app.label, {
         fontFamily: FONTS.TITLE,
-        fontSize: '16.5px',
+        fontSize: '15px',
         fontStyle: 'bold',
         color: COLORS.PLUM_INK_HEX,
         resolution: TEXT_RESOLUTION,
@@ -540,7 +562,7 @@ export class MyPadOverlay {
       g.slice(2, -4, 24, Phaser.Math.DegToRad(-90), Phaser.Math.DegToRad(10), false);
       g.fillPath();
       g.strokePath();
-    } else {
+    } else if (id === 'neighbourhood') {
       // Cozy cafe neighbourhood silhouettes
       g.fillStyle(0xfffdf8, 1);
       g.fillCircle(-14, -12, 12);
@@ -552,6 +574,22 @@ export class MyPadOverlay {
       g.strokeCircle(14, -12, 12);
       g.strokeRoundedRect(-28, 4, 28, 22, 9);
       g.strokeRoundedRect(0, 4, 28, 22, 9);
+    } else {
+      // Hand-drawn open Bengali Fuchka Recipe Book icon
+      g.fillStyle(0xfffdf8, 1);
+      g.fillRoundedRect(-27, -22, 27, 40, 6);
+      g.fillRoundedRect(0, -22, 27, 40, 6);
+      g.lineStyle(2.4, COLORS.PLUM_INK, 1);
+      g.strokeRoundedRect(-27, -22, 27, 40, 6);
+      g.strokeRoundedRect(0, -22, 27, 40, 6);
+      g.lineStyle(1.8, 0xb8764a, 0.85);
+      g.lineBetween(-21, -11, -6, -11);
+      g.lineBetween(-21, -2, -6, -2);
+      g.lineBetween(-21, 7, -9, 7);
+      g.lineBetween(6, -11, 21, -11);
+      g.lineBetween(6, -2, 21, -2);
+      g.fillStyle(0xd9453c, 1);
+      g.fillTriangle(11, 14, 19, 14, 15, 25);
     }
     return g;
   }
@@ -1246,6 +1284,170 @@ export class MyPadOverlay {
         totalPages,
         (next) => {
           this.neighbourhoodPage = next;
+          this.render(state);
+        },
+      );
+    }
+  }
+
+  // =========================================================================
+  // APP 5: RECIPE BOOK (Curated Bengali Fuchka Menu & Flavour Progression)
+  // =========================================================================
+  private renderRecipesApp(state: RestaurantState): void {
+    const unlockedIds = state.shopProgress.unlockedIngredients;
+    const unlockedList = getUnlockedRecipes(unlockedIds);
+
+    const header = this.scene.add
+      .text(
+        SCREEN_X + 24,
+        SCREEN_Y + STATUS_H + 20,
+        `Menu Recipes Unlocked: ${unlockedList.length} / ${FUCHKA_RECIPE_CATALOG.length} · Unlock ingredients in the After-Hours Shop`,
+        {
+          fontFamily: FONTS.UI,
+          fontSize: '13px',
+          fontStyle: '700',
+          color: MUTED_INK,
+          resolution: TEXT_RESOLUTION,
+        },
+      )
+      .setOrigin(0, 0.5);
+    this.screenContent.add(header);
+
+    const perPage = 4;
+    const totalPages = Math.max(1, Math.ceil(FUCHKA_RECIPE_CATALOG.length / perPage));
+    this.recipesPage = Math.max(0, Math.min(totalPages - 1, this.recipesPage));
+    const slice = FUCHKA_RECIPE_CATALOG.slice(
+      this.recipesPage * perPage,
+      this.recipesPage * perPage + perPage,
+    );
+
+    const cardW = 348;
+    const cardH = 180;
+    const gapX = 14;
+    const gapY = 14;
+    const startX = SCREEN_X + 24;
+    const startY = SCREEN_Y + STATUS_H + 40;
+
+    slice.forEach((recipe, idx) => {
+      const col = idx % 2;
+      const row = Math.floor(idx / 2);
+      const x = startX + col * (cardW + gapX);
+      const y = startY + row * (cardH + gapY);
+      const unlocked = isRecipeUnlocked(recipe.id, unlockedIds);
+      const keyDef = recipe.keyIngredient
+        ? INGREDIENT_CATALOG_BY_ID[recipe.keyIngredient]
+        : null;
+
+      const g = this.scene.add.graphics();
+      g.fillStyle(COLORS.PLUM_INK, 0.1);
+      g.fillRoundedRect(x + 2, y + 4, cardW, cardH, 12);
+      g.fillStyle(unlocked ? 0xfffdf8 : 0xf2e9df, 1);
+      g.fillRoundedRect(x, y, cardW, cardH, 12);
+      // Left culinary flavour stripe
+      g.fillStyle(unlocked ? recipe.accentColor : 0xcab8ab, 1);
+      g.fillRoundedRect(x, y, 10, cardH, { tl: 12, bl: 12, tr: 0, br: 0 });
+      g.lineStyle(2.2, COLORS.PLUM_INK, unlocked ? 0.92 : 0.55);
+      g.strokeRoundedRect(x, y, cardW, cardH, 12);
+
+      // Status pill top-right
+      const statusText = unlocked
+        ? recipe.menuBonus > 0
+          ? `+${formatTaka(recipe.menuBonus)}`
+          : 'CLASSIC'
+        : `DAY ${keyDef?.unlockRequirement?.minDay ?? 2}`;
+      const pillW = 76;
+      g.fillStyle(unlocked ? 0x62964a : 0x8b7274, 1);
+      g.fillRoundedRect(x + cardW - pillW - 10, y + 10, pillW, 22, 8);
+      g.lineStyle(1.6, COLORS.PLUM_INK, 0.9);
+      g.strokeRoundedRect(x + cardW - pillW - 10, y + 10, pillW, 22, 8);
+      this.screenContent.add(g);
+
+      const statusLbl = this.scene.add
+        .text(x + cardW - pillW / 2 - 10, y + 21, statusText, {
+          fontFamily: FONTS.TITLE,
+          fontSize: '11px',
+          fontStyle: 'bold',
+          color: '#FFFDF7',
+          resolution: TEXT_RESOLUTION,
+        })
+        .setOrigin(0.5);
+
+      const title = this.scene.add
+        .text(x + 22, y + 20, recipe.name, {
+          fontFamily: FONTS.TITLE,
+          fontSize: '16.5px',
+          fontStyle: 'bold',
+          color: unlocked ? COLORS.PLUM_INK_HEX : '#745B5D',
+          resolution: TEXT_RESOLUTION,
+        })
+        .setOrigin(0, 0.5);
+
+      const subtitle = this.scene.add
+        .text(x + 22, y + 39, recipe.bengaliSubtitle, {
+          fontFamily: FONTS.UI,
+          fontSize: '11.5px',
+          fontStyle: '700',
+          color: unlocked ? '#9D5A28' : '#8C7274',
+          resolution: TEXT_RESOLUTION,
+        })
+        .setOrigin(0, 0.5);
+
+      const desc = this.scene.add
+        .text(x + 22, y + 54, recipe.description, {
+          fontFamily: FONTS.UI,
+          fontSize: '11.5px',
+          fontStyle: '600',
+          color: MUTED_INK,
+          wordWrap: { width: cardW - 36 },
+          lineSpacing: 2,
+          resolution: TEXT_RESOLUTION,
+        })
+        .setOrigin(0, 0);
+
+      const prepLine = this.scene.add
+        .text(
+          x + 22,
+          y + 124,
+          unlocked
+            ? `Prep: ${recipe.prepSummary}`
+            : `Unlock: ${keyDef?.name ?? 'Specialty Ingredient'} (${formatTaka(keyDef?.unlockCost ?? 20)})`,
+          {
+            fontFamily: FONTS.UI,
+            fontSize: '11px',
+            fontStyle: '800',
+            color: unlocked ? COLORS.PLUM_INK_HEX : '#8B4F3A',
+            wordWrap: { width: cardW - 34 },
+            resolution: TEXT_RESOLUTION,
+          },
+        )
+        .setOrigin(0, 0.5);
+
+      const tagsTxt = this.scene.add
+        .text(
+          x + 22,
+          y + 157,
+          `Flavour: ${recipe.flavourTags.join(' · ')}`,
+          {
+            fontFamily: FONTS.UI,
+            fontSize: '11px',
+            fontStyle: '700',
+            color: unlocked ? INCOME_GREEN : '#8C7274',
+            resolution: TEXT_RESOLUTION,
+          },
+        )
+        .setOrigin(0, 0.5);
+
+      this.screenContent.add([statusLbl, title, subtitle, desc, prepLine, tagsTxt]);
+    });
+
+    if (totalPages > 1) {
+      this.renderCompactPager(
+        SCREEN_X + SCREEN_W / 2,
+        SCREEN_Y + SCREEN_H - 22,
+        this.recipesPage,
+        totalPages,
+        (next) => {
+          this.recipesPage = next;
           this.render(state);
         },
       );

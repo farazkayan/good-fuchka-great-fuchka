@@ -1,5 +1,11 @@
 import Phaser from 'phaser';
-import { COLORS, FONTS, GAME_HEIGHT, GAME_WIDTH, TEXT_RESOLUTION } from '../constants';
+import {
+  COLORS,
+  FONTS,
+  GAME_HEIGHT,
+  GAME_WIDTH,
+  TEXT_RESOLUTION,
+} from '../constants';
 import { getPersonalityProfile } from '../customers/customerPersonalities';
 import { getCustomerById } from '../customers/customerRoster';
 import { getDayProgressRatio } from '../day/dayClock';
@@ -8,7 +14,19 @@ import {
   getPatienceAwareReadyDialogue,
   getPatienceAwareWaitingDialogue,
 } from '../patience/patienceReactions';
+import {
+  playFreshPlateAromaEffect,
+  playServeCelebrationEffect,
+} from '../prep/prepEffects';
+import {
+  PREP_FEEDBACK_CONFIG,
+  computeDragTiltDeg,
+  getCustomerReactionProfile,
+  getMotionDuration,
+} from '../prep/prepFeedbackLogic';
+import type { OrderEvaluationTier } from '../prep/recipeEvaluator';
 import { getActiveShopModifiers } from '../state/restaurantState';
+import type { UserSettings } from '../state/userSettings';
 import type { RestaurantState } from '../types';
 import { RestaurantBackdrop } from './RestaurantBackdrop';
 import { CustomerSprite } from './CustomerSprite';
@@ -61,6 +79,11 @@ export class CounterView {
   private isHandoffAnimating = false;
   private isOverHandoffZone = false;
   private handoffZoneBonusPx = 0;
+  private reducedMotion = false;
+  private dragPromptTween?: Phaser.Tweens.Tween;
+  private lastDragPointerX = PLATE_REST_X;
+  private lastArrivedPlateOrderId = -1;
+  private lastReactedOrderId = -1;
   private lastShownPayoutOrderId = -1;
   private lastDisappointedOrderId = -1;
   private activeCustomerName = '';
@@ -79,7 +102,14 @@ export class CounterView {
     );
     // Subtle golden-hour to dusk ambient lighting overlay that deepens gently near 9:00 PM
     this.eveningTint = scene.add
-      .rectangle(GAME_WIDTH / 2, GAME_HEIGHT / 2, GAME_WIDTH, GAME_HEIGHT, 0x3b234d, 0)
+      .rectangle(
+        GAME_WIDTH / 2,
+        GAME_HEIGHT / 2,
+        GAME_WIDTH,
+        GAME_HEIGHT,
+        0x3b234d,
+        0,
+      )
       .setDepth(16);
     this.hud = new RestaurantHud(
       scene,
@@ -163,22 +193,18 @@ export class CounterView {
     promptBg.strokeRoundedRect(-76, -15, 152, 30, 11);
 
     this.dragPrompt = scene.add
-      .container(PLATE_REST_X, PLATE_REST_Y - 76, [promptBg, this.dragPromptText])
+      .container(PLATE_REST_X, PLATE_REST_Y - 76, [
+        promptBg,
+        this.dragPromptText,
+      ])
       .setDepth(42)
       .setVisible(false);
 
-    scene.tweens.add({
-      targets: this.dragPrompt,
-      y: PLATE_REST_Y - 84,
-      duration: 950,
-      yoyo: true,
-      repeat: -1,
-      ease: 'Sine.easeInOut',
-    });
+    this.syncDragPromptPulse();
 
     // Generous mouse & touch pickup zone covering the waiting counter plate
     this.plateHitZone = scene.add
-      .zone(PLATE_REST_X, PLATE_REST_Y, 184, 146)
+      .zone(PLATE_REST_X, PLATE_REST_Y, 198, 158)
       .setOrigin(0.5)
       .setDepth(PLATE_REST_DEPTH + 1)
       .setInteractive({ useHandCursor: true });
@@ -197,6 +223,18 @@ export class CounterView {
 
     this.bindPlateDragEvents();
     this.syncWithState(initialState);
+  }
+
+  public applyUserSettings(settings: UserSettings): void {
+    this.reducedMotion = settings.reducedMotion;
+    this.customer.setReducedMotion(this.reducedMotion);
+    this.counterPlateView.setReducedMotion(this.reducedMotion);
+    this.backdrop.setReducedMotion(this.reducedMotion);
+    this.syncDragPromptPulse();
+  }
+
+  public playOrderAcceptedFeedback(): void {
+    this.customer.playAcceptOrderNod();
   }
 
   public updateHud(deltaMs: number): void {
@@ -245,6 +283,11 @@ export class CounterView {
     this.eveningTint.setAlpha(duskAlpha);
 
     this.hud.syncWithState(state);
+
+    // If game paused or transitioned mid-drag, cleanly cancel drag and settle plate
+    if (!isInteractive && this.isDraggingPlate) {
+      this.cancelPlateDragToRest();
+    }
 
     // 0. Day Opening / Closing / Day-End phases: hide counter dialogue & disable plate dragging
     if (state.dayPhase !== 'open') {
@@ -325,12 +368,35 @@ export class CounterView {
         enabled: false,
       });
 
+      if (this.lastReactedOrderId !== state.activeOrder.id) {
+        this.lastReactedOrderId = state.activeOrder.id;
+        const reactionProfile = getCustomerReactionProfile(
+          state.evaluation.tier,
+          activePersonality.id,
+          activeCustomerDef.visuals.entranceStyle,
+        );
+        this.customer.playOutcomeReaction(reactionProfile);
+
+        if (state.evaluation.tier === 'perfect') {
+          playServeCelebrationEffect(this.scene, HANDOFF_CENTER_X + 18, 252, {
+            reducedMotion: this.reducedMotion,
+          });
+        }
+        if (state.evaluation.tipAmount > 0) {
+          this.backdrop.playTipJarBounce(this.reducedMotion);
+        }
+      }
+
       if (
         state.lastPayout !== null &&
         this.lastShownPayoutOrderId !== state.activeOrder.id
       ) {
         this.lastShownPayoutOrderId = state.activeOrder.id;
-        this.playPayoutPopup(state.lastPayout, state.evaluation.tier === 'perfect');
+        this.playPayoutPopup(
+          state.lastPayout,
+          state.evaluation.tier,
+          state.evaluation.tipAmount,
+        );
       }
       return;
     }
@@ -344,17 +410,34 @@ export class CounterView {
     if (state.orderStatus === 'ready_to_serve' && state.preparedPlate) {
       this.canDragPlate = isInteractive && !this.isHandoffAnimating;
       this.dragPromptText.setText(`Drag to ${state.activeOrder.customerName}`);
-      this.handoffZoneLabel.setText(`Hand to ${state.activeOrder.customerName}`);
+      this.handoffZoneLabel.setText(
+        `Hand to ${state.activeOrder.customerName}`,
+      );
 
       if (!this.isDraggingPlate && !this.isHandoffAnimating) {
-        this.counterPlateView.setPosition(PLATE_REST_X, PLATE_REST_Y);
-        this.counterPlateView.setScale(PLATE_REST_SCALE);
-        this.counterPlateView.setAlpha(1);
+        const isFreshArrival =
+          this.lastArrivedPlateOrderId !== state.activeOrder.id &&
+          state.activeView === 'counter' &&
+          !state.isTransitioning;
+
         this.counterPlateView.setDepth(PLATE_REST_DEPTH);
+        this.counterPlateView.setAngle(0);
         this.counterPlateView.syncState(state.preparedPlate, false);
+
+        if (isFreshArrival) {
+          this.lastArrivedPlateOrderId = state.activeOrder.id;
+          this.playCounterPlateArrival();
+        } else {
+          this.counterPlateView.setPosition(PLATE_REST_X, PLATE_REST_Y);
+          this.counterPlateView.setScale(PLATE_REST_SCALE);
+          this.counterPlateView.setAlpha(1);
+        }
+
         this.plateHitZone.setVisible(true);
         if (this.plateHitZone.input) {
-          this.plateHitZone.input.cursor = this.canDragPlate ? 'grab' : 'default';
+          this.plateHitZone.input.cursor = this.canDragPlate
+            ? 'grab'
+            : 'default';
         }
         this.dragPrompt.setVisible(this.canDragPlate);
       }
@@ -426,6 +509,8 @@ export class CounterView {
     this.customer.setCustomer(getCustomerById(customerId));
     this.customer.hideOffscreen();
     this.dialogueBubble.setBubbleVisible(false, false);
+    this.lastArrivedPlateOrderId = -1;
+    this.lastReactedOrderId = -1;
     this.lastShownPayoutOrderId = -1;
     this.lastDisappointedOrderId = -1;
   }
@@ -444,14 +529,78 @@ export class CounterView {
     this.dialogueBubble.setBubbleVisible(true, true);
   }
 
+  private playCounterPlateArrival(): void {
+    this.scene.tweens.killTweensOf(this.counterPlateView);
+    uiSound.playPlateSetDown();
+
+    if (this.reducedMotion) {
+      this.counterPlateView
+        .setPosition(PLATE_REST_X, PLATE_REST_Y)
+        .setScale(PLATE_REST_SCALE)
+        .setAngle(0)
+        .setAlpha(1);
+      return;
+    }
+
+    this.counterPlateView
+      .setPosition(PLATE_REST_X + 74, PLATE_REST_Y - 12)
+      .setScale(PLATE_REST_SCALE * 0.9)
+      .setAngle(3)
+      .setAlpha(0.3);
+
+    this.scene.tweens.add({
+      targets: this.counterPlateView,
+      x: PLATE_REST_X,
+      y: PLATE_REST_Y,
+      scaleX: PLATE_REST_SCALE,
+      scaleY: PLATE_REST_SCALE,
+      angle: 0,
+      alpha: 1,
+      duration: PREP_FEEDBACK_CONFIG.COUNTER_PLATE_ARRIVE_MS,
+      ease: 'Back.easeOut',
+      onComplete: () => {
+        playFreshPlateAromaEffect(
+          this.scene,
+          PLATE_REST_X,
+          PLATE_REST_Y - 18,
+          { reducedMotion: this.reducedMotion },
+        );
+      },
+    });
+  }
+
+  private syncDragPromptPulse(): void {
+    if (this.dragPromptTween) {
+      this.dragPromptTween.stop();
+      this.dragPromptTween = undefined;
+    }
+    this.dragPrompt.setY(PLATE_REST_Y - 76);
+    if (this.reducedMotion) {
+      return;
+    }
+    this.dragPromptTween = this.scene.tweens.add({
+      targets: this.dragPrompt,
+      y: PLATE_REST_Y - 84,
+      duration: 950,
+      yoyo: true,
+      repeat: -1,
+      ease: 'Sine.easeInOut',
+    });
+  }
+
   private bindPlateDragEvents(): void {
     this.plateHitZone.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
-      if (!this.canDragPlate || this.isDraggingPlate || this.isHandoffAnimating) {
+      if (
+        !this.canDragPlate ||
+        this.isDraggingPlate ||
+        this.isHandoffAnimating
+      ) {
         return;
       }
 
       this.isDraggingPlate = true;
       this.isOverHandoffZone = false;
+      this.lastDragPointerX = pointer.worldX;
       this.dragPrompt.setVisible(false);
       this.plateHitZone.setVisible(false);
 
@@ -459,19 +608,21 @@ export class CounterView {
 
       // Tactile pickup lift animation
       this.scene.tweens.killTweensOf(this.counterPlateView);
-      this.counterPlateView.setDepth(PLATE_DRAG_DEPTH);
+      this.counterPlateView.setDepth(PLATE_DRAG_DEPTH).setAngle(0);
       this.scene.tweens.add({
         targets: this.counterPlateView,
         scaleX: PLATE_LIFT_SCALE,
         scaleY: PLATE_LIFT_SCALE,
-        duration: 120,
+        duration: getMotionDuration(120, this.reducedMotion, 40),
         ease: 'Back.easeOut',
       });
 
       this.dragShadow
-        .setPosition(pointer.worldX + 6, pointer.worldY + 34)
+        .setPosition(pointer.worldX + 6, pointer.worldY + 42)
+        .setScale(1.06, 0.92)
+        .setAlpha(0.22)
         .setVisible(true);
-      this.counterPlateView.setPosition(pointer.worldX, pointer.worldY - 12);
+      this.counterPlateView.setPosition(pointer.worldX, pointer.worldY - 14);
 
       this.showHandoffZone();
     });
@@ -479,23 +630,34 @@ export class CounterView {
     const onMove = (pointer: Phaser.Input.Pointer): void => {
       if (!this.isDraggingPlate) return;
 
-      const targetX = Phaser.Math.Clamp(pointer.worldX, 76, 1204);
-      const targetY = Phaser.Math.Clamp(pointer.worldY - 12, 92, 650);
-      this.counterPlateView.setPosition(targetX, targetY);
-      this.dragShadow.setPosition(targetX + 6, targetY + 46);
+      const deltaX = pointer.worldX - this.lastDragPointerX;
+      this.lastDragPointerX = pointer.worldX;
 
-      const overZone = this.isPointInHandoffZone(pointer.worldX, pointer.worldY);
+      const targetX = Phaser.Math.Clamp(pointer.worldX, 76, 1204);
+      const targetY = Phaser.Math.Clamp(pointer.worldY - 14, 92, 650);
+      this.counterPlateView.setPosition(targetX, targetY);
+      this.counterPlateView.setAngle(
+        computeDragTiltDeg(deltaX * 0.85, this.reducedMotion),
+      );
+      this.dragShadow.setPosition(targetX + 6, targetY + 48);
+
+      const overZone = this.isPointInHandoffZone(
+        pointer.worldX,
+        pointer.worldY,
+      );
       if (overZone !== this.isOverHandoffZone) {
         this.isOverHandoffZone = overZone;
         this.drawHandoffRing(overZone);
-        this.scene.tweens.killTweensOf(this.handoffZoneVisual);
-        this.scene.tweens.add({
-          targets: this.handoffZoneVisual,
-          scaleX: overZone ? 1.05 : 1,
-          scaleY: overZone ? 1.05 : 1,
-          duration: 110,
-          ease: 'Back.easeOut',
-        });
+        if (!this.reducedMotion) {
+          this.scene.tweens.killTweensOf(this.handoffZoneVisual);
+          this.scene.tweens.add({
+            targets: this.handoffZoneVisual,
+            scaleX: overZone ? 1.05 : 1,
+            scaleY: overZone ? 1.05 : 1,
+            duration: 110,
+            ease: 'Back.easeOut',
+          });
+        }
       }
     };
 
@@ -516,13 +678,42 @@ export class CounterView {
       }
     };
 
+    const onCancel = (): void => {
+      if (!this.isDraggingPlate) return;
+      this.cancelPlateDragToRest();
+    };
+
     this.scene.input.on('pointermove', onMove);
     this.scene.input.on('pointerup', onUp);
+    this.scene.input.on('pointerupoutside', onCancel);
+    this.scene.input.on('gameout', onCancel);
 
     this.scene.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.scene.input.off('pointermove', onMove);
       this.scene.input.off('pointerup', onUp);
+      this.scene.input.off('pointerupoutside', onCancel);
+      this.scene.input.off('gameout', onCancel);
+      if (this.dragPromptTween) {
+        this.dragPromptTween.stop();
+        this.dragPromptTween = undefined;
+      }
     });
+  }
+
+  private cancelPlateDragToRest(): void {
+    this.isDraggingPlate = false;
+    this.dragShadow.setVisible(false);
+    this.hideHandoffZone(false);
+    this.scene.tweens.killTweensOf(this.counterPlateView);
+    this.counterPlateView
+      .setPosition(PLATE_REST_X, PLATE_REST_Y)
+      .setScale(PLATE_REST_SCALE)
+      .setAngle(0)
+      .setDepth(PLATE_REST_DEPTH);
+    if (this.canDragPlate) {
+      this.plateHitZone.setVisible(true);
+      this.dragPrompt.setVisible(true);
+    }
   }
 
   private completePhysicalHandoff(): void {
@@ -538,11 +729,16 @@ export class CounterView {
     this.scene.tweens.add({
       targets: this.counterPlateView,
       x: HANDOFF_CENTER_X,
-      y: 468,
+      y: 462,
       scaleX: 0.34,
       scaleY: 0.34,
+      angle: 0,
       alpha: 0,
-      duration: 240,
+      duration: getMotionDuration(
+        PREP_FEEDBACK_CONFIG.HANDOFF_GLIDE_MS,
+        this.reducedMotion,
+        75,
+      ),
       ease: 'Cubic.easeInOut',
       onComplete: () => {
         this.counterPlateView.setVisible(false);
@@ -554,6 +750,7 @@ export class CounterView {
 
   private snapPlateBackToCounter(): void {
     this.hideHandoffZone(true);
+    uiSound.playPlateSetDown();
     this.scene.tweens.killTweensOf(this.counterPlateView);
     this.scene.tweens.add({
       targets: this.counterPlateView,
@@ -561,7 +758,8 @@ export class CounterView {
       y: PLATE_REST_Y,
       scaleX: PLATE_REST_SCALE,
       scaleY: PLATE_REST_SCALE,
-      duration: 220,
+      angle: 0,
+      duration: getMotionDuration(210, this.reducedMotion, 65),
       ease: 'Back.easeOut',
       onComplete: () => {
         this.counterPlateView.setDepth(PLATE_REST_DEPTH);
@@ -586,14 +784,16 @@ export class CounterView {
   private showHandoffZone(): void {
     this.handoffZoneLabel.setText(`Hand to ${this.activeCustomerName}`);
     this.drawHandoffRing(false);
-    this.handoffZoneVisual.setVisible(true).setScale(0.95);
+    this.handoffZoneVisual
+      .setVisible(true)
+      .setScale(this.reducedMotion ? 1 : 0.95);
     this.scene.tweens.killTweensOf(this.handoffZoneVisual);
     this.scene.tweens.add({
       targets: this.handoffZoneVisual,
       alpha: 1,
       scaleX: 1,
       scaleY: 1,
-      duration: 150,
+      duration: getMotionDuration(150, this.reducedMotion, 50),
       ease: 'Cubic.easeOut',
     });
   }
@@ -608,7 +808,7 @@ export class CounterView {
     this.scene.tweens.add({
       targets: this.handoffZoneVisual,
       alpha: 0,
-      duration: 130,
+      duration: getMotionDuration(130, this.reducedMotion, 45),
       ease: 'Quad.easeOut',
       onComplete: () => {
         this.handoffZoneVisual.setVisible(false);
@@ -636,15 +836,26 @@ export class CounterView {
     g.strokeRoundedRect(-hw, -hh, w, h, r);
   }
 
-  private playPayoutPopup(amount: number, isPerfect: boolean): void {
+  private playPayoutPopup(
+    amount: number,
+    tier: OrderEvaluationTier,
+    tipAmount: number,
+  ): void {
+    const isPerfect = tier === 'perfect';
     const label =
       amount > 0
         ? `${formatTaka(amount, true)}${isPerfect ? ' ★' : ''}`
         : 'No Payment';
     const bgFill = amount > 0 ? (isPerfect ? 0x7cb25a : 0xd69b3a) : 0xc75c4a;
+    const subLabel =
+      amount > 0 && tipAmount > 0
+        ? `incl. ${formatTaka(tipAmount, true)} tip`
+        : tier === 'good' && amount > 0
+          ? 'Partial Match'
+          : '';
 
     const text = this.scene.add
-      .text(0, 0, label, {
+      .text(0, subLabel ? -7 : 0, label, {
         fontFamily: FONTS.TITLE,
         fontSize: '20px',
         fontStyle: 'bold',
@@ -653,8 +864,25 @@ export class CounterView {
       })
       .setOrigin(0.5);
 
-    const w = Math.max(104, text.width + 26);
-    const h = 38;
+    const children: Phaser.GameObjects.GameObject[] = [];
+    let subText: Phaser.GameObjects.Text | undefined;
+    if (subLabel) {
+      subText = this.scene.add
+        .text(0, 12, subLabel, {
+          fontFamily: FONTS.UI,
+          fontSize: '11.5px',
+          fontStyle: '700',
+          color: '#FFF7E2',
+          resolution: TEXT_RESOLUTION,
+        })
+        .setOrigin(0.5);
+    }
+
+    const w = Math.max(
+      118,
+      Math.max(text.width, subText?.width ?? 0) + 28,
+    );
+    const h = subLabel ? 50 : 38;
     const bg = this.scene.add.graphics();
     bg.fillStyle(COLORS.PLUM_INK, 0.22);
     bg.fillRoundedRect(-w / 2 + 1, -h / 2 + 4, w, h, 14);
@@ -663,10 +891,15 @@ export class CounterView {
     bg.lineStyle(2.8, COLORS.PLUM_INK, 1);
     bg.strokeRoundedRect(-w / 2, -h / 2, w, h, 14);
 
+    children.push(bg, text);
+    if (subText) {
+      children.push(subText);
+    }
+
     const pop = this.scene.add
-      .container(432, 464, [bg, text])
+      .container(432, this.reducedMotion ? 416 : 464, children)
       .setDepth(82)
-      .setScale(0.75)
+      .setScale(this.reducedMotion ? 1 : 0.75)
       .setAlpha(0);
 
     this.scene.tweens.add({
@@ -675,17 +908,20 @@ export class CounterView {
       scaleX: 1,
       scaleY: 1,
       alpha: 1,
-      duration: 240,
+      duration: getMotionDuration(240, this.reducedMotion, 75),
       ease: 'Back.easeOut',
       onComplete: () => {
+        if (!pop.active) return;
         this.scene.tweens.add({
           targets: pop,
-          y: 374,
+          y: this.reducedMotion ? 410 : 374,
           alpha: 0,
-          delay: 1050,
-          duration: 360,
+          delay: 1120,
+          duration: getMotionDuration(340, this.reducedMotion, 95),
           ease: 'Cubic.easeIn',
-          onComplete: () => pop.destroy(),
+          onComplete: () => {
+            if (pop.active) pop.destroy();
+          },
         });
       },
     });

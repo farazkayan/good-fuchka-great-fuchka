@@ -111,6 +111,14 @@ export const ASSET_KEYS = {
   SHOP_DECO_RAIN_PLANTERS: 'shop_deco_rain_planters',
   SHOP_DECO_POTTED_HERBS: 'shop_deco_potted_herbs',
   SHOP_DECO_TABLE_CANDLES: 'shop_deco_table_candles',
+
+  // Task 012: Bengali fuchka ingredient progression & specialty flavours
+  SHOP_INGREDIENT_BOILED_EGG: 'shop_ingredient_boiled_egg',
+  SHOP_INGREDIENT_MUSTARD_OIL: 'shop_ingredient_mustard_oil',
+  SHOP_INGREDIENT_FRESH_LIME: 'shop_ingredient_fresh_lime',
+  SHOP_INGREDIENT_FRESH_MINT: 'shop_ingredient_fresh_mint',
+  SHOP_INGREDIENT_KHEJUR_GUR: 'shop_ingredient_khejur_gur',
+  SHOP_INGREDIENT_NAGA_CHILI: 'shop_ingredient_naga_chili',
 } as const;
 
 export type LoadingAssetKey =
@@ -815,5 +823,47 @@ export const IMAGE_ASSET_MANIFEST: readonly ImageAssetEntry[] = [
     group: 'shop',
     essential: true,
     category: 'props',
+  },
+  {
+    key: ASSET_KEYS.SHOP_INGREDIENT_BOILED_EGG,
+    path: '/assets/shop/ingredient_boiled_egg.png',
+    group: 'shop',
+    essential: true,
+    category: 'ingredients',
+  },
+  {
+    key: ASSET_KEYS.SHOP_INGREDIENT_MUSTARD_OIL,
+    path: '/assets/shop/ingredient_mustard_oil.png',
+    group: 'shop',
+    essential: true,
+    category: 'ingredients',
+  },
+  {
+    key: ASSET_KEYS.SHOP_INGREDIENT_FRESH_LIME,
+    path: '/assets/shop/ingredient_fresh_lime.png',
+    group: 'shop',
+    essential: true,
+    category: 'ingredients',
+  },
+  {
+    key: ASSET_KEYS.SHOP_INGREDIENT_FRESH_MINT,
+    path: '/assets/shop/ingredient_fresh_mint.png',
+    group: 'shop',
+    essential: true,
+    category: 'ingredients',
+  },
+  {
+    key: ASSET_KEYS.SHOP_INGREDIENT_KHEJUR_GUR,
+    path: '/assets/shop/ingredient_khejur_gur.png',
+    group: 'shop',
+    essential: true,
+    category: 'ingredients',
+  },
+  {
+    key: ASSET_KEYS.SHOP_INGREDIENT_NAGA_CHILI,
+    path: '/assets/shop/ingredient_naga_chili.png',
+    group: 'shop',
+    essential: true,
+    category: 'ingredients',
   },
 ];

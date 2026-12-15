@@ -47,17 +47,35 @@ export type PlayableIngredientId =
   | 'chili'
   | 'tamarind_tok'
   | 'bhaja_masala'
-  | 'black_salt';
+  | 'black_salt'
+  | 'boiled_egg'
+  | 'mustard_oil'
+  | 'lime'
+  | 'fresh_mint'
+  | 'khejur_gur'
+  | 'naga_chili';
 
 export type FutureStoryIngredientId =
   | 'sweet_yogurt'
-  | 'boiled_egg'
-  | 'naga_chili'
   | 'crisp_cucumber'
-  | 'fresh_mint'
   | 'premium_tamarind';
 
 export type ShopIngredientId = PlayableIngredientId | FutureStoryIngredientId;
+
+export interface FlavourProfile {
+  /** Heat intensity (0–5): green chili, mustard oil pungency, Sylheti Naga chili. */
+  readonly heat: number;
+  /** Tanginess / sourness (0–5): tamarind tok, fresh lebu lime, bit lobon. */
+  readonly tang: number;
+  /** Herbal / bright freshness (0–5): cilantro, fresh pudina mint, lime zest. */
+  readonly freshness: number;
+  /** Natural sweetness (0–5): khejur gur date molasses. */
+  readonly sweetness: number;
+  /** Savory depth & body (0–5): grated dim egg, raw mustard oil, bhaja masala. */
+  readonly richness: number;
+}
+
+export type IngredientPrepTarget = 'base' | 'shell' | 'katori';
 
 export type SupportedDishType = 'classic_fuchka' | 'doi_fuchka' | 'chotpoti';
 
@@ -169,6 +187,14 @@ export interface ShopIngredientDefinition {
   readonly menuBonus: number;
   /** Dishes that can use this ingredient (enables clean future Doi Fuchka & Chotpoti expansion). */
   readonly supportedDishes?: readonly SupportedDishType[];
+  /** Staged culinary progression tier (0 = starter, 1–4 = unlock progression stages). */
+  readonly progressionStage?: 0 | 1 | 2 | 3 | 4;
+  /** Where this ingredient is applied during fuchka preparation. */
+  readonly prepTarget?: IngredientPrepTarget;
+  /** Culinary flavour contribution across the 5 Bengali fuchka flavour axes. */
+  readonly flavourProfile?: FlavourProfile;
+  /** Signature recipe unlocked in the Recipe Book when this ingredient is owned. */
+  readonly recipeUnlockName?: string;
   readonly unlockRequirement?: ShopUnlockRequirement;
   readonly storyLockNote?: string;
 }

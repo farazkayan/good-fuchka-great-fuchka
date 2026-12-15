@@ -1,6 +1,11 @@
 import type { OrderEvaluationTier } from '../prep/recipeEvaluator';
 
-export type MyPadAppId = 'daily_goals' | 'achievements' | 'reviews' | 'neighbourhood';
+export type MyPadAppId =
+  | 'daily_goals'
+  | 'achievements'
+  | 'reviews'
+  | 'neighbourhood'
+  | 'recipes';
 
 export type DailyGoalMetric =
   | 'customers_served'

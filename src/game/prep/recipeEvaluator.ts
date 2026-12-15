@@ -1,5 +1,7 @@
 import type { PlateState } from './prepState';
 import type { FuchkaOrderSpec, SpicePreference } from './recipes';
+import { resolveRecipeForOrderSpec } from './recipeCatalog';
+import { INGREDIENT_CATALOG_BY_ID } from '../shop/ingredientCatalog';
 import { getCustomerById } from '../customers/customerRoster';
 import { getPersonalityProfile } from '../customers/customerPersonalities';
 import type { PatienceTier } from '../patience/patienceConfig';
@@ -162,31 +164,111 @@ export function evaluateFuchkaPlate(
     issues.push('this has extra tok when I wanted regular');
   }
 
-  // 7. Optional unlocked seasoning: Bhaja Masala
-  if (spec.includeBhajaMasala) {
-    totalChecks += 1;
-    const masalaCount = filledShells.filter((slot) => slot.hasBhajaMasala).length;
-    if (filledShells.length > 0 && masalaCount === filledShells.length) {
-      passedChecks += 1;
-    } else {
-      issues.push('some shells are missing the roasted Bhaja Masala');
+  // 7–11. Optional unlockable shell toppings & seasonings (catch both missing AND unrequested!)
+  const shellChecks: readonly {
+    readonly requested: boolean;
+    readonly presentCount: number;
+    readonly missingMsg: string;
+    readonly unrequestedMsg: string;
+  }[] = [
+    {
+      requested: Boolean(spec.includeBhajaMasala),
+      presentCount: filledShells.filter((slot) => slot.hasBhajaMasala).length,
+      missingMsg: 'some shells are missing the roasted Bhaja Masala',
+      unrequestedMsg: 'there is Bhaja Masala on here when I did not ask for it',
+    },
+    {
+      requested: Boolean(spec.includeBlackSalt),
+      presentCount: filledShells.filter((slot) => slot.hasBlackSalt).length,
+      missingMsg: 'some shells are missing a pinch of Bit Lobon',
+      unrequestedMsg: 'there is Bit Lobon on here when I did not ask for it',
+    },
+    {
+      requested: Boolean(spec.includeEgg),
+      presentCount: filledShells.filter((slot) => slot.hasEgg).length,
+      missingMsg: 'some shells are missing grated boiled egg',
+      unrequestedMsg: 'there is grated boiled egg on here when I did not order it',
+    },
+    {
+      requested: Boolean(spec.includeMustardOil),
+      presentCount: filledShells.filter((slot) => slot.hasMustardOil).length,
+      missingMsg: 'some shells are missing the raw mustard oil drizzle',
+      unrequestedMsg: 'there is pungent mustard oil on here when I did not ask for it',
+    },
+    {
+      requested: Boolean(spec.includeNagaChili),
+      presentCount: filledShells.filter((slot) => slot.hasNagaChili).length,
+      missingMsg: 'some shells are missing the Sylheti Naga chili heat',
+      unrequestedMsg: 'whoa—there is fiery Naga chili on here when I did not ask for it',
+    },
+  ];
+
+  for (const check of shellChecks) {
+    if (check.requested) {
+      totalChecks += 1;
+      if (filledShells.length > 0 && check.presentCount === filledShells.length) {
+        passedChecks += 1;
+      } else {
+        issues.push(check.missingMsg);
+      }
+    } else if (check.presentCount > 0) {
+      totalChecks += 1;
+      issues.push(check.unrequestedMsg);
     }
   }
 
-  // 8. Optional unlocked seasoning: Bit Lobon (Black Salt)
-  if (spec.includeBlackSalt) {
-    totalChecks += 1;
-    const saltCount = filledShells.filter((slot) => slot.hasBlackSalt).length;
-    if (filledShells.length > 0 && saltCount === filledShells.length) {
-      passedChecks += 1;
-    } else {
-      issues.push('some shells are missing a pinch of Bit Lobon');
+  // 12–14. Optional unlockable tok infusions in the center katori
+  const tokAdditions = plate.tokAdditions ?? {};
+  const tokChecks: readonly {
+    readonly requested: boolean;
+    readonly present: boolean;
+    readonly missingMsg: string;
+    readonly unrequestedMsg: string;
+  }[] = [
+    {
+      requested: Boolean(spec.includeLime),
+      present: Boolean(tokAdditions.hasLime),
+      missingMsg: 'the tamarind tok is missing a fresh lebu lime squeeze',
+      unrequestedMsg: 'there is lime squeezed into the tok when I did not ask for it',
+    },
+    {
+      requested: Boolean(spec.includeMint),
+      present: Boolean(tokAdditions.hasMint),
+      missingMsg: 'the tamarind tok is missing fresh pudina mint leaves',
+      unrequestedMsg: 'there is mint in the tok when I did not ask for it',
+    },
+    {
+      requested: Boolean(spec.includeKhejurGur),
+      present: Boolean(tokAdditions.hasKhejurGur),
+      missingMsg: 'the tamarind tok is missing sweet khejur gur date molasses',
+      unrequestedMsg: 'the tok has sweet khejur gur when I asked for savory tok',
+    },
+  ];
+
+  for (const check of tokChecks) {
+    if (check.requested) {
+      totalChecks += 1;
+      if (plate.tokLevel >= 1 && check.present) {
+        passedChecks += 1;
+      } else {
+        issues.push(check.missingMsg);
+      }
+    } else if (check.present) {
+      totalChecks += 1;
+      issues.push(check.unrequestedMsg);
     }
   }
 
   const accuracyPercent = Math.round((passedChecks / totalChecks) * 100);
   const seasoningBonus =
-    (spec.includeBhajaMasala ? 1.5 : 0) + (spec.includeBlackSalt ? 1.25 : 0);
+    (spec.includeBhajaMasala ? INGREDIENT_CATALOG_BY_ID.bhaja_masala.menuBonus : 0) +
+    (spec.includeBlackSalt ? INGREDIENT_CATALOG_BY_ID.black_salt.menuBonus : 0) +
+    (spec.includeEgg ? INGREDIENT_CATALOG_BY_ID.boiled_egg.menuBonus : 0) +
+    (spec.includeMustardOil ? INGREDIENT_CATALOG_BY_ID.mustard_oil.menuBonus : 0) +
+    (spec.includeLime ? INGREDIENT_CATALOG_BY_ID.lime.menuBonus : 0) +
+    (spec.includeMint ? INGREDIENT_CATALOG_BY_ID.fresh_mint.menuBonus : 0) +
+    (spec.includeKhejurGur ? INGREDIENT_CATALOG_BY_ID.khejur_gur.menuBonus : 0) +
+    (spec.includeNagaChili ? INGREDIENT_CATALOG_BY_ID.naga_chili.menuBonus : 0);
   const fillingCraftBonus =
     placedShells.length > 0 && filledShells.length === placedShells.length
       ? (shopModifiers?.fillingBonusPerPlate ?? 0)
@@ -213,6 +295,7 @@ export function evaluateFuchkaPlate(
   const perfectPool = character?.reactions.perfect ?? PERFECT_COMPLIMENTS;
   const goodPool = character?.reactions.good ?? GOOD_REACTIONS;
   const needsWorkPool = character?.reactions.needsWork ?? NEEDS_WORK_REACTIONS;
+  const activeRecipe = resolveRecipeForOrderSpec(spec);
 
   if (issues.length === 0) {
     const isFastService = patienceTier === 'happy';
@@ -226,7 +309,25 @@ export function evaluateFuchkaPlate(
     const tipAmount = calculatePatienceAdjustedTip(rawTip, patienceTier);
 
     let baseDialogue = perfectPool[safeIdx % perfectPool.length]!;
-    if (personality && isFastService) {
+    if (activeRecipe.id === 'naga_jhal_fuchka') {
+      baseDialogue =
+        'WHOA—that Sylheti Naga chili aroma and fire?! Pure perfection!';
+    } else if (activeRecipe.id === 'aloo_egg_fuchka' && orderId % 2 === 0) {
+      baseDialogue =
+        'That fluffy grated boiled egg on top makes every bite pure Dhaka comfort!';
+    } else if (activeRecipe.id === 'shorisha_fuchka' && orderId % 2 === 0) {
+      baseDialogue =
+        'Oh, that golden raw mustard oil kick—authentic old-town Shorisha Fuchka!';
+    } else if (activeRecipe.id === 'lebu_tok_fuchka' && orderId % 2 === 0) {
+      baseDialogue =
+        'Bright fresh lebu lime in the tamarind tok—so zesty and crisp!';
+    } else if (activeRecipe.id === 'pudina_tok_fuchka' && orderId % 2 === 0) {
+      baseDialogue =
+        'That cool pudina mint tok is unbelievably refreshing—thank you!';
+    } else if (activeRecipe.id === 'mishti_tok_fuchka' && orderId % 2 === 0) {
+      baseDialogue =
+        'Velvety khejur gur with tangy tamarind?! Best sweet-tangy tok in town!';
+    } else if (personality && isFastService) {
       if (personality.id === 'busy_commuter' && orderId % 2 === 0) {
         baseDialogue =
           'Fast AND accurate! You just saved my whole schedule—thank you!';

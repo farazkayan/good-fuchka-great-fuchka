@@ -2,6 +2,12 @@ import Phaser from 'phaser';
 import { ASSET_KEYS } from '../assets/assetManifest';
 import { COLORS, FONTS, TEXT_RESOLUTION } from '../constants';
 import type { DecorationId } from '../shop/shopTypes';
+import {
+  PREP_FEEDBACK_CONFIG,
+  getMotionDuration,
+  getSlotNaturalTransform,
+  type ValidPrepTargets,
+} from './prepFeedbackLogic';
 import type { PlateState, ShellSlotState } from './prepState';
 
 export interface FuchkaPlateViewOptions {
@@ -40,8 +46,11 @@ const FRONT_SLOT_INDICES = [4, 2, 3] as const;
 const KATORI_OFFSET_Y = -6;
 
 interface SlotVisuals {
+  readonly baseX: number;
+  readonly baseY: number;
   container: Phaser.GameObjects.Container;
   guideRing: Phaser.GameObjects.Graphics;
+  targetHighlight: Phaser.GameObjects.Graphics;
   shadow: Phaser.GameObjects.Ellipse;
   shellImage: Phaser.GameObjects.Image;
   onionImage: Phaser.GameObjects.Image;
@@ -50,27 +59,44 @@ interface SlotVisuals {
   chiliExtra: Phaser.GameObjects.Image;
   bhajaMasalaSpecks: Phaser.GameObjects.Graphics;
   blackSaltSpecks: Phaser.GameObjects.Graphics;
+  eggTopping: Phaser.GameObjects.Graphics;
+  mustardOilSheen: Phaser.GameObjects.Graphics;
+  nagaChiliSpecks: Phaser.GameObjects.Graphics;
   extraSpicyBadge: Phaser.GameObjects.Container;
+  nagaBadge: Phaser.GameObjects.Container;
   hitZone?: Phaser.GameObjects.Zone;
 }
 
 /**
  * Reusable layered visual renderer for a PlateState.
  * Used interactively at full scale on the Prep Station mat, and in compact display mode
- * on the front restaurant counter when serving Clara her finished plate.
+ * on the front restaurant counter when handing the finished plate to a customer.
  */
 export class FuchkaPlateView extends Phaser.GameObjects.Container {
   private readonly interactiveMode: boolean;
   private readonly plateShadow: Phaser.GameObjects.Ellipse;
   private readonly brassThaliRim: Phaser.GameObjects.Graphics;
   private readonly plateImage: Phaser.GameObjects.Image;
+  private readonly katoriHighlight: Phaser.GameObjects.Graphics;
   private readonly katoriShadow: Phaser.GameObjects.Ellipse;
   private readonly katoriImage: Phaser.GameObjects.Image;
+  private readonly katoriTokSheen: Phaser.GameObjects.Graphics;
+  private readonly katoriExtraBrim: Phaser.GameObjects.Graphics;
+  private readonly katoriGurVisual: Phaser.GameObjects.Graphics;
+  private readonly katoriMintVisual: Phaser.GameObjects.Graphics;
+  private readonly katoriLimeVisual: Phaser.GameObjects.Graphics;
   private readonly extraTokBadge: Phaser.GameObjects.Container;
+  private readonly tokInfusionBadge: Phaser.GameObjects.Container;
+  private readonly tokInfusionBadgeBg: Phaser.GameObjects.Graphics;
+  private readonly tokInfusionBadgeText: Phaser.GameObjects.Text;
   private readonly slotVisuals: SlotVisuals[] = [];
 
   private lastState: PlateState | null = null;
   private showEmptyGuides = false;
+  private highlightedSlots = new Set<number>();
+  private highlightKatori = false;
+  private hoveredSlotIndex: number | null = null;
+  private reducedMotion = false;
 
   public constructor(scene: Phaser.Scene, options: FuchkaPlateViewOptions) {
     super(scene, options.x, options.y);
@@ -123,7 +149,10 @@ export class FuchkaPlateView extends Phaser.GameObjects.Container {
       }
     }
 
-    // Center clay katori bowl
+    // Center clay katori bowl + subtle valid-target ring + rich liquid surface details
+    this.katoriHighlight = scene.add.graphics().setVisible(false);
+    this.drawKatoriHighlight(false);
+
     this.katoriShadow = scene.add.ellipse(
       2,
       KATORI_OFFSET_Y + 14,
@@ -136,15 +165,106 @@ export class FuchkaPlateView extends Phaser.GameObjects.Container {
       .image(0, KATORI_OFFSET_Y, ASSET_KEYS.PREP_KATORI_EMPTY)
       .setScale(0.56);
 
+    // Subtle matte liquid meniscus shimmer when tokLevel >= 1
+    this.katoriTokSheen = scene.add.graphics().setVisible(false);
+    this.katoriTokSheen.fillStyle(0xb85826, 0.36);
+    this.katoriTokSheen.fillEllipse(0, KATORI_OFFSET_Y - 5, 44, 24);
+    this.katoriTokSheen.lineStyle(1.8, 0xf6c580, 0.52);
+    this.katoriTokSheen.strokeEllipse(-4, KATORI_OFFSET_Y - 7, 26, 12);
+
+    // Rich extra-tangy brimming amber layer + roasted spice flecks visible at tokLevel === 2
+    this.katoriExtraBrim = scene.add.graphics().setVisible(false);
+    this.katoriExtraBrim.fillStyle(0x9d3c18, 0.56);
+    this.katoriExtraBrim.fillEllipse(0, KATORI_OFFSET_Y - 6, 54, 31);
+    this.katoriExtraBrim.lineStyle(2.2, 0xffe29e, 0.78);
+    this.katoriExtraBrim.strokeEllipse(0, KATORI_OFFSET_Y - 6, 48, 26);
+    this.katoriExtraBrim.fillStyle(0x521d0c, 0.85);
+    this.katoriExtraBrim.fillCircle(-11, KATORI_OFFSET_Y - 7, 2);
+    this.katoriExtraBrim.fillCircle(9, KATORI_OFFSET_Y - 4, 1.8);
+    this.katoriExtraBrim.fillCircle(2, KATORI_OFFSET_Y - 11, 1.9);
+
+    // Velvety dark-mahogany Khejur Gur swirl layer when date molasses is infused
+    this.katoriGurVisual = scene.add.graphics().setVisible(false);
+    this.katoriGurVisual.fillStyle(0x6e2a10, 0.7);
+    this.katoriGurVisual.fillEllipse(0, KATORI_OFFSET_Y - 6, 48, 27);
+    this.katoriGurVisual.lineStyle(2.2, 0xd98a3c, 0.85);
+    this.katoriGurVisual.strokeEllipse(-2, KATORI_OFFSET_Y - 7, 32, 16);
+    this.katoriGurVisual.lineStyle(1.6, 0xffe2a8, 0.72);
+    this.katoriGurVisual.strokeEllipse(4, KATORI_OFFSET_Y - 4, 18, 9);
+
+    // Emerald floating Pudina Mint leaves steeped on the tok surface
+    this.katoriMintVisual = scene.add.graphics().setVisible(false);
+    this.katoriMintVisual.fillStyle(0x3a9a5c, 0.96);
+    this.katoriMintVisual.fillEllipse(-11, KATORI_OFFSET_Y - 8, 13, 7);
+    this.katoriMintVisual.fillEllipse(9, KATORI_OFFSET_Y - 3, 12, 6.5);
+    this.katoriMintVisual.fillEllipse(2, KATORI_OFFSET_Y - 12, 11, 6);
+    this.katoriMintVisual.lineStyle(1.4, COLORS.PLUM_INK, 0.85);
+    this.katoriMintVisual.strokeEllipse(-11, KATORI_OFFSET_Y - 8, 13, 7);
+    this.katoriMintVisual.strokeEllipse(9, KATORI_OFFSET_Y - 3, 12, 6.5);
+    this.katoriMintVisual.strokeEllipse(2, KATORI_OFFSET_Y - 12, 11, 6);
+    this.katoriMintVisual.lineStyle(1.2, 0x9ce3a8, 0.85);
+    this.katoriMintVisual.lineBetween(-15, KATORI_OFFSET_Y - 8, -7, KATORI_OFFSET_Y - 8);
+    this.katoriMintVisual.lineBetween(5, KATORI_OFFSET_Y - 3, 13, KATORI_OFFSET_Y - 3);
+
+    // Bright green Bengali Lebu Lime wedge perched on the katori rim + zesty mist highlights
+    this.katoriLimeVisual = scene.add.graphics().setVisible(false);
+    this.katoriLimeVisual.fillStyle(0x5fa132, 1);
+    this.katoriLimeVisual.slice(18, KATORI_OFFSET_Y - 15, 13, Phaser.Math.DegToRad(-140), Phaser.Math.DegToRad(35), false);
+    this.katoriLimeVisual.fillPath();
+    this.katoriLimeVisual.fillStyle(0xb9e85b, 1);
+    this.katoriLimeVisual.slice(18, KATORI_OFFSET_Y - 15, 9.5, Phaser.Math.DegToRad(-135), Phaser.Math.DegToRad(30), false);
+    this.katoriLimeVisual.fillPath();
+    this.katoriLimeVisual.lineStyle(1.8, COLORS.PLUM_INK, 0.95);
+    this.katoriLimeVisual.slice(18, KATORI_OFFSET_Y - 15, 13, Phaser.Math.DegToRad(-140), Phaser.Math.DegToRad(35), false);
+    this.katoriLimeVisual.strokePath();
+    this.katoriLimeVisual.fillStyle(0xdff78d, 0.72);
+    this.katoriLimeVisual.fillCircle(-6, KATORI_OFFSET_Y - 8, 2.2);
+    this.katoriLimeVisual.fillCircle(4, KATORI_OFFSET_Y - 5, 1.9);
+
     // Subtle "2×" extra-tangy badge tucked neatly at the katori's lower rim
-    this.extraTokBadge = this.createMiniBadge(scene, 0, KATORI_OFFSET_Y + 34, '2× TOK', 0xb64a22);
+    this.extraTokBadge = this.createMiniBadge(
+      scene,
+      0,
+      KATORI_OFFSET_Y + 34,
+      '2× TOK',
+      0xb64a22,
+    );
     this.extraTokBadge.setVisible(false);
 
-    this.add([this.katoriShadow, this.katoriImage, this.extraTokBadge]);
+    // Dynamic tok infusion badge tucked neatly above the katori rim
+    this.tokInfusionBadgeBg = scene.add.graphics();
+    this.tokInfusionBadgeText = scene.add
+      .text(0, 0, '', {
+        fontFamily: FONTS.TITLE,
+        fontSize: '10px',
+        fontStyle: 'bold',
+        color: '#FFF9EE',
+        resolution: TEXT_RESOLUTION,
+      })
+      .setOrigin(0.5);
+    this.tokInfusionBadge = scene.add
+      .container(0, KATORI_OFFSET_Y - 33, [
+        this.tokInfusionBadgeBg,
+        this.tokInfusionBadgeText,
+      ])
+      .setVisible(false);
+
+    this.add([
+      this.katoriHighlight,
+      this.katoriShadow,
+      this.katoriImage,
+      this.katoriTokSheen,
+      this.katoriExtraBrim,
+      this.katoriGurVisual,
+      this.katoriMintVisual,
+      this.katoriLimeVisual,
+      this.extraTokBadge,
+      this.tokInfusionBadge,
+    ]);
 
     if (this.interactiveMode) {
       const katoriZone = scene.add
-        .zone(0, KATORI_OFFSET_Y, 84, 72)
+        .zone(0, KATORI_OFFSET_Y, 92, 80)
         .setOrigin(0.5)
         .setInteractive({ useHandCursor: true });
       katoriZone.on('pointerdown', () => {
@@ -166,6 +286,10 @@ export class FuchkaPlateView extends Phaser.GameObjects.Container {
     scene.add.existing(this);
   }
 
+  public setReducedMotion(reduced: boolean): void {
+    this.reducedMotion = reduced;
+  }
+
   public setPlateStyle(tabletopDecoration: DecorationId): void {
     this.brassThaliRim.setVisible(tabletopDecoration === 'tabletop_brass_thali');
   }
@@ -175,17 +299,78 @@ export class FuchkaPlateView extends Phaser.GameObjects.Container {
       return;
     }
     this.showEmptyGuides = show;
-    if (this.lastState) {
-      for (let i = 0; i < this.slotVisuals.length; i += 1) {
-        const slot = this.lastState.slots[i];
-        const visual = this.slotVisuals[i];
-        if (slot && visual) {
-          visual.guideRing.setVisible(
-            this.interactiveMode && show && slot.stage === 'empty',
-          );
-        }
-      }
+    this.refreshTargetHighlights();
+  }
+
+  /**
+   * Highlights the slots and/or katori that can validly accept the currently selected
+   * or dragged tool, giving clear immediate spatial clarity on desktop and touchscreens.
+   */
+  public setValidTargets(
+    targets: ValidPrepTargets,
+    hoveredSlot: number | null = null,
+    hoveringKatori = false,
+  ): void {
+    this.highlightedSlots = new Set(targets.validSlotIndices);
+    this.highlightKatori = targets.katoriValid;
+    this.hoveredSlotIndex = hoveredSlot;
+    this.drawKatoriHighlight(hoveringKatori && targets.katoriValid);
+    this.refreshTargetHighlights();
+  }
+
+  /**
+   * Gentle non-punishing horizontal shake on a specific slot when an invalid tool is used on it
+   * (e.g., scooping filling onto an uncracked shell or garnishing an empty shell).
+   */
+  public playSlotInvalidNudge(slotIndex: number): void {
+    const visual = this.slotVisuals[slotIndex];
+    if (!visual) return;
+    this.scene.tweens.killTweensOf(visual.container);
+    visual.container.setPosition(visual.baseX, visual.baseY).setScale(1);
+
+    if (this.reducedMotion) {
+      visual.container.setAlpha(0.72);
+      this.scene.tweens.add({
+        targets: visual.container,
+        alpha: 1,
+        duration: 120,
+      });
+      return;
     }
+
+    this.scene.tweens.add({
+      targets: visual.container,
+      x: visual.baseX + 5,
+      duration: PREP_FEEDBACK_CONFIG.INVALID_NUDGE_MS,
+      yoyo: true,
+      repeat: 1,
+      ease: 'Sine.easeInOut',
+      onComplete: () => {
+        visual.container.setX(visual.baseX);
+      },
+    });
+  }
+
+  /**
+   * Gentle horizontal shake on the center katori when already at maximum 2× tok.
+   */
+  public playKatoriInvalidNudge(): void {
+    this.scene.tweens.killTweensOf(this.katoriImage);
+    this.katoriImage.setX(0);
+    if (this.reducedMotion) {
+      return;
+    }
+    this.scene.tweens.add({
+      targets: this.katoriImage,
+      x: 4,
+      duration: PREP_FEEDBACK_CONFIG.INVALID_NUDGE_MS,
+      yoyo: true,
+      repeat: 1,
+      ease: 'Sine.easeInOut',
+      onComplete: () => {
+        this.katoriImage.setX(0);
+      },
+    });
   }
 
   public syncState(plate: PlateState, animateChanges = true): void {
@@ -195,43 +380,125 @@ export class FuchkaPlateView extends Phaser.GameObjects.Container {
     this.setVisible(plate.hasPlate);
     if (!plate.hasPlate) {
       this.lastState = plate;
+      this.refreshTargetHighlights();
       return;
     }
 
     if (plateJustAppeared && animateChanges) {
       const targetScale = this.scaleX;
       this.scene.tweens.killTweensOf(this);
-      this.setScale(targetScale * 0.86);
-      this.setAlpha(0.3);
-      this.scene.tweens.add({
-        targets: this,
-        scaleX: targetScale,
-        scaleY: targetScale,
-        alpha: 1,
-        duration: 210,
-        ease: 'Back.easeOut',
-      });
+      if (this.reducedMotion) {
+        this.setAlpha(0.5);
+        this.scene.tweens.add({
+          targets: this,
+          alpha: 1,
+          duration: 85,
+          ease: 'Quad.easeOut',
+        });
+      } else {
+        this.setScale(targetScale * 0.88);
+        this.setAlpha(0.4);
+        this.scene.tweens.add({
+          targets: this,
+          scaleX: targetScale,
+          scaleY: targetScale,
+          alpha: 1,
+          duration: PREP_FEEDBACK_CONFIG.PLATE_PLACE_MS,
+          ease: 'Back.easeOut',
+        });
+      }
     }
 
-    // Sync center katori bowl
+    // Sync center katori bowl + visual tok richness for Regular (1x) vs Extra Tangy (2x)
     const katoriTexture =
       plate.tokLevel > 0 ? ASSET_KEYS.PREP_KATORI_FULL : ASSET_KEYS.PREP_KATORI_EMPTY;
     if (this.katoriImage.texture.key !== katoriTexture) {
       this.katoriImage.setTexture(katoriTexture);
     }
+    this.katoriTokSheen.setVisible(plate.tokLevel === 1);
+    this.katoriExtraBrim.setVisible(plate.tokLevel === 2);
     this.extraTokBadge.setVisible(plate.tokLevel === 2);
 
-    if (animateChanges && prev && plate.tokLevel > prev.tokLevel) {
+    const tokAdd = plate.tokAdditions ?? {};
+    const prevTokAdd = prev?.tokAdditions ?? {};
+    const hasTok = plate.tokLevel >= 1;
+    this.katoriGurVisual.setVisible(hasTok && Boolean(tokAdd.hasKhejurGur));
+    this.katoriMintVisual.setVisible(hasTok && Boolean(tokAdd.hasMint));
+    this.katoriLimeVisual.setVisible(hasTok && Boolean(tokAdd.hasLime));
+
+    // Sync crisp tok infusion badge
+    const infLabels: string[] = [];
+    let badgeFill = 0x5c9638;
+    if (hasTok && tokAdd.hasLime) {
+      infLabels.push('LEBU');
+      badgeFill = 0x5e9b34;
+    }
+    if (hasTok && tokAdd.hasMint) {
+      infLabels.push('PUDINA');
+      badgeFill = 0x2f8756;
+    }
+    if (hasTok && tokAdd.hasKhejurGur) {
+      infLabels.push('GUR');
+      badgeFill = 0x853b1a;
+    }
+    if (infLabels.length > 0) {
+      const label = infLabels.join('+');
+      this.tokInfusionBadgeText.setText(label);
+      const bw = Math.max(36, this.tokInfusionBadgeText.width + 10);
+      const bh = 16;
+      this.tokInfusionBadgeBg.clear();
+      this.tokInfusionBadgeBg.fillStyle(badgeFill, 1);
+      this.tokInfusionBadgeBg.fillRoundedRect(-bw / 2, -bh / 2, bw, bh, 7);
+      this.tokInfusionBadgeBg.lineStyle(1.8, COLORS.PLUM_INK, 1);
+      this.tokInfusionBadgeBg.strokeRoundedRect(-bw / 2, -bh / 2, bw, bh, 7);
+      this.tokInfusionBadge.setVisible(true);
+    } else {
+      this.tokInfusionBadge.setVisible(false);
+    }
+
+    const tokInfusionAdded =
+      hasTok &&
+      ((!prevTokAdd.hasLime && Boolean(tokAdd.hasLime)) ||
+        (!prevTokAdd.hasMint && Boolean(tokAdd.hasMint)) ||
+        (!prevTokAdd.hasKhejurGur && Boolean(tokAdd.hasKhejurGur)));
+
+    if (animateChanges && prev && (plate.tokLevel > prev.tokLevel || tokInfusionAdded)) {
       this.scene.tweens.killTweensOf(this.katoriImage);
       this.katoriImage.setScale(0.56);
-      this.scene.tweens.add({
-        targets: this.katoriImage,
-        scaleX: 0.62,
-        scaleY: 0.52,
-        duration: 110,
-        yoyo: true,
-        ease: 'Quad.easeOut',
-      });
+      if (!this.reducedMotion) {
+        this.scene.tweens.add({
+          targets: this.katoriImage,
+          scaleX: 0.63,
+          scaleY: 0.51,
+          duration: 115,
+          yoyo: true,
+          ease: 'Back.easeOut',
+        });
+      }
+      if (plate.tokLevel === 2 && plate.tokLevel > prev.tokLevel) {
+        this.scene.tweens.killTweensOf(this.extraTokBadge);
+        this.extraTokBadge.setScale(this.reducedMotion ? 1 : 0.55);
+        if (!this.reducedMotion) {
+          this.scene.tweens.add({
+            targets: this.extraTokBadge,
+            scaleX: 1,
+            scaleY: 1,
+            duration: 180,
+            ease: 'Back.easeOut',
+          });
+        }
+      }
+      if (tokInfusionAdded && !this.reducedMotion) {
+        this.scene.tweens.killTweensOf(this.tokInfusionBadge);
+        this.tokInfusionBadge.setScale(0.55);
+        this.scene.tweens.add({
+          targets: this.tokInfusionBadge,
+          scaleX: 1,
+          scaleY: 1,
+          duration: 185,
+          ease: 'Back.easeOut',
+        });
+      }
     }
 
     // Sync all 6 radial slots
@@ -242,10 +509,11 @@ export class FuchkaPlateView extends Phaser.GameObjects.Container {
         continue;
       }
       const prevSlot = prev?.slots[i];
-      this.syncSlotVisual(visual, slot, prevSlot, animateChanges);
+      this.syncSlotVisual(i, visual, slot, prevSlot, animateChanges);
     }
 
     this.lastState = plate;
+    this.refreshTargetHighlights();
   }
 
   public getSlotWorldPosition(slotIndex: number): { x: number; y: number } {
@@ -273,13 +541,13 @@ export class FuchkaPlateView extends Phaser.GameObjects.Container {
     const pos = this.getKatoriWorldPosition();
     const dx = worldX - pos.x;
     const dy = worldY - pos.y;
-    return Math.hypot(dx, dy) <= 58 * this.scaleX;
+    return Math.hypot(dx, dy) <= 62 * this.scaleX;
   }
 
   public findNearestSlot(
     worldX: number,
     worldY: number,
-    maxDistance = 68,
+    maxDistance = 72,
   ): number | null {
     let closestIndex: number | null = null;
     let closestDist = maxDistance * this.scaleX;
@@ -296,21 +564,87 @@ export class FuchkaPlateView extends Phaser.GameObjects.Container {
     return closestIndex;
   }
 
+  private drawKatoriHighlight(activeHover: boolean): void {
+    const g = this.katoriHighlight;
+    g.clear();
+    g.fillStyle(activeHover ? 0xffe49c : 0xfff5d4, activeHover ? 0.34 : 0.2);
+    g.fillEllipse(0, KATORI_OFFSET_Y + 2, 92, 68);
+    g.lineStyle(
+      activeHover ? 3.2 : 2.2,
+      activeHover ? 0xc76926 : 0xe5a638,
+      activeHover ? 0.95 : 0.8,
+    );
+    g.strokeEllipse(0, KATORI_OFFSET_Y + 2, 92, 68);
+  }
+
+  private drawSlotTargetHighlight(
+    g: Phaser.GameObjects.Graphics,
+    activeHover: boolean,
+  ): void {
+    g.clear();
+    g.fillStyle(activeHover ? 0xffe59b : 0xfff7dc, activeHover ? 0.3 : 0.16);
+    g.fillEllipse(0, 2, 72, 58);
+    g.lineStyle(
+      activeHover ? 3 : 2,
+      activeHover ? 0x5c943e : 0xe5a638,
+      activeHover ? 0.92 : 0.72,
+    );
+    g.strokeEllipse(0, 2, 72, 58);
+  }
+
+  private refreshTargetHighlights(): void {
+    if (!this.interactiveMode || !this.lastState?.hasPlate) {
+      this.katoriHighlight.setVisible(false);
+      for (const visual of this.slotVisuals) {
+        visual.guideRing.setVisible(false);
+        visual.targetHighlight.setVisible(false);
+      }
+      return;
+    }
+
+    this.katoriHighlight.setVisible(this.highlightKatori);
+
+    for (let i = 0; i < this.slotVisuals.length; i += 1) {
+      const visual = this.slotVisuals[i];
+      const slot = this.lastState.slots[i];
+      if (!visual || !slot) continue;
+
+      const isEmpty = slot.stage === 'empty';
+      const isHighlighted = this.highlightedSlots.has(i);
+      const isHovered = this.hoveredSlotIndex === i;
+
+      visual.guideRing.setVisible(this.showEmptyGuides && isEmpty);
+      if (isHighlighted && !isEmpty) {
+        this.drawSlotTargetHighlight(visual.targetHighlight, isHovered);
+        visual.targetHighlight.setVisible(true);
+      } else if (isHighlighted && isEmpty && isHovered) {
+        this.drawSlotTargetHighlight(visual.targetHighlight, true);
+        visual.targetHighlight.setVisible(true);
+      } else {
+        visual.targetHighlight.setVisible(false);
+      }
+    }
+  }
+
   private createSlotVisuals(
     scene: Phaser.Scene,
     slotIndex: number,
     options: FuchkaPlateViewOptions,
   ): SlotVisuals {
     const offset = SLOT_OFFSETS[slotIndex] ?? { x: 0, y: 0 };
+    const natural = getSlotNaturalTransform(slotIndex);
     const container = scene.add.container(offset.x, offset.y);
 
-    // Subtle dashed placement ring visible only when dragging/placing shells
+    // Subtle placement guide ring visible when placing shells
     const guideRing = scene.add.graphics();
-    guideRing.lineStyle(2.2, 0xfff8e6, 0.72);
+    guideRing.lineStyle(2.2, 0xfff8e6, 0.78);
     guideRing.strokeEllipse(0, 2, 64, 52);
-    guideRing.fillStyle(0xfff8e6, 0.14);
+    guideRing.fillStyle(0xfff8e6, 0.16);
     guideRing.fillEllipse(0, 2, 62, 50);
     guideRing.setVisible(false);
+
+    // Contextual valid-target ring shown for active/dragged ingredient
+    const targetHighlight = scene.add.graphics().setVisible(false);
 
     const shadow = scene.add.ellipse(2, 12, 66, 46, COLORS.PLUM_INK, 0.24);
     shadow.setVisible(false);
@@ -318,27 +652,32 @@ export class FuchkaPlateView extends Phaser.GameObjects.Container {
     const shellImage = scene.add
       .image(0, 0, ASSET_KEYS.PREP_SHELL_WHOLE)
       .setScale(0.54)
+      .setAngle(natural.shellAngleDeg)
       .setVisible(false);
 
     const onionImage = scene.add
       .image(-5, -8, ASSET_KEYS.PREP_GARNISH_ONION)
       .setScale(0.34)
+      .setAngle(natural.onionAngleDeg)
       .setVisible(false);
 
     const cilantroImage = scene.add
       .image(1, -13, ASSET_KEYS.PREP_GARNISH_CILANTRO)
       .setScale(0.29)
+      .setAngle(natural.cilantroAngleDeg)
       .setVisible(false);
 
     const chiliPrimary = scene.add
       .image(6, -6, ASSET_KEYS.PREP_GARNISH_CHILI)
       .setScale(0.3)
+      .setAngle(natural.chiliAngleDeg)
       .setVisible(false);
 
     const chiliExtra = scene.add
       .image(-8, -3, ASSET_KEYS.PREP_GARNISH_CHILI)
       .setScale(0.26)
       .setFlipX(true)
+      .setAngle(-natural.chiliAngleDeg)
       .setVisible(false);
 
     const bhajaMasalaSpecks = scene.add.graphics();
@@ -363,26 +702,80 @@ export class FuchkaPlateView extends Phaser.GameObjects.Container {
     blackSaltSpecks.fillCircle(5, -10, 1.6);
     blackSaltSpecks.setVisible(false);
 
+    // Fluffy grated boiled egg white shreds + sunny golden yolk crumbles
+    const eggTopping = scene.add.graphics();
+    eggTopping.fillStyle(0xfffdf3, 0.98);
+    eggTopping.fillRoundedRect(-12, -13, 8, 3.2, 1.5);
+    eggTopping.fillRoundedRect(-3, -17, 9, 3.2, 1.5);
+    eggTopping.fillRoundedRect(4, -12, 8, 3.2, 1.5);
+    eggTopping.fillRoundedRect(-8, -7, 8, 3.2, 1.5);
+    eggTopping.fillRoundedRect(1, -8, 7, 3.0, 1.5);
+    eggTopping.lineStyle(0.9, COLORS.PLUM_INK, 0.52);
+    eggTopping.strokeRoundedRect(-12, -13, 8, 3.2, 1.5);
+    eggTopping.strokeRoundedRect(-3, -17, 9, 3.2, 1.5);
+    eggTopping.strokeRoundedRect(4, -12, 8, 3.2, 1.5);
+    eggTopping.fillStyle(0xf5bf3b, 0.98);
+    eggTopping.fillCircle(-6, -12, 2.7);
+    eggTopping.fillCircle(2, -14, 2.9);
+    eggTopping.fillCircle(7, -9, 2.4);
+    eggTopping.fillCircle(-1, -8, 2.5);
+    eggTopping.setVisible(false);
+
+    // Glossy amber raw mustard oil (shorishar tel) drizzle droplets & sheen
+    const mustardOilSheen = scene.add.graphics();
+    mustardOilSheen.lineStyle(2.2, 0xe89b1e, 0.85);
+    mustardOilSheen.strokeEllipse(0, -10, 22, 12);
+    mustardOilSheen.fillStyle(0xf2ad24, 0.92);
+    mustardOilSheen.fillCircle(-9, -9, 2.4);
+    mustardOilSheen.fillCircle(8, -11, 2.3);
+    mustardOilSheen.fillCircle(0, -6, 2.5);
+    mustardOilSheen.fillStyle(0xfff0a8, 0.92);
+    mustardOilSheen.fillCircle(-9.7, -9.8, 0.9);
+    mustardOilSheen.fillCircle(7.3, -11.8, 0.9);
+    mustardOilSheen.fillCircle(-0.6, -6.8, 0.9);
+    mustardOilSheen.setVisible(false);
+
+    // Fiery crimson-orange Sylheti Naga chili flecks
+    const nagaChiliSpecks = scene.add.graphics();
+    nagaChiliSpecks.fillStyle(0xd92e22, 0.98);
+    nagaChiliSpecks.fillEllipse(-7, -11, 6.2, 4.0);
+    nagaChiliSpecks.fillEllipse(6, -13, 5.8, 3.8);
+    nagaChiliSpecks.fillStyle(0xff6b26, 0.98);
+    nagaChiliSpecks.fillEllipse(1, -7, 5.4, 3.5);
+    nagaChiliSpecks.lineStyle(1.1, COLORS.PLUM_INK, 0.85);
+    nagaChiliSpecks.strokeEllipse(-7, -11, 6.2, 4.0);
+    nagaChiliSpecks.strokeEllipse(6, -13, 5.8, 3.8);
+    nagaChiliSpecks.setVisible(false);
+
     const extraSpicyBadge = this.createMiniBadge(scene, 20, -24, '2×', 0xc93b2b);
     extraSpicyBadge.setVisible(false);
 
+    const nagaBadge = this.createMiniBadge(scene, -20, -24, 'NAGA', 0xb8241d);
+    nagaBadge.setVisible(false);
+
     container.add([
       guideRing,
+      targetHighlight,
       shadow,
       shellImage,
+      mustardOilSheen,
       onionImage,
       chiliPrimary,
       chiliExtra,
+      eggTopping,
       cilantroImage,
       bhajaMasalaSpecks,
       blackSaltSpecks,
+      nagaChiliSpecks,
       extraSpicyBadge,
+      nagaBadge,
     ]);
 
     let hitZone: Phaser.GameObjects.Zone | undefined;
     if (this.interactiveMode) {
+      // Generous touch-friendly target while preventing overlap between neighboring slots
       hitZone = scene.add
-        .zone(0, 0, 78, 70)
+        .zone(0, 0, 84, 76)
         .setOrigin(0.5)
         .setInteractive({ useHandCursor: true });
 
@@ -397,6 +790,13 @@ export class FuchkaPlateView extends Phaser.GameObjects.Container {
         isTrackingDrag = true;
         dragTriggered = false;
 
+        const cleanupListeners = (): void => {
+          scene.input.off('pointermove', onMove);
+          scene.input.off('pointerup', onUp);
+          scene.input.off('pointerupoutside', onCancel);
+          scene.input.off('gameout', onCancel);
+        };
+
         const onMove = (movePtr: Phaser.Input.Pointer): void => {
           if (!isTrackingDrag || dragTriggered) return;
           const slot = this.lastState?.slots[slotIndex];
@@ -405,18 +805,16 @@ export class FuchkaPlateView extends Phaser.GameObjects.Container {
             movePtr.worldX - downPointerX,
             movePtr.worldY - downPointerY,
           );
-          if (dist >= 16) {
+          if (dist >= PREP_FEEDBACK_CONFIG.SLOT_DRAG_THRESHOLD_PX) {
             dragTriggered = true;
             isTrackingDrag = false;
-            scene.input.off('pointermove', onMove);
-            scene.input.off('pointerup', onUp);
+            cleanupListeners();
             options.onSlotDragStart?.(slotIndex, movePtr);
           }
         };
 
         const onUp = (): void => {
-          scene.input.off('pointermove', onMove);
-          scene.input.off('pointerup', onUp);
+          cleanupListeners();
           if (!isTrackingDrag || dragTriggered) {
             isTrackingDrag = false;
             return;
@@ -426,16 +824,26 @@ export class FuchkaPlateView extends Phaser.GameObjects.Container {
           options.onSlotTap?.(slotIndex, pos.x, pos.y);
         };
 
+        const onCancel = (): void => {
+          cleanupListeners();
+          isTrackingDrag = false;
+        };
+
         scene.input.on('pointermove', onMove);
         scene.input.on('pointerup', onUp);
+        scene.input.on('pointerupoutside', onCancel);
+        scene.input.on('gameout', onCancel);
       });
 
       container.add(hitZone);
     }
 
     return {
+      baseX: offset.x,
+      baseY: offset.y,
       container,
       guideRing,
+      targetHighlight,
       shadow,
       shellImage,
       onionImage,
@@ -444,21 +852,23 @@ export class FuchkaPlateView extends Phaser.GameObjects.Container {
       chiliExtra,
       bhajaMasalaSpecks,
       blackSaltSpecks,
+      eggTopping,
+      mustardOilSheen,
+      nagaChiliSpecks,
       extraSpicyBadge,
+      nagaBadge,
       hitZone,
     };
   }
 
   private syncSlotVisual(
+    slotIndex: number,
     visual: SlotVisuals,
     slot: ShellSlotState,
     prevSlot: ShellSlotState | undefined,
     animateChanges: boolean,
   ): void {
     const isOccupied = slot.stage !== 'empty';
-    visual.guideRing.setVisible(
-      this.interactiveMode && this.showEmptyGuides && !isOccupied,
-    );
     visual.shadow.setVisible(isOccupied);
     visual.shellImage.setVisible(isOccupied);
 
@@ -469,7 +879,11 @@ export class FuchkaPlateView extends Phaser.GameObjects.Container {
       visual.chiliExtra.setVisible(false);
       visual.bhajaMasalaSpecks.setVisible(false);
       visual.blackSaltSpecks.setVisible(false);
+      visual.eggTopping.setVisible(false);
+      visual.mustardOilSheen.setVisible(false);
+      visual.nagaChiliSpecks.setVisible(false);
       visual.extraSpicyBadge.setVisible(false);
+      visual.nagaBadge.setVisible(false);
       return;
     }
 
@@ -491,30 +905,177 @@ export class FuchkaPlateView extends Phaser.GameObjects.Container {
     visual.chiliExtra.setVisible(isFilled && slot.chiliLevel >= 2);
     visual.bhajaMasalaSpecks.setVisible(isFilled && Boolean(slot.hasBhajaMasala));
     visual.blackSaltSpecks.setVisible(isFilled && Boolean(slot.hasBlackSalt));
+    visual.eggTopping.setVisible(isFilled && Boolean(slot.hasEgg));
+    visual.mustardOilSheen.setVisible(isFilled && Boolean(slot.hasMustardOil));
+    visual.nagaChiliSpecks.setVisible(isFilled && Boolean(slot.hasNagaChili));
     visual.extraSpicyBadge.setVisible(isFilled && slot.chiliLevel >= 2);
+    visual.nagaBadge.setVisible(isFilled && Boolean(slot.hasNagaChili));
 
-    const changed =
-      animateChanges &&
-      prevSlot !== undefined &&
-      (prevSlot.stage !== slot.stage ||
-        prevSlot.hasOnion !== slot.hasOnion ||
-        prevSlot.hasCilantro !== slot.hasCilantro ||
-        prevSlot.chiliLevel !== slot.chiliLevel ||
-        Boolean(prevSlot.hasBhajaMasala) !== Boolean(slot.hasBhajaMasala) ||
-        Boolean(prevSlot.hasBlackSalt) !== Boolean(slot.hasBlackSalt));
-
-    if (changed) {
-      this.scene.tweens.killTweensOf(visual.container);
-      visual.container.setScale(1);
-      this.scene.tweens.add({
-        targets: visual.container,
-        scaleX: 1.12,
-        scaleY: 0.92,
-        duration: 95,
-        yoyo: true,
-        ease: 'Back.easeOut',
-      });
+    if (!animateChanges || !prevSlot) {
+      return;
     }
+
+    const natural = getSlotNaturalTransform(slotIndex);
+
+    // 1. Stage transitions have distinct, culinary-authentic physicality
+    if (prevSlot.stage !== slot.stage) {
+      this.scene.tweens.killTweensOf(visual.container);
+      visual.container.setPosition(visual.baseX, visual.baseY).setScale(1);
+
+      if (this.reducedMotion) {
+        visual.container.setAlpha(0.8);
+        this.scene.tweens.add({
+          targets: visual.container,
+          alpha: 1,
+          duration: 80,
+        });
+      } else if (slot.stage === 'whole') {
+        // Crispy shell lands from slightly above and settles softly
+        visual.container.setY(visual.baseY - 12).setScale(0.84, 1.06);
+        this.scene.tweens.add({
+          targets: visual.container,
+          y: visual.baseY,
+          scaleX: 1,
+          scaleY: 1,
+          duration: PREP_FEEDBACK_CONFIG.SHELL_SETTLE_MS,
+          ease: 'Back.easeOut',
+        });
+      } else if (slot.stage === 'cracked') {
+        // Tactile thumb press-dip followed by crisp open settle
+        visual.container.setScale(1.09, 0.86);
+        this.scene.tweens.add({
+          targets: visual.container,
+          scaleX: 1,
+          scaleY: 1,
+          duration: PREP_FEEDBACK_CONFIG.CRACK_SETTLE_MS,
+          ease: 'Back.easeOut',
+        });
+      } else if (slot.stage === 'filled') {
+        // Hearty filling scoop weight settle
+        visual.container.setScale(1.13, 0.89);
+        this.scene.tweens.add({
+          targets: visual.container,
+          scaleX: 1,
+          scaleY: 1,
+          duration: 150,
+          ease: 'Back.easeOut',
+        });
+      }
+      return;
+    }
+
+    // 2. Individual garnish & seasoning drops animate the specific topping layer
+    if (!prevSlot.hasOnion && slot.hasOnion) {
+      this.animateGarnishDrop(visual.onionImage, -8, 0.34, natural.onionAngleDeg);
+    }
+    if (!prevSlot.hasCilantro && slot.hasCilantro) {
+      this.animateGarnishDrop(
+        visual.cilantroImage,
+        -13,
+        0.29,
+        natural.cilantroAngleDeg,
+        true,
+      );
+    }
+    if (prevSlot.chiliLevel < slot.chiliLevel) {
+      if (slot.chiliLevel === 1) {
+        this.animateGarnishDrop(visual.chiliPrimary, -6, 0.3, natural.chiliAngleDeg);
+      } else if (slot.chiliLevel === 2) {
+        this.animateGarnishDrop(
+          visual.chiliExtra,
+          -3,
+          0.26,
+          -natural.chiliAngleDeg,
+        );
+        if (!this.reducedMotion) {
+          this.scene.tweens.killTweensOf(visual.extraSpicyBadge);
+          visual.extraSpicyBadge.setScale(0.5);
+          this.scene.tweens.add({
+            targets: visual.extraSpicyBadge,
+            scaleX: 1,
+            scaleY: 1,
+            duration: 175,
+            ease: 'Back.easeOut',
+          });
+        }
+      }
+    }
+    if (!prevSlot.hasBhajaMasala && Boolean(slot.hasBhajaMasala)) {
+      this.animateSpiceSettle(visual.bhajaMasalaSpecks);
+    }
+    if (!prevSlot.hasBlackSalt && Boolean(slot.hasBlackSalt)) {
+      this.animateSpiceSettle(visual.blackSaltSpecks);
+    }
+    if (!prevSlot.hasEgg && Boolean(slot.hasEgg)) {
+      this.animateSpiceSettle(visual.eggTopping);
+    }
+    if (!prevSlot.hasMustardOil && Boolean(slot.hasMustardOil)) {
+      this.animateSpiceSettle(visual.mustardOilSheen);
+    }
+    if (!prevSlot.hasNagaChili && Boolean(slot.hasNagaChili)) {
+      this.animateSpiceSettle(visual.nagaChiliSpecks);
+      if (!this.reducedMotion) {
+        this.scene.tweens.killTweensOf(visual.nagaBadge);
+        visual.nagaBadge.setScale(0.5);
+        this.scene.tweens.add({
+          targets: visual.nagaBadge,
+          scaleX: 1,
+          scaleY: 1,
+          duration: 175,
+          ease: 'Back.easeOut',
+        });
+      }
+    }
+  }
+
+  private animateGarnishDrop(
+    sprite: Phaser.GameObjects.Image,
+    targetY: number,
+    targetScale: number,
+    targetAngle: number,
+    flutter = false,
+  ): void {
+    this.scene.tweens.killTweensOf(sprite);
+    if (this.reducedMotion) {
+      sprite.setY(targetY).setScale(targetScale).setAngle(targetAngle).setAlpha(1);
+      return;
+    }
+
+    sprite
+      .setY(targetY - 14)
+      .setScale(targetScale * 0.72)
+      .setAngle(targetAngle + (flutter ? -16 : 8))
+      .setAlpha(0.25);
+
+    this.scene.tweens.add({
+      targets: sprite,
+      y: targetY,
+      scaleX: targetScale,
+      scaleY: targetScale,
+      angle: targetAngle,
+      alpha: 1,
+      duration: getMotionDuration(
+        PREP_FEEDBACK_CONFIG.GARNISH_DROP_MS,
+        this.reducedMotion,
+      ),
+      ease: flutter ? 'Sine.easeOut' : 'Back.easeOut',
+    });
+  }
+
+  private animateSpiceSettle(specks: Phaser.GameObjects.Graphics): void {
+    this.scene.tweens.killTweensOf(specks);
+    if (this.reducedMotion) {
+      specks.setAlpha(1).setY(0);
+      return;
+    }
+    specks.setAlpha(0).setY(-8);
+    this.scene.tweens.add({
+      targets: specks,
+      alpha: 1,
+      y: 0,
+      duration: 165,
+      ease: 'Cubic.easeOut',
+    });
   }
 
   private createMiniBadge(

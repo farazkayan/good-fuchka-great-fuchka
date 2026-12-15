@@ -81,7 +81,7 @@ const RAIL_WIDTH = 224;
 const SHELF_X = RAIL_WIDTH;
 const SHELF_WIDTH = GAME_WIDTH - RAIL_WIDTH;
 
-type PlayableIngredientFilterId = 'all' | Exclude<ShopIngredientCategory, 'special'>;
+type PlayableIngredientFilterId = 'all' | ShopIngredientCategory;
 
 const RAIL_TABS: readonly {
   readonly id: Exclude<ShopTabId, 'results'>;
@@ -1147,9 +1147,10 @@ export class AfterHoursManagementOverlay {
   private renderIngredientsSection(state: RestaurantState): void {
     const filters: readonly { id: PlayableIngredientFilterId; label: string }[] = [
       { id: 'all', label: 'All Ingredients' },
-      { id: 'seasonings', label: 'Unlockable Spices' },
+      { id: 'seasonings', label: 'Spices & Oil' },
+      { id: 'special', label: 'Special & Tok' },
+      { id: 'garnishes', label: 'Garnishes' },
       { id: 'fuchka', label: 'Fuchka Core' },
-      { id: 'garnishes', label: 'Fresh Garnishes' },
     ];
     this.renderSubFilterStrip(
       filters,
@@ -1174,11 +1175,20 @@ export class AfterHoursManagementOverlay {
           const unlocked = state.shopProgress.unlockedIngredients.includes(
             item.id as never,
           );
-          if (!unlocked) return 0;
-          if (!item.starterUnlocked) return 1;
-          return 2;
+          const reqMet = isUnlockRequirementMet(
+            item.unlockRequirement,
+            state.dayNumber,
+          );
+          if (!unlocked && reqMet) return 0;
+          if (!unlocked && !reqMet) return 1;
+          if (!item.starterUnlocked) return 2;
+          return 3;
         };
-        return rank(a) - rank(b);
+        const rDiff = rank(a) - rank(b);
+        if (rDiff !== 0) return rDiff;
+        const stageDiff = (a.progressionStage ?? 0) - (b.progressionStage ?? 0);
+        if (stageDiff !== 0) return stageDiff;
+        return (a.unlockRequirement?.minDay ?? 1) - (b.unlockRequirement?.minDay ?? 1);
       });
 
     const perPage = 4;
@@ -1223,42 +1233,57 @@ export class AfterHoursManagementOverlay {
     const isUnlocked = state.shopProgress.unlockedIngredients.includes(
       def.id as never,
     );
-    const canAfford = !isUnlocked && state.money >= def.unlockCost;
-    const artH = 156;
-    const ribbonH = 42;
+    const isLocked =
+      !isUnlocked && !isUnlockRequirementMet(def.unlockRequirement, state.dayNumber);
+    const canAfford = !isUnlocked && !isLocked && state.money >= def.unlockCost;
+    const artH = 148;
+    const ribbonH = 40;
 
     const g = this.scene.add.graphics();
     g.fillStyle(COLORS.PLUM_INK, 0.16);
     g.fillRoundedRect(x + 3, y + 6, w, h, 10);
-    g.fillStyle(CARD_CREAM, 1);
+    g.fillStyle(isLocked ? 0xf3ece4 : CARD_CREAM, 1);
     g.fillRoundedRect(x, y, w, h, 10);
-    g.fillStyle(isUnlocked ? RIBBON_OWNED : RIBBON_TINT, 1);
+    g.fillStyle(
+      isLocked ? 0xe4d7cc : isUnlocked ? RIBBON_OWNED : RIBBON_TINT,
+      1,
+    );
     g.fillRect(x + 2, y + artH, w - 4, ribbonH);
-    g.lineStyle(2.4, COLORS.PLUM_INK, 0.95);
+    g.lineStyle(2.4, COLORS.PLUM_INK, isLocked ? 0.65 : 0.95);
     g.lineBetween(x, y + artH, x + w, y + artH);
     g.lineBetween(x, y + artH + ribbonH, x + w, y + artH + ribbonH);
-    g.lineStyle(3, isUnlocked ? 0x62964a : COLORS.PLUM_INK, 1);
+    g.lineStyle(
+      3,
+      isUnlocked ? 0x62964a : COLORS.PLUM_INK,
+      isLocked ? 0.65 : 1,
+    );
     g.strokeRoundedRect(x, y, w, h, 10);
     this.contentContainer.add(g);
 
-    // Top-right corner tag: NEW SPICE / STARTER / ACTIVE
-    const tagText = !isUnlocked
-      ? `+${formatTaka(def.menuBonus)}/order`
-      : def.starterUnlocked
-        ? 'CORE'
-        : 'UNLOCKED';
-    const tagColor = !isUnlocked
-      ? 0xd66b3a
-      : def.starterUnlocked
-        ? 0x7b5649
-        : 0x63984d;
-    this.contentContainer.add(this.createCornerTag(x + w - 10, y + 18, tagText, tagColor));
+    // Top-right corner tag: DAY X / +৳bonus / CORE / UNLOCKED
+    const tagText = isLocked
+      ? `DAY ${def.unlockRequirement?.minDay ?? 2}`
+      : !isUnlocked
+        ? `+${formatTaka(def.menuBonus)}/order`
+        : def.starterUnlocked
+          ? 'CORE'
+          : 'UNLOCKED';
+    const tagColor = isLocked
+      ? 0x8b7274
+      : !isUnlocked
+        ? 0xd66b3a
+        : def.starterUnlocked
+          ? 0x7b5649
+          : 0x63984d;
+    this.contentContainer.add(
+      this.createCornerTag(x + w - 10, y + 18, tagText, tagColor),
+    );
 
     // Appetizing centered ingredient illustration (positioned with clear headroom under corner tag)
     if (def.iconKey) {
-      const img = this.scene.add.image(x + w / 2, y + 92, def.iconKey);
-      const scale = Math.min(124 / img.width, 106 / img.height);
-      img.setScale(scale);
+      const img = this.scene.add.image(x + w / 2, y + 88, def.iconKey);
+      const scale = Math.min(120 / img.width, 100 / img.height);
+      img.setScale(scale).setAlpha(isLocked ? 0.55 : 1);
       this.contentContainer.add(img);
     }
 
@@ -1266,7 +1291,7 @@ export class AfterHoursManagementOverlay {
     const title = this.scene.add
       .text(x + w / 2, y + artH + ribbonH / 2, def.name, {
         fontFamily: FONTS.TITLE,
-        fontSize: '16px',
+        fontSize: '15.5px',
         fontStyle: 'bold',
         color: COLORS.PLUM_INK_HEX,
         align: 'center',
@@ -1277,46 +1302,78 @@ export class AfterHoursManagementOverlay {
 
     // Short appetizing description
     const desc = this.scene.add
-      .text(x + w / 2, y + artH + ribbonH + 16, def.subtitle, {
+      .text(x + w / 2, y + artH + ribbonH + 12, def.subtitle, {
         fontFamily: FONTS.UI,
-        fontSize: '12.5px',
+        fontSize: '12px',
         fontStyle: '600',
         color: MUTED_INK,
         align: 'center',
-        wordWrap: { width: w - 24 },
+        wordWrap: { width: w - 22 },
         resolution: TEXT_RESOLUTION,
       })
       .setOrigin(0.5, 0);
 
+    const cardNodes: Phaser.GameObjects.GameObject[] = [title, desc];
+
+    // Recipe unlock highlight for specialty ingredients
+    if (def.recipeUnlockName) {
+      const recipeTxt = this.scene.add
+        .text(
+          x + w / 2,
+          y + h - 116,
+          `Recipe: ${def.recipeUnlockName}`,
+          {
+            fontFamily: FONTS.UI,
+            fontSize: '11.5px',
+            fontStyle: '800',
+            color: isLocked ? MUTED_INK : ACCENT_AMBER,
+            align: 'center',
+            wordWrap: { width: w - 20 },
+            resolution: TEXT_RESOLUTION,
+          },
+        )
+        .setOrigin(0.5);
+      cardNodes.push(recipeTxt);
+    }
+
     // Clear per-use kitchen consumption cost distinction
     const usagePill = this.scene.add.graphics();
     usagePill.fillStyle(0xf5e9d9, 1);
-    usagePill.fillRoundedRect(x + 18, y + h - 98, w - 36, 26, 8);
+    usagePill.fillRoundedRect(x + 18, y + h - 98, w - 36, 25, 8);
     usagePill.lineStyle(1.6, COLORS.PLUM_INK, 0.45);
-    usagePill.strokeRoundedRect(x + 18, y + h - 98, w - 36, 26, 8);
+    usagePill.strokeRoundedRect(x + 18, y + h - 98, w - 36, 25, 8);
 
     const usageTxt = this.scene.add
-      .text(x + w / 2, y + h - 85, `Shift usage: ${formatTaka(def.usageCost)} / use`, {
+      .text(x + w / 2, y + h - 85.5, `Shift usage: ${formatTaka(def.usageCost)} / use`, {
         fontFamily: FONTS.UI,
-        fontSize: '12px',
+        fontSize: '11.5px',
         fontStyle: '800',
         color: COLORS.PLUM_INK_HEX,
         resolution: TEXT_RESOLUTION,
       })
       .setOrigin(0.5);
 
-    this.contentContainer.add([title, desc, usagePill, usageTxt]);
+    cardNodes.push(usagePill, usageTxt);
+    this.contentContainer.add(cardNodes);
+
+    const lockLabel = def.unlockRequirement?.minDay
+      ? `Unlocks Day ${def.unlockRequirement.minDay}`
+      : 'Locked';
 
     const btn = this.createPriceActionButton({
       x: x + w / 2,
       y: y + h - 38,
       w: w - 34,
       h: 46,
-      label: isUnlocked ? 'In Kitchen ✓' : formatTaka(def.unlockCost),
-      showCashIcon: !isUnlocked,
+      label: isUnlocked
+        ? 'In Kitchen ✓'
+        : isLocked
+          ? lockLabel
+          : formatTaka(def.unlockCost),
+      showCashIcon: !isUnlocked && !isLocked,
       variant: isUnlocked ? 'owned' : canAfford ? 'buy' : 'disabled',
       onClick: () => {
-        if (isUnlocked) return;
+        if (isUnlocked || isLocked) return;
         uiSound.playTap();
         this.callbacks.onPurchaseIngredient(def.id);
       },

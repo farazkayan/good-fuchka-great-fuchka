@@ -1,3 +1,5 @@
+import type { FuchkaRecipeId } from './recipeCatalog';
+
 export type DishType = 'classic_fuchka';
 
 export type SpicePreference = 'mild' | 'medium' | 'spicy';
@@ -6,6 +8,7 @@ export type TokPreference = 'regular' | 'extra';
 
 export interface FuchkaOrderSpec {
   readonly dish: DishType;
+  readonly recipeId?: FuchkaRecipeId;
   readonly pieceCount: number;
   readonly spiceLevel: SpicePreference;
   readonly tokLevel: TokPreference;
@@ -13,6 +16,12 @@ export interface FuchkaOrderSpec {
   readonly includeCilantro: boolean;
   readonly includeBhajaMasala?: boolean;
   readonly includeBlackSalt?: boolean;
+  readonly includeEgg?: boolean;
+  readonly includeMustardOil?: boolean;
+  readonly includeNagaChili?: boolean;
+  readonly includeLime?: boolean;
+  readonly includeMint?: boolean;
+  readonly includeKhejurGur?: boolean;
 }
 
 export interface OrderTicketLine {
@@ -49,6 +58,24 @@ export function getOrderTicketLines(spec: FuchkaOrderSpec): readonly OrderTicket
   }
   if (spec.includeBlackSalt) {
     lines.push({ label: 'Salt', value: 'Bit Lobon' });
+  }
+  if (spec.includeEgg) {
+    lines.push({ label: 'Egg', value: 'Grated Dim' });
+  }
+  if (spec.includeMustardOil) {
+    lines.push({ label: 'Oil', value: 'Mustard Oil' });
+  }
+  if (spec.includeNagaChili) {
+    lines.push({ label: 'Naga', value: 'Naga Chili' });
+  }
+  if (spec.includeLime) {
+    lines.push({ label: 'Tok +', value: 'Fresh Lime' });
+  }
+  if (spec.includeMint) {
+    lines.push({ label: 'Tok +', value: 'Fresh Mint' });
+  }
+  if (spec.includeKhejurGur) {
+    lines.push({ label: 'Tok +', value: 'Khejur Gur' });
   }
   return lines;
 }

@@ -2,6 +2,10 @@ import type { CustomerPersonalityId } from '../customers/customerPersonalities';
 import { getCustomerById } from '../customers/customerRoster';
 import type { PatienceTier } from '../patience/patienceConfig';
 import type { OrderEvaluationResult } from '../prep/recipeEvaluator';
+import {
+  resolveRecipeForOrderSpec,
+  type FuchkaRecipeId,
+} from '../prep/recipeCatalog';
 import type { CustomerOrder } from '../types';
 import type { CustomerReviewRecord } from './mypadTypes';
 
@@ -41,6 +45,35 @@ const GOOD_REVIEW_COMMENTS: readonly string[] = [
   'Solid plate of fuchka; I will definitely swing by again soon.',
 ];
 
+const SPECIALTY_RECIPE_PERFECT_COMMENTS: Readonly<
+  Partial<Record<FuchkaRecipeId, readonly string[]>>
+> = {
+  aloo_egg_fuchka: [
+    'That cloud of freshly grated boiled egg over crisp aloo-chola fuchka is pure Dhaka comfort!',
+    'Hearty Dim Fuchka done right—fluffy grated egg on every single crisp shell.',
+  ],
+  shorisha_fuchka: [
+    'That fragrant punch of raw Bengali mustard oil made the whole plate sing!',
+    'Authentic old-town Shorisha Fuchka—sharp, aromatic mustard oil balanced with tangy tok.',
+  ],
+  lebu_tok_fuchka: [
+    'Freshly squeezed Bengali lebu lime turned the tamarind tok electric and bright!',
+    'Best Lebu Tok Fuchka on Maple Row—zesty citrus lifted every single bite.',
+  ],
+  pudina_tok_fuchka: [
+    'Cool, fragrant pudina mint steeped into the tamarind tok—so crisp and refreshing!',
+    'The Pudina Tok Fuchka tasted like a summer garden in a cup. Instant five stars!',
+  ],
+  mishti_tok_fuchka: [
+    'Winter khejur gur swirled into tangy tamarind tok—sweet, sour, and utterly unforgettable!',
+    'Velvety Mishti-Tok Fuchka hit that sweet-and-tangy spot I have been craving all week.',
+  ],
+  naga_jhal_fuchka: [
+    'Glorious Sylheti Naga chili heat! Fragrant, fiery, and still balanced with crisp shells.',
+    'Finally a counter that serves genuine Naga Jhal Fuchka—my eyes are watering with joy!',
+  ],
+};
+
 const NEEDS_WORK_REVIEW_COMMENTS: readonly string[] = [
   'The order did not quite match what I asked for—hoping next visit is sharper.',
   'Love the cozy shop, but my fuchka plate missed a few things I requested.',
@@ -73,9 +106,15 @@ export function createCustomerReviewRecord(params: {
   const personalityId =
     order.personalityId ?? getCustomerById(order.customerId).personalityId;
 
+  const recipe = resolveRecipeForOrderSpec(order.spec);
+  const specialtyPool =
+    evaluation.tier === 'perfect'
+      ? SPECIALTY_RECIPE_PERFECT_COMMENTS[recipe.id]
+      : undefined;
+
   const pool =
     evaluation.tier === 'perfect'
-      ? PERSONALITY_PERFECT_COMMENTS[personalityId]
+      ? specialtyPool ?? PERSONALITY_PERFECT_COMMENTS[personalityId]
       : evaluation.tier === 'good'
         ? GOOD_REVIEW_COMMENTS
         : NEEDS_WORK_REVIEW_COMMENTS;

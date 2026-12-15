@@ -164,6 +164,16 @@ export function purchaseIngredient(
     };
   }
 
+  if (!isUnlockRequirementMet(def.unlockRequirement, dayNumber)) {
+    return {
+      ok: false,
+      reason: 'locked',
+      message: def.unlockRequirement?.label ?? `${def.name} is currently locked.`,
+      money,
+      shopProgress,
+    };
+  }
+
   const playableId = ingredientId as PlayableIngredientId;
   if (shopProgress.unlockedIngredients.includes(playableId)) {
     return {

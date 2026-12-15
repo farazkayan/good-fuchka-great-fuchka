@@ -2,7 +2,11 @@ import type { CustomerVisitRecord } from '../customers/customerTypes';
 import type { DailyStats } from '../day/dailyStats';
 import { STARTING_BALANCE, roundCurrency } from '../day/economy';
 import type { CustomerPatienceState } from '../patience/patienceTypes';
-import type { PlateState } from '../prep/prepState';
+import {
+  createEmptyPlateState,
+  type PlateState,
+  type ShellSlotState,
+} from '../prep/prepState';
 import type { OrderEvaluationResult } from '../prep/recipeEvaluator';
 import {
   DECORATION_CATALOG_BY_ID,
@@ -135,6 +139,53 @@ export function createDefaultSaveData(): SaveGameData {
   };
 }
 
+function sanitizePlateState(raw: unknown): PlateState {
+  const empty = createEmptyPlateState();
+  if (!raw || typeof raw !== 'object') return empty;
+  const candidate = raw as Partial<PlateState>;
+  if (!Array.isArray(candidate.slots)) return empty;
+
+  const slots: ShellSlotState[] = empty.slots.map((defaultSlot, idx) => {
+    const rawSlot = candidate.slots?.[idx] as Partial<ShellSlotState> | undefined;
+    if (!rawSlot || typeof rawSlot !== 'object') return defaultSlot;
+    const stage =
+      rawSlot.stage === 'whole' ||
+      rawSlot.stage === 'cracked' ||
+      rawSlot.stage === 'filled'
+        ? rawSlot.stage
+        : 'empty';
+    const chiliLevel =
+      rawSlot.chiliLevel === 1 || rawSlot.chiliLevel === 2 ? rawSlot.chiliLevel : 0;
+    return {
+      index: idx,
+      stage,
+      hasOnion: Boolean(rawSlot.hasOnion),
+      hasCilantro: Boolean(rawSlot.hasCilantro),
+      chiliLevel,
+      hasBhajaMasala: Boolean(rawSlot.hasBhajaMasala),
+      hasBlackSalt: Boolean(rawSlot.hasBlackSalt),
+      hasEgg: Boolean(rawSlot.hasEgg),
+      hasMustardOil: Boolean(rawSlot.hasMustardOil),
+      hasNagaChili: Boolean(rawSlot.hasNagaChili),
+    };
+  });
+
+  const tokLevel =
+    candidate.tokLevel === 1 || candidate.tokLevel === 2 ? candidate.tokLevel : 0;
+  const rawAdditions = candidate.tokAdditions;
+
+  return {
+    hasPlate: Boolean(candidate.hasPlate),
+    slots,
+    tokLevel,
+    tokAdditions: {
+      hasLime: Boolean(rawAdditions?.hasLime),
+      hasMint: Boolean(rawAdditions?.hasMint),
+      hasKhejurGur: Boolean(rawAdditions?.hasKhejurGur),
+    },
+  };
+}
+
 function sanitizeActiveShiftSnapshot(raw: unknown): ActiveShiftSnapshot | null {
   if (!raw || typeof raw !== 'object') {
     return null;
@@ -210,8 +261,10 @@ function sanitizeActiveShiftSnapshot(raw: unknown): ActiveShiftSnapshot | null {
     dialogueStage,
     activeOrder: snap.activeOrder,
     customerPatience: snap.customerPatience,
-    livePrepPlate: snap.livePrepPlate,
-    preparedPlate: snap.preparedPlate ?? null,
+    livePrepPlate: sanitizePlateState(snap.livePrepPlate),
+    preparedPlate: snap.preparedPlate
+      ? sanitizePlateState(snap.preparedPlate)
+      : null,
     evaluation: snap.evaluation ?? null,
     orderEvaluated: Boolean(snap.orderEvaluated),
     lastPayout:

@@ -149,6 +149,9 @@ export class RestaurantScene extends Phaser.Scene {
       onMyPadAction: () => this.toggleMyPad(),
     });
 
+    this.counterView.applyUserSettings(this.userSettings);
+    this.prepView.applyUserSettings(this.userSettings);
+
     if (restoredState && saved.activeShiftSnapshot) {
       this.prepView.restorePlateState(saved.activeShiftSnapshot.livePrepPlate);
     }
@@ -328,7 +331,7 @@ export class RestaurantScene extends Phaser.Scene {
     const prevApplied = this.state.customerPatience.clarificationPenaltyApplied;
     const prevOrderStatus = this.state.orderStatus;
 
-    uiSound.playTap();
+    uiSound.playCustomerAcknowledge('curious');
     this.dispatchAndAnimate({ type: 'CLARIFY_ORDER' });
 
     if (!prevApplied && this.state.customerPatience.clarificationPenaltyApplied) {
@@ -348,6 +351,7 @@ export class RestaurantScene extends Phaser.Scene {
   private handleCounterPrimaryAction(): void {
     if (canAcceptOrder(this.state)) {
       uiSound.playOrderAccepted();
+      this.counterView?.playOrderAcceptedFeedback();
       this.dispatchAndAnimate({ type: 'ACCEPT_ORDER' });
       return;
     }
@@ -393,10 +397,11 @@ export class RestaurantScene extends Phaser.Scene {
     this.syncViewsAndDom();
 
     const tier = this.state.evaluation?.tier;
+    const hasTip = (this.state.evaluation?.tipAmount ?? 0) > 0;
     if (tier === 'perfect') {
-      uiSound.playServeComplete(true);
+      uiSound.playServeComplete(true, hasTip);
     } else if (tier === 'good') {
-      uiSound.playServeComplete(false);
+      uiSound.playServeComplete(false, hasTip);
     } else {
       uiSound.playOrderDisappointed();
     }
@@ -839,11 +844,15 @@ export class RestaurantScene extends Phaser.Scene {
 
   private handleSettingsChanged(next: UserSettings): void {
     this.userSettings = next;
+    uiSound.applySettings(next);
+    this.counterView?.applyUserSettings(next);
+    this.prepView?.applyUserSettings(next);
     this.state = {
       ...this.state,
       soundEnabled: next.soundEnabled,
     };
     this.persistCurrentProgress(false, this.state.dayPhase === 'open');
+    this.syncViewsAndDom();
   }
 
   private handleSaveAndReturnHome(): void {

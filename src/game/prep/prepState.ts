@@ -7,7 +7,18 @@ export type GarnishType =
   | 'cilantro'
   | 'chili'
   | 'bhaja_masala'
-  | 'black_salt';
+  | 'black_salt'
+  | 'boiled_egg'
+  | 'mustard_oil'
+  | 'naga_chili';
+
+export type TokAdditionType = 'lime' | 'fresh_mint' | 'khejur_gur';
+
+export interface TokAdditionsState {
+  readonly hasLime?: boolean;
+  readonly hasMint?: boolean;
+  readonly hasKhejurGur?: boolean;
+}
 
 export type ChiliLevel = 0 | 1 | 2;
 
@@ -21,12 +32,16 @@ export interface ShellSlotState {
   readonly chiliLevel: ChiliLevel;
   readonly hasBhajaMasala?: boolean;
   readonly hasBlackSalt?: boolean;
+  readonly hasEgg?: boolean;
+  readonly hasMustardOil?: boolean;
+  readonly hasNagaChili?: boolean;
 }
 
 export interface PlateState {
   readonly hasPlate: boolean;
   readonly slots: readonly ShellSlotState[];
   readonly tokLevel: TokPourLevel;
+  readonly tokAdditions?: TokAdditionsState;
 }
 
 export interface PrepActionResult {
@@ -44,6 +59,9 @@ export function createEmptySlot(index: number): ShellSlotState {
     chiliLevel: 0,
     hasBhajaMasala: false,
     hasBlackSalt: false,
+    hasEgg: false,
+    hasMustardOil: false,
+    hasNagaChili: false,
   };
 }
 
@@ -54,6 +72,7 @@ export function createEmptyPlateState(): PlateState {
       createEmptySlot(index),
     ),
     tokLevel: 0,
+    tokAdditions: {},
   };
 }
 
@@ -263,6 +282,36 @@ export function applyGarnishToSlot(
     return { state: { ...state, slots: nextSlots }, changed: true };
   }
 
+  if (garnish === 'boiled_egg') {
+    if (target.hasEgg) {
+      return { state, changed: false };
+    }
+    const nextSlots = state.slots.map((slot, idx) =>
+      idx === slotIndex ? { ...slot, hasEgg: true } : slot,
+    );
+    return { state: { ...state, slots: nextSlots }, changed: true };
+  }
+
+  if (garnish === 'mustard_oil') {
+    if (target.hasMustardOil) {
+      return { state, changed: false };
+    }
+    const nextSlots = state.slots.map((slot, idx) =>
+      idx === slotIndex ? { ...slot, hasMustardOil: true } : slot,
+    );
+    return { state: { ...state, slots: nextSlots }, changed: true };
+  }
+
+  if (garnish === 'naga_chili') {
+    if (target.hasNagaChili) {
+      return { state, changed: false };
+    }
+    const nextSlots = state.slots.map((slot, idx) =>
+      idx === slotIndex ? { ...slot, hasNagaChili: true } : slot,
+    );
+    return { state: { ...state, slots: nextSlots }, changed: true };
+  }
+
   // Green chili supports 0 -> 1 (medium) -> 2 (extra spicy)
   if (target.chiliLevel >= 2) {
     return { state, changed: false, feedback: 'Already extra spicy!' };
@@ -297,6 +346,71 @@ export function pourTamarindTok(state: PlateState): PrepActionResult {
       nextTok === 1
         ? 'Regular tamarind tok poured!'
         : 'Extra tangy tamarind tok poured!',
+  };
+}
+
+export function applyTokAddition(
+  state: PlateState,
+  addition: TokAdditionType,
+): PrepActionResult {
+  if (!state.hasPlate) {
+    return {
+      state,
+      changed: false,
+      feedback: 'Place a serving plate onto the mat first!',
+    };
+  }
+  if (state.tokLevel < 1) {
+    return {
+      state,
+      changed: false,
+      feedback: 'Pour Tamarind Tok into the center katori first!',
+    };
+  }
+
+  const current = state.tokAdditions ?? {};
+
+  if (addition === 'lime') {
+    if (current.hasLime) {
+      return {
+        state,
+        changed: false,
+        feedback: 'Fresh Bengali lime is already squeezed into the tok!',
+      };
+    }
+    return {
+      state: { ...state, tokAdditions: { ...current, hasLime: true } },
+      changed: true,
+      feedback: 'Squeezed fresh lebu lime into the tamarind tok!',
+    };
+  }
+
+  if (addition === 'fresh_mint') {
+    if (current.hasMint) {
+      return {
+        state,
+        changed: false,
+        feedback: 'Fresh pudina mint is already steeped in the tok!',
+      };
+    }
+    return {
+      state: { ...state, tokAdditions: { ...current, hasMint: true } },
+      changed: true,
+      feedback: 'Steeped fresh pudina mint leaves into the tok!',
+    };
+  }
+
+  if (current.hasKhejurGur) {
+    return {
+      state,
+      changed: false,
+      feedback: 'Sweet khejur gur is already swirled into the tok!',
+    };
+  }
+  return {
+    state: { ...state, tokAdditions: { ...current, hasKhejurGur: true } },
+    changed: true,
+    feedback: 'Swirled rich winter khejur gur into the tamarind tok!',
   };
 }
 

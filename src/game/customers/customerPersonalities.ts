@@ -58,6 +58,18 @@ export interface CustomerPreferenceProfile {
   readonly likesBhajaMasala?: boolean;
   /** Whether this customer likes Bit Lobon (Black Salt) when the player has unlocked it. */
   readonly likesBlackSalt?: boolean;
+  /** Whether this customer enjoys Aloo-Egg Fuchka (grated boiled dim). */
+  readonly likesBoiledEgg?: boolean;
+  /** Whether this customer enjoys Shorisha Fuchka (raw Bengali mustard oil). */
+  readonly likesMustardOil?: boolean;
+  /** Whether this customer enjoys Lebu Tok (fresh lime squeeze). */
+  readonly likesLime?: boolean;
+  /** Whether this customer enjoys Pudina Tok (fresh mint infusion). */
+  readonly likesFreshMint?: boolean;
+  /** Whether this customer enjoys Mishti-Tok (khejur gur date molasses). */
+  readonly likesKhejurGur?: boolean;
+  /** Whether this customer dares to order Sylheti Naga Jhal Fuchka. */
+  readonly likesNagaChili?: boolean;
   /** Concise human-readable summary shown in MyPad Neighbourhood once met. */
   readonly favoriteLabel: string;
 }

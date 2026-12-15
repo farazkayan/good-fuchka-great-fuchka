@@ -21,6 +21,9 @@ export class RestaurantBackdrop {
   private readonly onMyPadClick?: () => void;
   private tipJarSprite!: Phaser.GameObjects.Image;
   private tipJarBaseScale = 0.41;
+  private readonly lampGlows: Phaser.GameObjects.Graphics[] = [];
+  private lampGlowTweens: Phaser.Tweens.Tween[] = [];
+  private reducedMotion = false;
 
   // Dynamic equipped decoration layers
   private rickshawFrameGroup!: Phaser.GameObjects.Container;
@@ -50,6 +53,89 @@ export class RestaurantBackdrop {
     this.buildPendantLampGlows();
     this.buildDynamicDecorationLayers();
     this.buildForegroundCounterAndProps();
+  }
+
+  public setReducedMotion(reduced: boolean): void {
+    if (this.reducedMotion === reduced) {
+      return;
+    }
+    this.reducedMotion = reduced;
+    for (const tw of this.lampGlowTweens) {
+      tw.stop();
+    }
+    this.lampGlowTweens = [];
+
+    if (reduced) {
+      for (const glow of this.lampGlows) {
+        glow.setAlpha(0.72);
+      }
+      return;
+    }
+
+    this.lampGlows.forEach((glow, idx) => {
+      glow.setAlpha(1);
+      const tw = this.scene.tweens.add({
+        targets: glow,
+        alpha: 0.45,
+        duration: 2100,
+        delay: idx * 420,
+        yoyo: true,
+        repeat: -1,
+        ease: 'Sine.easeInOut',
+      });
+      this.lampGlowTweens.push(tw);
+    });
+  }
+
+  /**
+   * Subtle diegetic bounce + rising warm coin glint when a customer leaves a tip.
+   */
+  public playTipJarBounce(reducedMotion = this.reducedMotion): void {
+    if (!this.tipJarSprite || !this.tipJarSprite.active) {
+      return;
+    }
+    const base = this.tipJarBaseScale;
+    this.scene.tweens.killTweensOf(this.tipJarSprite);
+    this.tipJarSprite.setScale(base).setAngle(0);
+
+    if (reducedMotion) {
+      return;
+    }
+
+    this.scene.tweens.add({
+      targets: this.tipJarSprite,
+      scaleX: base * 1.11,
+      scaleY: base * 0.9,
+      angle: 5,
+      duration: 105,
+      yoyo: true,
+      ease: 'Back.easeOut',
+      onComplete: () => {
+        if (this.tipJarSprite.active) {
+          this.tipJarSprite.setScale(this.tipJarBaseScale).setAngle(0);
+        }
+      },
+    });
+
+    const coinX = this.tipJarSprite.x;
+    const coinY = this.tipJarSprite.y - 56;
+    const coin = this.scene.add
+      .circle(coinX, coinY - 22, 6.5, COLORS.MARIGOLD_BRIGHT, 0.98)
+      .setStrokeStyle(1.8, COLORS.PLUM_INK, 0.95)
+      .setDepth(36);
+
+    this.scene.tweens.add({
+      targets: coin,
+      y: coinY + 6,
+      scaleX: 0.72,
+      scaleY: 0.72,
+      alpha: 0,
+      duration: 260,
+      ease: 'Quad.easeIn',
+      onComplete: () => {
+        if (coin.active) coin.destroy();
+      },
+    });
   }
 
   public applyDecorations(
@@ -129,8 +215,9 @@ export class RestaurantBackdrop {
       glow.fillCircle(this.offsetX + lx, ly, 42);
       glow.fillStyle(COLORS.LANTERN_GLOW, 0.11);
       glow.fillCircle(this.offsetX + lx, ly, 22);
+      this.lampGlows.push(glow);
 
-      this.scene.tweens.add({
+      const tw = this.scene.tweens.add({
         targets: glow,
         alpha: 0.45,
         duration: 2100,
@@ -139,6 +226,7 @@ export class RestaurantBackdrop {
         repeat: -1,
         ease: 'Sine.easeInOut',
       });
+      this.lampGlowTweens.push(tw);
     }
   }
 
