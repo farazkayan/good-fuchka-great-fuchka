@@ -43,6 +43,7 @@ import { applyDailyEquipmentWear } from '../shop/equipmentManager';
 import {
   createInitialShopProgress,
   equipDecoration,
+  isDoiFuchkaUnlocked,
   purchaseDecoration,
   purchaseIngredient,
   purchaseUpgrade,
@@ -922,10 +923,16 @@ export function transitionRestaurantState(
         action.ingredientId,
         state.dayNumber,
       );
+      const nextUnlocks =
+        isDoiFuchkaUnlocked(outcome.shopProgress.unlockedIngredients) &&
+        !state.unlocks.includes('doi_fuchka')
+          ? [...state.unlocks, 'doi_fuchka']
+          : state.unlocks;
       return {
         ...state,
         money: outcome.money,
         shopProgress: outcome.shopProgress,
+        unlocks: nextUnlocks,
         lastShopFeedback: outcome.message,
       };
     }

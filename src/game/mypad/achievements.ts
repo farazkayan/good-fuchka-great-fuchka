@@ -114,6 +114,26 @@ export const ACHIEVEMENT_CATALOG: readonly AchievementDefinition[] = [
     rewardTaka: 22,
     badgeColor: 0xc26e28,
   },
+  {
+    id: 'ach_doi_first',
+    category: 'craft',
+    title: 'Sweet & Tangy Debut',
+    description: 'Serve your very first platter of chilled Bengali Doi Fuchka.',
+    metric: 'total_doi_fuchka_served',
+    target: 1,
+    rewardTaka: 8,
+    badgeColor: 0xde8d63,
+  },
+  {
+    id: 'ach_doi_perfect_5',
+    category: 'craft',
+    title: 'Chilled Yogurt Artisan',
+    description: 'Deliver 5 perfect Doi Fuchka platters with balanced doi & chutney.',
+    metric: 'total_doi_fuchka_perfect',
+    target: 5,
+    rewardTaka: 16,
+    badgeColor: 0xd9843b,
+  },
 
   // Business Growth
   {
@@ -145,6 +165,16 @@ export const ACHIEVEMENT_CATALOG: readonly AchievementDefinition[] = [
     target: 8,
     rewardTaka: 14,
     badgeColor: 0x9b5a72,
+  },
+  {
+    id: 'ach_doi_served_15',
+    category: 'growth',
+    title: 'Doi Fuchka House',
+    description: 'Serve 15 platters of Doi Fuchka to delighted neighborhood regulars.',
+    metric: 'total_doi_fuchka_served',
+    target: 15,
+    rewardTaka: 20,
+    badgeColor: 0xb85e46,
   },
 ];
 
@@ -188,5 +218,9 @@ export function readAchievementMetric(
       );
     case 'decorations_owned':
       return ctx.shopProgress.ownedDecorations.length;
+    case 'total_doi_fuchka_served':
+      return ctx.lifetimeStats.totalDoiFuchkaServed ?? 0;
+    case 'total_doi_fuchka_perfect':
+      return ctx.lifetimeStats.totalDoiFuchkaPerfect ?? 0;
   }
 }

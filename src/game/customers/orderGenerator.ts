@@ -1,5 +1,12 @@
-import type { FuchkaOrderSpec, SpicePreference, TokPreference } from '../prep/recipes';
+import type {
+  ChutneyPreference,
+  DoiPreference,
+  FuchkaOrderSpec,
+  SpicePreference,
+  TokPreference,
+} from '../prep/recipes';
 import { resolveRecipeForOrderSpec } from '../prep/recipeCatalog';
+import { isDoiFuchkaUnlocked } from '../shop/shopManager';
 import type { PlayableIngredientId } from '../shop/shopTypes';
 import type { CustomerOrder } from '../types';
 import {
@@ -49,11 +56,19 @@ function pickFrom<T>(items: readonly T[], rng: () => number): T {
  */
 export function classifyOrderComplexity(spec: FuchkaOrderSpec): OrderComplexity {
   let points = 0;
+  if (spec.dish === 'doi_fuchka') points += 1;
   if (spec.pieceCount === 3 || spec.pieceCount === 5) points += 1;
   if (!spec.includeOnion) points += 1;
   if (!spec.includeCilantro) points += 1;
   if (spec.spiceLevel === 'spicy' || spec.spiceLevel === 'mild') points += 1;
-  if (spec.tokLevel === 'extra') points += 1;
+  if (spec.dish === 'doi_fuchka') {
+    if (spec.doiLevel === 'extra') points += 1;
+    if (spec.chutneyLevel === 'extra') points += 1;
+    if (spec.includeSev) points += 1;
+    if (spec.includeCucumber) points += 1;
+  } else {
+    if (spec.tokLevel === 'extra') points += 1;
+  }
   if (spec.includeBhajaMasala) points += 1;
   if (spec.includeBlackSalt) points += 1;
   if (spec.includeEgg) points += 1;
@@ -137,9 +152,110 @@ export function generateOrderSpecForCustomer(
   const hasMint = unlocked.includes('fresh_mint');
   const hasGur = unlocked.includes('khejur_gur');
   const hasNaga = unlocked.includes('naga_chili');
+  const hasDoiFuchka = isDoiFuchkaUnlocked(unlocked);
+  const hasSev = unlocked.includes('sev_bhujia');
+  const hasCucumber = unlocked.includes('crisp_cucumber');
 
   const safeDay = Math.max(1, Math.floor(dayNumber));
   const targetComplexity = selectTargetComplexity(safeDay, personality, rng);
+
+  // Strictly only generate Doi Fuchka orders once the Doi Fuchka menu is unlocked!
+  const doiChance = hasDoiFuchka ? (prefs.likesDoiFuchka ? 0.56 : 0.22) : 0;
+  if (hasDoiFuchka && rng() < doiChance) {
+    const allowedDoiPieces: readonly number[] =
+      targetComplexity === 'simple' ? [4, 6] : [4, 5, 6];
+    const pieceCount = pickFrom(allowedDoiPieces, rng);
+    const spiceLevel: SpicePreference =
+      personality.spiceBias === 'spicy_preferred'
+        ? rng() < 0.72
+          ? 'spicy'
+          : 'medium'
+        : personality.spiceBias === 'mild_or_medium'
+          ? rng() < 0.6
+            ? 'mild'
+            : 'medium'
+          : pickFrom(['mild', 'medium', 'spicy'] as const, rng);
+
+    const doiLevel: DoiPreference =
+      prefs.preferredDoi === 'extra'
+        ? rng() < 0.68
+          ? 'extra'
+          : 'regular'
+        : rng() < 0.34
+          ? 'extra'
+          : 'regular';
+    const chutneyLevel: ChutneyPreference =
+      prefs.preferredChutney === 'extra'
+        ? rng() < 0.66
+          ? 'extra'
+          : 'regular'
+        : rng() < 0.34
+          ? 'extra'
+          : 'regular';
+
+    let includeOnion = prefs.prefersOnion;
+    let includeCilantro = prefs.prefersCilantro;
+    if (targetComplexity === 'simple') {
+      includeOnion = true;
+      includeCilantro = true;
+    } else if (rng() < 0.25) {
+      if (rng() < 0.5) includeOnion = false;
+      else includeCilantro = false;
+    }
+
+    let includeSev = false;
+    let includeCucumber = false;
+    if (hasSev && (prefs.likesSev ? rng() < 0.64 : rng() < 0.34)) {
+      includeSev = true;
+    }
+    if (
+      hasCucumber &&
+      !includeSev &&
+      (prefs.likesCucumber ? rng() < 0.64 : rng() < 0.32)
+    ) {
+      includeCucumber = true;
+    }
+
+    let includeBhajaMasala = false;
+    let includeBlackSalt = false;
+    if (hasBhaja && rng() < (prefs.likesBhajaMasala ? 0.45 : 0.2)) {
+      includeBhajaMasala = true;
+    }
+    if (
+      hasSalt &&
+      !includeBhajaMasala &&
+      rng() < (prefs.likesBlackSalt ? 0.4 : 0.16)
+    ) {
+      includeBlackSalt = true;
+    }
+
+    const baseDoiSpec: FuchkaOrderSpec = {
+      dish: 'doi_fuchka',
+      pieceCount,
+      spiceLevel,
+      tokLevel: 'regular',
+      doiLevel,
+      chutneyLevel,
+      includeOnion,
+      includeCilantro,
+      ...(includeSev ? { includeSev: true } : {}),
+      ...(includeCucumber ? { includeCucumber: true } : {}),
+      ...(includeBhajaMasala ? { includeBhajaMasala: true } : {}),
+      ...(includeBlackSalt ? { includeBlackSalt: true } : {}),
+    };
+
+    const resolvedDoiRecipe = resolveRecipeForOrderSpec(baseDoiSpec);
+    const doiSpec: FuchkaOrderSpec = {
+      ...baseDoiSpec,
+      recipeId: resolvedDoiRecipe.id,
+    };
+
+    return {
+      spec: doiSpec,
+      complexity: classifyOrderComplexity(doiSpec),
+      isUsualOrder: false,
+    };
+  }
 
   // Returning customers often order their stable favorite ("the usual"),
   // while still staying capable of ordering something different occasionally.
@@ -412,6 +528,8 @@ function describeGarnishNatural(spec: FuchkaOrderSpec): string {
 
 function describeSeasoningsNatural(spec: FuchkaOrderSpec): string {
   const parts: string[] = [];
+  if (spec.includeSev) parts.push('crispy golden Crunchy Sev');
+  if (spec.includeCucumber) parts.push('cool diced cucumber');
   if (spec.includeEgg) parts.push('grated boiled egg');
   if (spec.includeMustardOil) parts.push('raw mustard oil');
   if (spec.includeNagaChili) parts.push('Sylheti Naga chili');
@@ -439,6 +557,26 @@ export function formatOrderSummary(
       : spec.spiceLevel === 'mild'
         ? 'Mild'
         : 'Medium';
+
+  if (spec.dish === 'doi_fuchka') {
+    const doiTitle = spec.doiLevel === 'extra' ? 'Extra Doi' : 'Sweet Doi';
+    const chutneyTitle =
+      spec.chutneyLevel === 'extra' ? 'Extra Chutney' : 'Tamarind Chutney';
+    const parts: string[] = [recipe.name, `${spec.pieceCount}pc Platter`, spiceTitle];
+    if (!spec.includeOnion) parts.push('No Onions');
+    if (!spec.includeCilantro) parts.push('No Cilantro');
+    parts.push(doiTitle, chutneyTitle);
+
+    const extras: string[] = [];
+    if (spec.includeSev) extras.push('Crunchy Sev');
+    if (spec.includeCucumber) extras.push('Crisp Cucumber');
+    if (spec.includeBhajaMasala) extras.push('Bhaja Masala');
+    if (spec.includeBlackSalt) extras.push('Bit Lobon');
+
+    const base = parts.join(' · ');
+    return extras.length > 0 ? `${base} + ${extras.join(' & ')}` : base;
+  }
+
   const tokTitle = spec.tokLevel === 'extra' ? 'Extra Tok' : 'Regular Tok';
   const title =
     recipe.id !== 'classic_fuchka'
@@ -480,6 +618,27 @@ export function buildClarificationDialogue(spec: FuchkaOrderSpec): string {
       : spec.spiceLevel === 'spicy'
         ? 'spicy (2× green chili)'
         : 'medium (1× green chili)';
+
+  if (spec.dish === 'doi_fuchka') {
+    const doiPart =
+      spec.doiLevel === 'extra' ? 'extra (2×) chilled Sweet Doi' : 'regular (1×) chilled Sweet Doi';
+    const chutneyPart =
+      spec.chutneyLevel === 'extra'
+        ? 'extra (2×) Tamarind Chutney'
+        : 'regular (1×) Tamarind Chutney';
+    const extras: string[] = [];
+    if (spec.includeSev) extras.push('Crunchy Sev');
+    if (spec.includeCucumber) extras.push('crisp diced cucumber');
+    if (spec.includeBhajaMasala) extras.push('roasted Bhaja Masala');
+    if (spec.includeBlackSalt) extras.push('a pinch of Bit Lobon');
+    const extraClause =
+      extras.length > 0
+        ? ` Topped with ${extras.length === 1 ? extras[0] : `${extras.slice(0, -1).join(', ')} and ${extras[extras.length - 1]}`}!`
+        : '';
+
+    return `A Doi Fuchka platter: ${pieceWord} filled shells coated in ${doiPart}, drizzled with ${chutneyPart}, ${onionPart}, ${cilantroPart}, and ${spicePart}.${extraClause}`;
+  }
+
   const tokPart =
     spec.tokLevel === 'extra'
       ? 'extra (2×) tamarind tok'
@@ -521,10 +680,11 @@ export function buildRequestDialogue(params: {
   const garnishDesc = describeGarnishNatural(spec);
   const seasoningDesc = describeSeasoningsNatural(spec);
   const recipe = resolveRecipeForOrderSpec(spec);
-  const dishName =
-    recipe.id !== 'classic_fuchka' ? recipe.name : 'fuchka';
 
-  const coreOrder = `${pieceWord} ${dishName}, ${spiceDesc}, ${garnishDesc}, and ${tokDesc}${seasoningDesc}`;
+  const coreOrder =
+    spec.dish === 'doi_fuchka'
+      ? `a ${pieceWord}-piece ${recipe.name} platter with ${spec.doiLevel === 'extra' ? 'extra chilled Sweet Doi' : 'chilled Sweet Doi'}, ${spec.chutneyLevel === 'extra' ? 'extra Tamarind Chutney' : 'Tamarind Chutney'}, ${spiceDesc}, ${garnishDesc}${seasoningDesc}`
+      : `${pieceWord} ${recipe.id !== 'classic_fuchka' ? recipe.name : 'fuchka'}, ${spiceDesc}, ${garnishDesc}, and ${tokDesc}${seasoningDesc}`;
 
   if (isReturning && isUsualOrder) {
     switch (personality.dialogueStyle) {

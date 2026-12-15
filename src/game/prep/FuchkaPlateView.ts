@@ -8,7 +8,8 @@ import {
   getSlotNaturalTransform,
   type ValidPrepTargets,
 } from './prepFeedbackLogic';
-import type { PlateState, ShellSlotState } from './prepState';
+import { getPlateDishType, type PlateState, type ShellSlotState } from './prepState';
+import type { DishType } from './recipes';
 
 export interface FuchkaPlateViewOptions {
   x: number;
@@ -28,8 +29,7 @@ interface SlotOffset {
 }
 
 /**
- * 6 radial shell positions around the center terracotta katori bowl, slightly foreshortened
- * to match the angled overhead hand-drawn perspective of the banana-leaf stoneware plate.
+ * 6 radial shell positions around the center terracotta katori bowl for Classic Fuchka.
  */
 const SLOT_OFFSETS: readonly SlotOffset[] = [
   { x: 0, y: -80 }, // 0: top
@@ -40,14 +40,28 @@ const SLOT_OFFSETS: readonly SlotOffset[] = [
   { x: -94, y: -42 }, // 5: top-left
 ];
 
+/**
+ * 6 generous platter positions arranged in two natural rows of 3 inside the shallow oval
+ * ceramic Doi Fuchka platter (no center katori bowl).
+ * Index mapping preserves BACK_SLOT_INDICES [0, 5, 1] -> FRONT_SLOT_INDICES [4, 2, 3] depth order.
+ */
+const DOI_SLOT_OFFSETS: readonly SlotOffset[] = [
+  { x: 0, y: -38 }, // 0: back-center
+  { x: 86, y: -30 }, // 1: back-right
+  { x: 82, y: 34 }, // 2: front-right
+  { x: 0, y: 40 }, // 3: front-center
+  { x: -82, y: 34 }, // 4: front-left
+  { x: -86, y: -30 }, // 5: back-left
+];
+
 // Render back row -> center katori -> front row for authentic 2.5D overlap
 const BACK_SLOT_INDICES = [0, 5, 1] as const;
 const FRONT_SLOT_INDICES = [4, 2, 3] as const;
 const KATORI_OFFSET_Y = -6;
 
 interface SlotVisuals {
-  readonly baseX: number;
-  readonly baseY: number;
+  baseX: number;
+  baseY: number;
   container: Phaser.GameObjects.Container;
   guideRing: Phaser.GameObjects.Graphics;
   targetHighlight: Phaser.GameObjects.Graphics;
@@ -69,14 +83,15 @@ interface SlotVisuals {
 
 /**
  * Reusable layered visual renderer for a PlateState.
- * Used interactively at full scale on the Prep Station mat, and in compact display mode
- * on the front restaurant counter when handing the finished plate to a customer.
+ * Renders both Classic Fuchka (round banana-leaf stoneware plate + center terracotta katori)
+ * and Doi Fuchka (shallow oval ceramic platter + 2×3 shells + chilled Sweet Doi + chutney ribbons + toppings).
  */
 export class FuchkaPlateView extends Phaser.GameObjects.Container {
   private readonly interactiveMode: boolean;
   private readonly plateShadow: Phaser.GameObjects.Ellipse;
   private readonly brassThaliRim: Phaser.GameObjects.Graphics;
   private readonly plateImage: Phaser.GameObjects.Image;
+  private readonly platterHighlight: Phaser.GameObjects.Graphics;
   private readonly katoriHighlight: Phaser.GameObjects.Graphics;
   private readonly katoriShadow: Phaser.GameObjects.Ellipse;
   private readonly katoriImage: Phaser.GameObjects.Image;
@@ -89,14 +104,25 @@ export class FuchkaPlateView extends Phaser.GameObjects.Container {
   private readonly tokInfusionBadge: Phaser.GameObjects.Container;
   private readonly tokInfusionBadgeBg: Phaser.GameObjects.Graphics;
   private readonly tokInfusionBadgeText: Phaser.GameObjects.Text;
+  private readonly katoriZone?: Phaser.GameObjects.Zone;
+  // Task 013: Doi Fuchka platter-wide layered overlays rendered cleanly over filled shells
+  private readonly doiCoatLayer: Phaser.GameObjects.Graphics;
+  private readonly chutneyRibbonLayer: Phaser.GameObjects.Graphics;
+  private readonly platterToppingsLayer: Phaser.GameObjects.Graphics;
+  private readonly extraDoiBadge: Phaser.GameObjects.Container;
+  private readonly extraChutneyBadge: Phaser.GameObjects.Container;
+  private readonly doiSpicyBadge: Phaser.GameObjects.Container;
   private readonly slotVisuals: SlotVisuals[] = [];
 
   private lastState: PlateState | null = null;
+  private activeDishType: DishType = 'classic_fuchka';
   private showEmptyGuides = false;
   private highlightedSlots = new Set<number>();
   private highlightKatori = false;
+  private highlightPlatter = false;
   private hoveredSlotIndex: number | null = null;
   private reducedMotion = false;
+  private tabletopStyle: DecorationId = 'tabletop_default';
 
   public constructor(scene: Phaser.Scene, options: FuchkaPlateViewOptions) {
     super(scene, options.x, options.y);
@@ -122,12 +148,20 @@ export class FuchkaPlateView extends Phaser.GameObjects.Container {
       .image(0, 0, ASSET_KEYS.PREP_PLATE_BASE)
       .setScale(0.94);
 
-    this.add([this.plateShadow, this.brassThaliRim, this.plateImage]);
+    this.platterHighlight = scene.add.graphics().setVisible(false);
+    this.drawPlatterHighlight(false);
+
+    this.add([
+      this.plateShadow,
+      this.brassThaliRim,
+      this.plateImage,
+      this.platterHighlight,
+    ]);
 
     // Optional plate-wide backdrop hit zone (lowest priority inside plate)
     if (this.interactiveMode && options.onPlateTap) {
       const plateHit = scene.add
-        .zone(0, 0, 356, 274)
+        .zone(0, 0, 386, 286)
         .setOrigin(0.5)
         .setInteractive({ useHandCursor: true });
       plateHit.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
@@ -263,15 +297,20 @@ export class FuchkaPlateView extends Phaser.GameObjects.Container {
     ]);
 
     if (this.interactiveMode) {
-      const katoriZone = scene.add
+      this.katoriZone = scene.add
         .zone(0, KATORI_OFFSET_Y, 92, 80)
         .setOrigin(0.5)
         .setInteractive({ useHandCursor: true });
-      katoriZone.on('pointerdown', () => {
+      this.katoriZone.on('pointerdown', () => {
+        if (this.activeDishType === 'doi_fuchka') {
+          const pos = this.getKatoriWorldPosition();
+          options.onPlateTap?.(pos.x, pos.y);
+          return;
+        }
         const pos = this.getKatoriWorldPosition();
         options.onKatoriTap?.(pos.x, pos.y);
       });
-      this.add(katoriZone);
+      this.add(this.katoriZone);
     }
 
     // Front-row shells render naturally in front of center katori
@@ -282,6 +321,23 @@ export class FuchkaPlateView extends Phaser.GameObjects.Container {
       }
     }
 
+    // Doi Fuchka platter-wide layered overlays (rendered above all filled shells)
+    this.doiCoatLayer = scene.add.graphics().setVisible(false);
+    this.chutneyRibbonLayer = scene.add.graphics().setVisible(false);
+    this.platterToppingsLayer = scene.add.graphics().setVisible(false);
+    this.extraDoiBadge = this.createMiniBadge(scene, -112, 92, '2× DOI', 0x7c5533).setVisible(false);
+    this.extraChutneyBadge = this.createMiniBadge(scene, 98, 92, '2× CHUTNEY', 0x8b3519).setVisible(false);
+    this.doiSpicyBadge = this.createMiniBadge(scene, 0, 96, '2× SPICY', 0xc93b2b).setVisible(false);
+
+    this.add([
+      this.doiCoatLayer,
+      this.chutneyRibbonLayer,
+      this.platterToppingsLayer,
+      this.extraDoiBadge,
+      this.extraChutneyBadge,
+      this.doiSpicyBadge,
+    ]);
+
     this.setVisible(false);
     scene.add.existing(this);
   }
@@ -291,7 +347,11 @@ export class FuchkaPlateView extends Phaser.GameObjects.Container {
   }
 
   public setPlateStyle(tabletopDecoration: DecorationId): void {
-    this.brassThaliRim.setVisible(tabletopDecoration === 'tabletop_brass_thali');
+    this.tabletopStyle = tabletopDecoration;
+    this.brassThaliRim.setVisible(
+      this.activeDishType === 'classic_fuchka' &&
+        tabletopDecoration === 'tabletop_brass_thali',
+    );
   }
 
   public setShowEmptyGuides(show: boolean): void {
@@ -303,18 +363,21 @@ export class FuchkaPlateView extends Phaser.GameObjects.Container {
   }
 
   /**
-   * Highlights the slots and/or katori that can validly accept the currently selected
-   * or dragged tool, giving clear immediate spatial clarity on desktop and touchscreens.
+   * Highlights the slots, katori, and/or Doi platter that can validly accept the currently
+   * selected or dragged tool.
    */
   public setValidTargets(
     targets: ValidPrepTargets,
     hoveredSlot: number | null = null,
     hoveringKatori = false,
+    hoveringPlatter = false,
   ): void {
     this.highlightedSlots = new Set(targets.validSlotIndices);
     this.highlightKatori = targets.katoriValid;
+    this.highlightPlatter = Boolean(targets.platterValid);
     this.hoveredSlotIndex = hoveredSlot;
     this.drawKatoriHighlight(hoveringKatori && targets.katoriValid);
+    this.drawPlatterHighlight(hoveringPlatter && Boolean(targets.platterValid));
     this.refreshTargetHighlights();
   }
 
@@ -376,10 +439,19 @@ export class FuchkaPlateView extends Phaser.GameObjects.Container {
   public syncState(plate: PlateState, animateChanges = true): void {
     const prev = this.lastState;
     const plateJustAppeared = plate.hasPlate && (!prev || !prev.hasPlate);
+    const dishType = getPlateDishType(plate);
+    const isDoiPlatter = dishType === 'doi_fuchka';
 
+    this.applyDishGeometry(dishType);
     this.setVisible(plate.hasPlate);
     if (!plate.hasPlate) {
       this.lastState = plate;
+      this.doiCoatLayer.setVisible(false);
+      this.chutneyRibbonLayer.setVisible(false);
+      this.platterToppingsLayer.setVisible(false);
+      this.extraDoiBadge.setVisible(false);
+      this.extraChutneyBadge.setVisible(false);
+      this.doiSpicyBadge.setVisible(false);
       this.refreshTargetHighlights();
       return;
     }
@@ -409,115 +481,514 @@ export class FuchkaPlateView extends Phaser.GameObjects.Container {
       }
     }
 
-    // Sync center katori bowl + visual tok richness for Regular (1x) vs Extra Tangy (2x)
-    const katoriTexture =
-      plate.tokLevel > 0 ? ASSET_KEYS.PREP_KATORI_FULL : ASSET_KEYS.PREP_KATORI_EMPTY;
-    if (this.katoriImage.texture.key !== katoriTexture) {
-      this.katoriImage.setTexture(katoriTexture);
-    }
-    this.katoriTokSheen.setVisible(plate.tokLevel === 1);
-    this.katoriExtraBrim.setVisible(plate.tokLevel === 2);
-    this.extraTokBadge.setVisible(plate.tokLevel === 2);
-
-    const tokAdd = plate.tokAdditions ?? {};
-    const prevTokAdd = prev?.tokAdditions ?? {};
-    const hasTok = plate.tokLevel >= 1;
-    this.katoriGurVisual.setVisible(hasTok && Boolean(tokAdd.hasKhejurGur));
-    this.katoriMintVisual.setVisible(hasTok && Boolean(tokAdd.hasMint));
-    this.katoriLimeVisual.setVisible(hasTok && Boolean(tokAdd.hasLime));
-
-    // Sync crisp tok infusion badge
-    const infLabels: string[] = [];
-    let badgeFill = 0x5c9638;
-    if (hasTok && tokAdd.hasLime) {
-      infLabels.push('LEBU');
-      badgeFill = 0x5e9b34;
-    }
-    if (hasTok && tokAdd.hasMint) {
-      infLabels.push('PUDINA');
-      badgeFill = 0x2f8756;
-    }
-    if (hasTok && tokAdd.hasKhejurGur) {
-      infLabels.push('GUR');
-      badgeFill = 0x853b1a;
-    }
-    if (infLabels.length > 0) {
-      const label = infLabels.join('+');
-      this.tokInfusionBadgeText.setText(label);
-      const bw = Math.max(36, this.tokInfusionBadgeText.width + 10);
-      const bh = 16;
-      this.tokInfusionBadgeBg.clear();
-      this.tokInfusionBadgeBg.fillStyle(badgeFill, 1);
-      this.tokInfusionBadgeBg.fillRoundedRect(-bw / 2, -bh / 2, bw, bh, 7);
-      this.tokInfusionBadgeBg.lineStyle(1.8, COLORS.PLUM_INK, 1);
-      this.tokInfusionBadgeBg.strokeRoundedRect(-bw / 2, -bh / 2, bw, bh, 7);
-      this.tokInfusionBadge.setVisible(true);
-    } else {
+    if (isDoiPlatter) {
+      // Hide Classic Fuchka center katori bowl entirely on Doi Fuchka platters
+      this.katoriHighlight.setVisible(false);
+      this.katoriShadow.setVisible(false);
+      this.katoriImage.setVisible(false);
+      this.katoriTokSheen.setVisible(false);
+      this.katoriExtraBrim.setVisible(false);
+      this.katoriGurVisual.setVisible(false);
+      this.katoriMintVisual.setVisible(false);
+      this.katoriLimeVisual.setVisible(false);
+      this.extraTokBadge.setVisible(false);
       this.tokInfusionBadge.setVisible(false);
-    }
 
-    const tokInfusionAdded =
-      hasTok &&
-      ((!prevTokAdd.hasLime && Boolean(tokAdd.hasLime)) ||
-        (!prevTokAdd.hasMint && Boolean(tokAdd.hasMint)) ||
-        (!prevTokAdd.hasKhejurGur && Boolean(tokAdd.hasKhejurGur)));
-
-    if (animateChanges && prev && (plate.tokLevel > prev.tokLevel || tokInfusionAdded)) {
-      this.scene.tweens.killTweensOf(this.katoriImage);
-      this.katoriImage.setScale(0.56);
-      if (!this.reducedMotion) {
-        this.scene.tweens.add({
-          targets: this.katoriImage,
-          scaleX: 0.63,
-          scaleY: 0.51,
-          duration: 115,
-          yoyo: true,
-          ease: 'Back.easeOut',
-        });
+      // Sync all 6 platter shells first
+      for (let i = 0; i < this.slotVisuals.length; i += 1) {
+        const visual = this.slotVisuals[i];
+        const slot = plate.slots[i];
+        if (!visual || !slot) {
+          continue;
+        }
+        const prevSlot = prev?.slots[i];
+        this.syncSlotVisual(i, visual, slot, prevSlot, animateChanges);
       }
-      if (plate.tokLevel === 2 && plate.tokLevel > prev.tokLevel) {
-        this.scene.tweens.killTweensOf(this.extraTokBadge);
-        this.extraTokBadge.setScale(this.reducedMotion ? 1 : 0.55);
+
+      // Render layered Doi Fuchka sauces & finishing toppings over filled shells
+      this.syncDoiPlatterOverlays(plate, prev, animateChanges);
+    } else {
+      // Hide Doi Fuchka platter overlays
+      this.doiCoatLayer.setVisible(false);
+      this.chutneyRibbonLayer.setVisible(false);
+      this.platterToppingsLayer.setVisible(false);
+      this.extraDoiBadge.setVisible(false);
+      this.extraChutneyBadge.setVisible(false);
+      this.doiSpicyBadge.setVisible(false);
+
+      // Show & sync Classic Fuchka center katori bowl + tok richness
+      this.katoriShadow.setVisible(true);
+      this.katoriImage.setVisible(true);
+      const katoriTexture =
+        plate.tokLevel > 0 ? ASSET_KEYS.PREP_KATORI_FULL : ASSET_KEYS.PREP_KATORI_EMPTY;
+      if (this.katoriImage.texture.key !== katoriTexture) {
+        this.katoriImage.setTexture(katoriTexture);
+      }
+      this.katoriTokSheen.setVisible(plate.tokLevel === 1);
+      this.katoriExtraBrim.setVisible(plate.tokLevel === 2);
+      this.extraTokBadge.setVisible(plate.tokLevel === 2);
+
+      const tokAdd = plate.tokAdditions ?? {};
+      const prevTokAdd = prev?.tokAdditions ?? {};
+      const hasTok = plate.tokLevel >= 1;
+      this.katoriGurVisual.setVisible(hasTok && Boolean(tokAdd.hasKhejurGur));
+      this.katoriMintVisual.setVisible(hasTok && Boolean(tokAdd.hasMint));
+      this.katoriLimeVisual.setVisible(hasTok && Boolean(tokAdd.hasLime));
+
+      const infLabels: string[] = [];
+      let badgeFill = 0x5c9638;
+      if (hasTok && tokAdd.hasLime) {
+        infLabels.push('LEBU');
+        badgeFill = 0x5e9b34;
+      }
+      if (hasTok && tokAdd.hasMint) {
+        infLabels.push('PUDINA');
+        badgeFill = 0x2f8756;
+      }
+      if (hasTok && tokAdd.hasKhejurGur) {
+        infLabels.push('GUR');
+        badgeFill = 0x853b1a;
+      }
+      if (infLabels.length > 0) {
+        const label = infLabels.join('+');
+        this.tokInfusionBadgeText.setText(label);
+        const bw = Math.max(36, this.tokInfusionBadgeText.width + 10);
+        const bh = 16;
+        this.tokInfusionBadgeBg.clear();
+        this.tokInfusionBadgeBg.fillStyle(badgeFill, 1);
+        this.tokInfusionBadgeBg.fillRoundedRect(-bw / 2, -bh / 2, bw, bh, 7);
+        this.tokInfusionBadgeBg.lineStyle(1.8, COLORS.PLUM_INK, 1);
+        this.tokInfusionBadgeBg.strokeRoundedRect(-bw / 2, -bh / 2, bw, bh, 7);
+        this.tokInfusionBadge.setVisible(true);
+      } else {
+        this.tokInfusionBadge.setVisible(false);
+      }
+
+      const tokInfusionAdded =
+        hasTok &&
+        ((!prevTokAdd.hasLime && Boolean(tokAdd.hasLime)) ||
+          (!prevTokAdd.hasMint && Boolean(tokAdd.hasMint)) ||
+          (!prevTokAdd.hasKhejurGur && Boolean(tokAdd.hasKhejurGur)));
+
+      if (animateChanges && prev && (plate.tokLevel > prev.tokLevel || tokInfusionAdded)) {
+        this.scene.tweens.killTweensOf(this.katoriImage);
+        this.katoriImage.setScale(0.56);
         if (!this.reducedMotion) {
           this.scene.tweens.add({
-            targets: this.extraTokBadge,
+            targets: this.katoriImage,
+            scaleX: 0.63,
+            scaleY: 0.51,
+            duration: 115,
+            yoyo: true,
+            ease: 'Back.easeOut',
+          });
+        }
+        if (plate.tokLevel === 2 && plate.tokLevel > prev.tokLevel) {
+          this.scene.tweens.killTweensOf(this.extraTokBadge);
+          this.extraTokBadge.setScale(this.reducedMotion ? 1 : 0.55);
+          if (!this.reducedMotion) {
+            this.scene.tweens.add({
+              targets: this.extraTokBadge,
+              scaleX: 1,
+              scaleY: 1,
+              duration: 180,
+              ease: 'Back.easeOut',
+            });
+          }
+        }
+        if (tokInfusionAdded && !this.reducedMotion) {
+          this.scene.tweens.killTweensOf(this.tokInfusionBadge);
+          this.tokInfusionBadge.setScale(0.55);
+          this.scene.tweens.add({
+            targets: this.tokInfusionBadge,
             scaleX: 1,
             scaleY: 1,
-            duration: 180,
+            duration: 185,
             ease: 'Back.easeOut',
           });
         }
       }
-      if (tokInfusionAdded && !this.reducedMotion) {
-        this.scene.tweens.killTweensOf(this.tokInfusionBadge);
-        this.tokInfusionBadge.setScale(0.55);
-        this.scene.tweens.add({
-          targets: this.tokInfusionBadge,
-          scaleX: 1,
-          scaleY: 1,
-          duration: 185,
-          ease: 'Back.easeOut',
-        });
-      }
-    }
 
-    // Sync all 6 radial slots
-    for (let i = 0; i < this.slotVisuals.length; i += 1) {
-      const visual = this.slotVisuals[i];
-      const slot = plate.slots[i];
-      if (!visual || !slot) {
-        continue;
+      // Sync all 6 radial slots
+      for (let i = 0; i < this.slotVisuals.length; i += 1) {
+        const visual = this.slotVisuals[i];
+        const slot = plate.slots[i];
+        if (!visual || !slot) {
+          continue;
+        }
+        const prevSlot = prev?.slots[i];
+        this.syncSlotVisual(i, visual, slot, prevSlot, animateChanges);
       }
-      const prevSlot = prev?.slots[i];
-      this.syncSlotVisual(i, visual, slot, prevSlot, animateChanges);
     }
 
     this.lastState = plate;
     this.refreshTargetHighlights();
   }
 
+  private applyDishGeometry(dishType: DishType): void {
+    const offsets = dishType === 'doi_fuchka' ? DOI_SLOT_OFFSETS : SLOT_OFFSETS;
+    const expectedTexture =
+      dishType === 'doi_fuchka'
+        ? ASSET_KEYS.PREP_DOI_PLATTER_BASE
+        : ASSET_KEYS.PREP_PLATE_BASE;
+    const expectedScale = dishType === 'doi_fuchka' ? 0.74 : 0.94;
+
+    if (this.plateImage.texture.key !== expectedTexture) {
+      this.plateImage.setTexture(expectedTexture);
+    }
+    this.plateImage.setScale(expectedScale);
+
+    if (this.activeDishType !== dishType) {
+      this.activeDishType = dishType;
+      this.plateShadow.setSize(
+        dishType === 'doi_fuchka' ? 392 : 344,
+        dishType === 'doi_fuchka' ? 248 : 248,
+      );
+      this.brassThaliRim.setVisible(
+        dishType === 'classic_fuchka' &&
+          this.tabletopStyle === 'tabletop_brass_thali',
+      );
+      for (let i = 0; i < this.slotVisuals.length; i += 1) {
+        const visual = this.slotVisuals[i];
+        const offset = offsets[i];
+        if (!visual || !offset) continue;
+        visual.baseX = offset.x;
+        visual.baseY = offset.y;
+        this.scene.tweens.killTweensOf(visual.container);
+        visual.container.setPosition(offset.x, offset.y).setScale(1);
+      }
+    }
+  }
+
+  private syncDoiPlatterOverlays(
+    plate: PlateState,
+    prev: PlateState | null,
+    animateChanges: boolean,
+  ): void {
+    const doiLevel = plate.doiLevel ?? 0;
+    const chutneyLevel = plate.chutneyLevel ?? 0;
+    const toppings = plate.platterToppings ?? {};
+    const prevDoi = prev?.doiLevel ?? 0;
+    const prevChutney = prev?.chutneyLevel ?? 0;
+    const prevToppings = prev?.platterToppings ?? {};
+
+    const filledSlots = plate.slots.filter((s) => s.stage === 'filled');
+
+    // 1. Creamy chilled Sweet Doi coating draped naturally over filled shells
+    this.doiCoatLayer.clear();
+    if (doiLevel >= 1 && filledSlots.length > 0) {
+      const g = this.doiCoatLayer;
+      const isExtra = doiLevel >= 2;
+
+      // Soft chilled ivory yogurt pool connecting the shells gently in the dish well
+      if (filledSlots.length >= 2) {
+        g.fillStyle(0xf6ebd3, isExtra ? 0.78 : 0.56);
+        g.fillEllipse(0, 6, isExtra ? 236 : 210, isExtra ? 124 : 106);
+      }
+
+      for (const slot of filledSlots) {
+        const pos = DOI_SLOT_OFFSETS[slot.index] ?? { x: 0, y: 0 };
+        const rx = isExtra ? 66 : 56;
+        const ry = isExtra ? 48 : 40;
+
+        // Soft warm shadow rim under thick yogurt drape
+        g.fillStyle(0xe3d1b0, 0.78);
+        g.fillEllipse(pos.x + 1, pos.y - 3, rx + 4, ry + 3);
+        // Velvety chilled Sweet Doi body (leaves golden crispy rim edges peeking!)
+        g.fillStyle(0xfffbf0, isExtra ? 0.98 : 0.94);
+        g.fillEllipse(pos.x, pos.y - 6, rx, ry);
+        // Subtle hand-drawn swirl ridge & highlight
+        g.lineStyle(1.7, 0xd8c39f, 0.85);
+        g.strokeEllipse(pos.x, pos.y - 6, rx, ry);
+        g.fillStyle(0xffffff, 0.85);
+        g.fillEllipse(pos.x - 9, pos.y - 14, isExtra ? 19 : 14, isExtra ? 9 : 7);
+
+        if (isExtra) {
+          // Generous second spooned peak swirl
+          g.fillStyle(0xfffdf8, 0.98);
+          g.fillEllipse(pos.x + 4, pos.y - 10, 34, 22);
+          g.lineStyle(1.4, 0xd7c09b, 0.75);
+          g.strokeEllipse(pos.x + 4, pos.y - 10, 34, 22);
+        }
+      }
+      this.doiCoatLayer.setVisible(true);
+
+      if (animateChanges && doiLevel > prevDoi && !this.reducedMotion) {
+        this.scene.tweens.killTweensOf(this.doiCoatLayer);
+        this.doiCoatLayer.setAlpha(0.25).setScale(0.92);
+        this.scene.tweens.add({
+          targets: this.doiCoatLayer,
+          alpha: 1,
+          scaleX: 1,
+          scaleY: 1,
+          duration: 210,
+          ease: 'Back.easeOut',
+        });
+      } else {
+        this.doiCoatLayer.setAlpha(1).setScale(1);
+      }
+    } else {
+      this.doiCoatLayer.setVisible(false);
+    }
+
+    // 2. Thick glossy mahogany-amber Tamarind Chutney zigzag ribbons over Sweet Doi
+    this.chutneyRibbonLayer.clear();
+    if (chutneyLevel >= 1 && doiLevel >= 1 && filledSlots.length > 0) {
+      const g = this.chutneyRibbonLayer;
+      const isExtra = chutneyLevel >= 2;
+
+      // Primary rich diagonal ribbons across the platter
+      const ribbons: readonly { x1: number; y1: number; x2: number; y2: number }[] = [
+        { x1: -102, y1: -44, x2: -62, y2: -12 },
+        { x1: -62, y1: -12, x2: -18, y2: -46 },
+        { x1: -18, y1: -46, x2: 24, y2: -10 },
+        { x1: 24, y1: -10, x2: 74, y2: -44 },
+        { x1: 74, y1: -44, x2: 104, y2: -16 },
+        { x1: -98, y1: 18, x2: -54, y2: 50 },
+        { x1: -54, y1: 50, x2: -8, y2: 18 },
+        { x1: -8, y1: 18, x2: 38, y2: 52 },
+        { x1: 38, y1: 52, x2: 96, y2: 20 },
+      ];
+
+      g.lineStyle(isExtra ? 6.2 : 4.8, 0x6c240d, 0.94);
+      for (const seg of ribbons) {
+        g.lineBetween(seg.x1, seg.y1, seg.x2, seg.y2);
+      }
+      g.lineStyle(isExtra ? 2.6 : 2.0, 0xc96228, 0.84);
+      for (const seg of ribbons) {
+        g.lineBetween(seg.x1, seg.y1 - 1.4, seg.x2, seg.y2 - 1.4);
+      }
+
+      // Glossy chutney droplets resting on each filled shell
+      for (const slot of filledSlots) {
+        const pos = DOI_SLOT_OFFSETS[slot.index] ?? { x: 0, y: 0 };
+        g.fillStyle(0x7a2b12, 0.94);
+        g.fillEllipse(pos.x - 10, pos.y - 6, isExtra ? 12 : 9, isExtra ? 7 : 5.5);
+        g.fillEllipse(pos.x + 11, pos.y - 3, isExtra ? 11 : 8, isExtra ? 6.5 : 5);
+        g.fillStyle(0xe58a42, 0.85);
+        g.fillCircle(pos.x - 12, pos.y - 7.5, 1.8);
+      }
+
+      if (isExtra) {
+        // Second crisscrossing generous chutney sweep for 2× Extra Chutney
+        const cross: readonly { x1: number; y1: number; x2: number; y2: number }[] = [
+          { x1: -94, y1: -14, x2: -46, y2: -46 },
+          { x1: -46, y1: -46, x2: 8, y2: -14 },
+          { x1: 8, y1: -14, x2: 56, y2: -46 },
+          { x1: -84, y1: 48, x2: -32, y2: 14 },
+          { x1: -32, y1: 14, x2: 22, y2: 48 },
+          { x1: 22, y1: 48, x2: 82, y2: 18 },
+        ];
+        g.lineStyle(4.5, 0x5c1d09, 0.92);
+        for (const seg of cross) {
+          g.lineBetween(seg.x1, seg.y1, seg.x2, seg.y2);
+        }
+        g.lineStyle(1.8, 0xd87635, 0.82);
+        for (const seg of cross) {
+          g.lineBetween(seg.x1, seg.y1 - 1, seg.x2, seg.y2 - 1);
+        }
+      }
+
+      this.chutneyRibbonLayer.setVisible(true);
+      if (animateChanges && chutneyLevel > prevChutney && !this.reducedMotion) {
+        this.scene.tweens.killTweensOf(this.chutneyRibbonLayer);
+        this.chutneyRibbonLayer.setAlpha(0.15).setY(-10);
+        this.scene.tweens.add({
+          targets: this.chutneyRibbonLayer,
+          alpha: 1,
+          y: 0,
+          duration: 195,
+          ease: 'Cubic.easeOut',
+        });
+      } else {
+        this.chutneyRibbonLayer.setAlpha(1).setY(0);
+      }
+    } else {
+      this.chutneyRibbonLayer.setVisible(false);
+    }
+
+    // 3. Platter finishing toppings: Crunchy Sev, Crisp Cucumber, Onion, Cilantro, Chili, Spices
+    this.platterToppingsLayer.clear();
+    const hasAnyTopping =
+      Boolean(toppings.hasSev) ||
+      Boolean(toppings.hasCucumber) ||
+      Boolean(toppings.hasOnion) ||
+      Boolean(toppings.hasCilantro) ||
+      (toppings.chiliLevel ?? 0) > 0 ||
+      Boolean(toppings.hasBhajaMasala) ||
+      Boolean(toppings.hasBlackSalt);
+
+    if (hasAnyTopping && doiLevel >= 1 && filledSlots.length > 0) {
+      const g = this.platterToppingsLayer;
+
+      // Diced red onion specks
+      if (toppings.hasOnion) {
+        for (const slot of filledSlots) {
+          const pos = DOI_SLOT_OFFSETS[slot.index] ?? { x: 0, y: 0 };
+          g.fillStyle(0xb53f6c, 0.96);
+          g.fillRoundedRect(pos.x - 16, pos.y - 13, 6, 4.5, 1.5);
+          g.fillRoundedRect(pos.x + 8, pos.y - 2, 5.5, 4.5, 1.5);
+          g.fillStyle(0xf2a7c1, 0.96);
+          g.fillRoundedRect(pos.x - 4, pos.y + 1, 5.5, 4, 1.5);
+          g.lineStyle(0.9, COLORS.PLUM_INK, 0.6);
+          g.strokeRoundedRect(pos.x - 16, pos.y - 13, 6, 4.5, 1.5);
+        }
+      }
+
+      // Crisp diced cucumber cubes with dark emerald peel edges
+      if (toppings.hasCucumber) {
+        for (const slot of filledSlots) {
+          const pos = DOI_SLOT_OFFSETS[slot.index] ?? { x: 0, y: 0 };
+          const cubes = [
+            { dx: -14, dy: -2 },
+            { dx: 12, dy: -13 },
+            { dx: 0, dy: 4 },
+          ];
+          for (const c of cubes) {
+            const cx = pos.x + c.dx;
+            const cy = pos.y + c.dy;
+            g.fillStyle(0xc6eb96, 0.98);
+            g.fillRoundedRect(cx - 4.5, cy - 4, 9, 8, 1.8);
+            g.fillStyle(0x2f7539, 0.98);
+            g.fillRect(cx - 4.5, cy - 4, 9, 2.4);
+            g.lineStyle(1.1, COLORS.PLUM_INK, 0.8);
+            g.strokeRoundedRect(cx - 4.5, cy - 4, 9, 8, 1.8);
+            g.fillStyle(0xf3ffe0, 0.9);
+            g.fillCircle(cx + 1.2, cy + 1, 1.2);
+          }
+        }
+      }
+
+      // Crunchy golden chickpea Sev strands
+      if (toppings.hasSev) {
+        for (const slot of filledSlots) {
+          const pos = DOI_SLOT_OFFSETS[slot.index] ?? { x: 0, y: 0 };
+          const strands: readonly { x1: number; y1: number; x2: number; y2: number }[] = [
+            { x1: -18, y1: -12, x2: -4, y2: -6 },
+            { x1: -11, y1: -16, x2: 5, y2: -13 },
+            { x1: -6, y1: -3, x2: 11, y2: -11 },
+            { x1: 2, y1: -15, x2: 18, y2: -6 },
+            { x1: -15, y1: -2, x2: 2, y2: 3 },
+            { x1: 4, y1: -2, x2: 17, y2: 2 },
+          ];
+          g.lineStyle(3.2, COLORS.PLUM_INK, 0.52);
+          for (const s of strands) {
+            g.lineBetween(pos.x + s.x1, pos.y + s.y1, pos.x + s.x2, pos.y + s.y2);
+          }
+          g.lineStyle(2.1, 0xf2bf3a, 0.98);
+          for (const s of strands) {
+            g.lineBetween(pos.x + s.x1, pos.y + s.y1, pos.x + s.x2, pos.y + s.y2);
+          }
+          g.lineStyle(1.1, 0xffe484, 0.9);
+          for (const s of strands) {
+            g.lineBetween(
+              pos.x + s.x1,
+              pos.y + s.y1 - 0.8,
+              pos.x + s.x2,
+              pos.y + s.y2 - 0.8,
+            );
+          }
+        }
+      }
+
+      // Fresh cilantro leaves
+      if (toppings.hasCilantro) {
+        for (const slot of filledSlots) {
+          const pos = DOI_SLOT_OFFSETS[slot.index] ?? { x: 0, y: 0 };
+          g.fillStyle(0x429944, 0.96);
+          g.fillEllipse(pos.x - 6, pos.y - 15, 9, 5);
+          g.fillEllipse(pos.x + 8, pos.y - 9, 8.5, 4.8);
+          g.lineStyle(1.1, COLORS.PLUM_INK, 0.78);
+          g.strokeEllipse(pos.x - 6, pos.y - 15, 9, 5);
+          g.strokeEllipse(pos.x + 8, pos.y - 9, 8.5, 4.8);
+        }
+      }
+
+      // Green chili slices (1× medium, 2× fiery spicy)
+      const chiliLevel = toppings.chiliLevel ?? 0;
+      if (chiliLevel >= 1) {
+        for (const slot of filledSlots) {
+          const pos = DOI_SLOT_OFFSETS[slot.index] ?? { x: 0, y: 0 };
+          g.fillStyle(0x2d8a3c, 0.98);
+          g.fillCircle(pos.x + 13, pos.y - 4, 4.0);
+          g.fillStyle(0xc8f09c, 0.95);
+          g.fillCircle(pos.x + 13, pos.y - 4, 1.8);
+          g.lineStyle(1.1, COLORS.PLUM_INK, 0.82);
+          g.strokeCircle(pos.x + 13, pos.y - 4, 4.0);
+
+          if (chiliLevel >= 2) {
+            g.fillStyle(0xc93b2b, 0.96);
+            g.fillCircle(pos.x - 13, pos.y + 2, 4.0);
+            g.fillStyle(0xffe19c, 0.95);
+            g.fillCircle(pos.x - 13, pos.y + 2, 1.7);
+            g.lineStyle(1.1, COLORS.PLUM_INK, 0.85);
+            g.strokeCircle(pos.x - 13, pos.y + 2, 4.0);
+          }
+        }
+      }
+
+      // Roasted Bhaja Masala spice dust
+      if (toppings.hasBhajaMasala) {
+        for (const slot of filledSlots) {
+          const pos = DOI_SLOT_OFFSETS[slot.index] ?? { x: 0, y: 0 };
+          g.fillStyle(0xb3611d, 0.95);
+          g.fillCircle(pos.x - 8, pos.y - 10, 2.0);
+          g.fillCircle(pos.x + 3, pos.y - 14, 1.9);
+          g.fillCircle(pos.x + 7, pos.y - 3, 2.0);
+          g.fillStyle(0xe5a43b, 0.95);
+          g.fillCircle(pos.x - 2, pos.y - 6, 1.7);
+        }
+      }
+
+      // Rose-pink Bit Lobon salt crystals
+      if (toppings.hasBlackSalt) {
+        for (const slot of filledSlots) {
+          const pos = DOI_SLOT_OFFSETS[slot.index] ?? { x: 0, y: 0 };
+          g.fillStyle(0xf4b6c2, 0.98);
+          g.fillCircle(pos.x - 10, pos.y - 4, 2.0);
+          g.fillCircle(pos.x + 1, pos.y - 12, 2.0);
+          g.fillCircle(pos.x + 10, pos.y + 1, 1.8);
+        }
+      }
+
+      this.platterToppingsLayer.setVisible(true);
+
+      const toppingAdded =
+        (!prevToppings.hasSev && Boolean(toppings.hasSev)) ||
+        (!prevToppings.hasCucumber && Boolean(toppings.hasCucumber)) ||
+        (!prevToppings.hasOnion && Boolean(toppings.hasOnion)) ||
+        (!prevToppings.hasCilantro && Boolean(toppings.hasCilantro)) ||
+        (prevToppings.chiliLevel ?? 0) < (toppings.chiliLevel ?? 0) ||
+        (!prevToppings.hasBhajaMasala && Boolean(toppings.hasBhajaMasala)) ||
+        (!prevToppings.hasBlackSalt && Boolean(toppings.hasBlackSalt));
+
+      if (animateChanges && toppingAdded && !this.reducedMotion) {
+        this.scene.tweens.killTweensOf(this.platterToppingsLayer);
+        this.platterToppingsLayer.setAlpha(0.35).setY(-8);
+        this.scene.tweens.add({
+          targets: this.platterToppingsLayer,
+          alpha: 1,
+          y: 0,
+          duration: 165,
+          ease: 'Cubic.easeOut',
+        });
+      } else {
+        this.platterToppingsLayer.setAlpha(1).setY(0);
+      }
+    } else {
+      this.platterToppingsLayer.setVisible(false);
+    }
+
+    // Crisp rim badges for 2× Doi, 2× Chutney, 2× Spicy
+    this.extraDoiBadge.setVisible(doiLevel >= 2);
+    this.extraChutneyBadge.setVisible(chutneyLevel >= 2);
+    this.doiSpicyBadge.setVisible((toppings.chiliLevel ?? 0) >= 2);
+  }
+
   public getSlotWorldPosition(slotIndex: number): { x: number; y: number } {
-    const offset = SLOT_OFFSETS[slotIndex] ?? { x: 0, y: 0 };
+    const offsets =
+      this.activeDishType === 'doi_fuchka' ? DOI_SLOT_OFFSETS : SLOT_OFFSETS;
+    const offset = offsets[slotIndex] ?? { x: 0, y: 0 };
     return {
       x: this.x + offset.x * this.scaleX,
       y: this.y + offset.y * this.scaleY,
@@ -532,12 +1003,17 @@ export class FuchkaPlateView extends Phaser.GameObjects.Container {
   }
 
   public isOverPlate(worldX: number, worldY: number): boolean {
-    const dx = (worldX - this.x) / (196 * this.scaleX);
-    const dy = (worldY - this.y) / (152 * this.scaleY);
+    const rx = this.activeDishType === 'doi_fuchka' ? 210 : 196;
+    const ry = this.activeDishType === 'doi_fuchka' ? 156 : 152;
+    const dx = (worldX - this.x) / (rx * this.scaleX);
+    const dy = (worldY - this.y) / (ry * this.scaleY);
     return dx * dx + dy * dy <= 1.15;
   }
 
   public isOverKatori(worldX: number, worldY: number): boolean {
+    if (this.activeDishType === 'doi_fuchka') {
+      return false;
+    }
     const pos = this.getKatoriWorldPosition();
     const dx = worldX - pos.x;
     const dy = worldY - pos.y;
@@ -577,6 +1053,19 @@ export class FuchkaPlateView extends Phaser.GameObjects.Container {
     g.strokeEllipse(0, KATORI_OFFSET_Y + 2, 92, 68);
   }
 
+  private drawPlatterHighlight(activeHover: boolean): void {
+    const g = this.platterHighlight;
+    g.clear();
+    g.fillStyle(activeHover ? 0xffe6a3 : 0xfff8e2, activeHover ? 0.24 : 0.12);
+    g.fillEllipse(0, 0, 344, 214);
+    g.lineStyle(
+      activeHover ? 3.6 : 2.4,
+      activeHover ? 0x5c943e : 0xd99b38,
+      activeHover ? 0.94 : 0.78,
+    );
+    g.strokeEllipse(0, 0, 344, 214);
+  }
+
   private drawSlotTargetHighlight(
     g: Phaser.GameObjects.Graphics,
     activeHover: boolean,
@@ -595,6 +1084,7 @@ export class FuchkaPlateView extends Phaser.GameObjects.Container {
   private refreshTargetHighlights(): void {
     if (!this.interactiveMode || !this.lastState?.hasPlate) {
       this.katoriHighlight.setVisible(false);
+      this.platterHighlight.setVisible(false);
       for (const visual of this.slotVisuals) {
         visual.guideRing.setVisible(false);
         visual.targetHighlight.setVisible(false);
@@ -602,7 +1092,12 @@ export class FuchkaPlateView extends Phaser.GameObjects.Container {
       return;
     }
 
-    this.katoriHighlight.setVisible(this.highlightKatori);
+    this.katoriHighlight.setVisible(
+      this.activeDishType === 'classic_fuchka' && this.highlightKatori,
+    );
+    this.platterHighlight.setVisible(
+      this.activeDishType === 'doi_fuchka' && this.highlightPlatter,
+    );
 
     for (let i = 0; i < this.slotVisuals.length; i += 1) {
       const visual = this.slotVisuals[i];

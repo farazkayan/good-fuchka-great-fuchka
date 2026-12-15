@@ -84,6 +84,7 @@ export class RestaurantHud {
     offsetX = 0,
     onPauseClick?: () => void,
     onMyPadClick?: () => void,
+    onRecipeBookClick?: () => void,
   ) {
     this.scene = scene;
     const ox = offsetX;
@@ -211,9 +212,44 @@ export class RestaurantHud {
       padHit.on('pointerup', () => onMyPadClick());
     }
 
+    // 3c. Adjacent Top-Right Illustrated Open Recipe Book Plaque
+    const bookW = 54;
+    const bookX = mypadX - bookW - 10;
+    this.drawPlaque(scene, bookX, PLAQUE_Y, bookW, PLAQUE_HEIGHT);
+    const bookIcon = scene.add.graphics().setDepth(52);
+    // Terracotta hardcover backing
+    bookIcon.fillStyle(0xb85549, 1);
+    bookIcon.fillRoundedRect(bookX + 9, PLAQUE_Y + 14, 36, 26, 4);
+    bookIcon.lineStyle(1.8, COLORS.PLUM_INK, 1);
+    bookIcon.strokeRoundedRect(bookX + 9, PLAQUE_Y + 14, 36, 26, 4);
+    // Open cream left & right pages
+    bookIcon.fillStyle(0xfff9ee, 1);
+    bookIcon.fillRoundedRect(bookX + 12, PLAQUE_Y + 16, 15, 22, 2);
+    bookIcon.fillRoundedRect(bookX + 27, PLAQUE_Y + 16, 15, 22, 2);
+    bookIcon.lineStyle(1.6, COLORS.PLUM_INK, 0.9);
+    bookIcon.lineBetween(bookX + 27, PLAQUE_Y + 16, bookX + 27, PLAQUE_Y + 38);
+    // Tiny recipe bookmark & page lines
+    bookIcon.fillStyle(0xe86d5a, 1);
+    bookIcon.fillRect(bookX + 14, PLAQUE_Y + 19, 10, 3);
+    bookIcon.fillStyle(0xd4a45e, 1);
+    bookIcon.fillCircle(bookX + 34, PLAQUE_Y + 25, 4.2);
+    bookIcon.lineStyle(1.4, 0x8b6a64, 0.8);
+    bookIcon.lineBetween(bookX + 14, PLAQUE_Y + 26, bookX + 24, PLAQUE_Y + 26);
+    bookIcon.lineBetween(bookX + 14, PLAQUE_Y + 31, bookX + 22, PLAQUE_Y + 31);
+    bookIcon.lineBetween(bookX + 30, PLAQUE_Y + 33, bookX + 39, PLAQUE_Y + 33);
+
+    if (onRecipeBookClick) {
+      const bookHit = scene.add
+        .zone(bookX + bookW / 2, PLAQUE_Y + PLAQUE_HEIGHT / 2, bookW, PLAQUE_HEIGHT)
+        .setOrigin(0.5)
+        .setDepth(55)
+        .setInteractive({ useHandCursor: true });
+      bookHit.on('pointerup', () => onRecipeBookClick());
+    }
+
     // 4. Top-Right Plaque: Available Money with overlapping hand-drawn cash icon
     const moneyW = 186;
-    const moneyX = mypadX - moneyW - 12;
+    const moneyX = bookX - moneyW - 12;
     this.drawPlaque(scene, moneyX, PLAQUE_Y, moneyW, PLAQUE_HEIGHT);
 
     scene.add

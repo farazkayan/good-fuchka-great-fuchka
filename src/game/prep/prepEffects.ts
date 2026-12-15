@@ -5,7 +5,8 @@ import {
   PREP_FEEDBACK_CONFIG,
   getMotionDuration,
 } from './prepFeedbackLogic';
-import type { GarnishType, TokAdditionType } from './prepState';
+import type { GarnishType, PlatterToppingType, TokAdditionType } from './prepState';
+import type { DishType } from './recipes';
 
 export interface PrepEffectOptions {
   readonly reducedMotion?: boolean;
@@ -70,16 +71,21 @@ export function playPlateGlideEffect(
   fromY: number,
   toX: number,
   toY: number,
-  options?: PrepEffectOptions,
+  options?: PrepEffectOptions & { readonly dishType?: DishType },
 ): void {
   if (options?.reducedMotion) {
     return;
   }
 
+  const isDoi = options?.dishType === 'doi_fuchka';
   const ghost = scene.add
-    .image(fromX, fromY, ASSET_KEYS.PREP_PLATE_BASE)
-    .setScale(0.56)
-    .setAlpha(0.82)
+    .image(
+      fromX,
+      fromY,
+      isDoi ? ASSET_KEYS.PREP_DOI_PLATTER_BASE : ASSET_KEYS.PREP_PLATE_BASE,
+    )
+    .setScale(isDoi ? 0.44 : 0.56)
+    .setAlpha(0.84)
     .setAngle(-8)
     .setDepth(66);
 
@@ -87,8 +93,8 @@ export function playPlateGlideEffect(
     targets: ghost,
     x: toX,
     y: toY,
-    scaleX: 0.9,
-    scaleY: 0.9,
+    scaleX: isDoi ? 0.72 : 0.9,
+    scaleY: isDoi ? 0.72 : 0.9,
     angle: 0,
     alpha: 0,
     duration: PREP_FEEDBACK_CONFIG.PLATE_PLACE_MS - 35,
@@ -620,6 +626,205 @@ export function playTokInfusionEffect(
       },
     });
   }
+}
+
+/**
+ * Velvety chilled Sweet Doi spoon-coating swirl across the Doi Fuchka platter.
+ */
+export function playDoiSpoonEffect(
+  scene: Phaser.Scene,
+  worldX: number,
+  worldY: number,
+  isExtra: boolean,
+  options?: PrepEffectOptions,
+): void {
+  const reduced = Boolean(options?.reducedMotion);
+  const ring = scene.add
+    .ellipse(worldX, worldY, 84, 54, 0xfffbf0, 0)
+    .setStrokeStyle(2.6, 0xead4ad, 0.92)
+    .setDepth(70);
+  scene.tweens.add({
+    targets: ring,
+    scaleX: reduced ? 1.35 : 2.1,
+    scaleY: reduced ? 1.25 : 1.85,
+    alpha: 0,
+    duration: getMotionDuration(280, reduced, 110),
+    ease: 'Cubic.easeOut',
+    onComplete: () => {
+      if (ring.active) ring.destroy();
+    },
+  });
+  if (reduced) return;
+
+  const dropCount = isExtra ? 9 : 6;
+  for (let i = 0; i < dropCount; i += 1) {
+    const spreadX = ((i % 3) - 1) * 62 + (i % 2 === 0 ? -8 : 8);
+    const spreadY = i < 3 ? -26 : 18;
+    const blob = scene.add
+      .ellipse(
+        worldX + spreadX,
+        worldY + spreadY - 34,
+        isExtra ? 16 : 13,
+        isExtra ? 11 : 9,
+        i % 2 === 0 ? 0xfffcf2 : 0xf6e8cd,
+        0.96,
+      )
+      .setStrokeStyle(1.2, COLORS.PLUM_INK, 0.6)
+      .setDepth(71);
+    scene.tweens.add({
+      targets: blob,
+      y: worldY + spreadY,
+      scaleX: 1.28,
+      scaleY: 0.72,
+      alpha: 0,
+      delay: i * 24,
+      duration: 240,
+      ease: 'Quad.easeOut',
+      onComplete: () => {
+        if (blob.active) blob.destroy();
+      },
+    });
+  }
+}
+
+/**
+ * Glossy mahogany-amber Tamarind Chutney zigzag ribbon drizzle sweeping over chilled Sweet Doi.
+ */
+export function playChutneyDrizzleEffect(
+  scene: Phaser.Scene,
+  worldX: number,
+  worldY: number,
+  isExtra: boolean,
+  options?: PrepEffectOptions,
+): void {
+  const reduced = Boolean(options?.reducedMotion);
+  const ribbonFlash = scene.add
+    .ellipse(worldX, worldY, 92, 54, 0x8b3519, 0)
+    .setStrokeStyle(2.8, 0xc96228, 0.92)
+    .setDepth(70);
+  scene.tweens.add({
+    targets: ribbonFlash,
+    scaleX: reduced ? 1.35 : 1.95,
+    scaleY: reduced ? 1.25 : 1.75,
+    alpha: 0,
+    duration: getMotionDuration(260, reduced, 100),
+    ease: 'Cubic.easeOut',
+    onComplete: () => {
+      if (ribbonFlash.active) ribbonFlash.destroy();
+    },
+  });
+  if (reduced) return;
+
+  const count = isExtra ? 9 : 6;
+  const colors = [0x6e240e, 0x993b18, 0xc96228];
+  for (let i = 0; i < count; i += 1) {
+    const startX = worldX - 88 + (i / (count - 1)) * 176;
+    const targetY = worldY + (i % 2 === 0 ? -18 : 22);
+    const drop = scene.add
+      .ellipse(startX, targetY - 38, 6, 10, colors[i % colors.length], 0.96)
+      .setStrokeStyle(1.1, COLORS.PLUM_INK, 0.75)
+      .setDepth(71);
+    scene.tweens.add({
+      targets: drop,
+      y: targetY,
+      scaleX: 1.25,
+      scaleY: 0.75,
+      alpha: 0,
+      delay: i * 24,
+      duration: 215,
+      ease: 'Quad.easeIn',
+      onComplete: () => {
+        if (drop.active) drop.destroy();
+      },
+    });
+  }
+}
+
+/**
+ * Platter-wide finishing garnish sprinkle for Doi Fuchka (Crunchy Sev strands, crisp
+ * cucumber cubes, or shared garnishes sweeping naturally across the platter).
+ */
+export function playPlatterToppingEffect(
+  scene: Phaser.Scene,
+  worldX: number,
+  worldY: number,
+  topping: PlatterToppingType,
+  options?: PrepEffectOptions,
+): void {
+  const reduced = Boolean(options?.reducedMotion);
+  if (reduced) return;
+
+  if (topping === 'sev_bhujia') {
+    const colors = [0xf2bf3a, 0xffe07a, 0xd99b26];
+    for (let i = 0; i < 12; i += 1) {
+      const ox = ((i % 4) - 1.5) * 48 + (i % 2 === 0 ? -6 : 6);
+      const oy = i < 6 ? -24 : 20;
+      const strand = scene.add
+        .rectangle(
+          worldX + ox,
+          worldY + oy - 36,
+          12,
+          2.8,
+          colors[i % colors.length],
+          0.98,
+        )
+        .setStrokeStyle(0.9, COLORS.PLUM_INK, 0.65)
+        .setAngle((i % 2 === 0 ? 1 : -1) * (18 + i * 11))
+        .setDepth(71);
+      scene.tweens.add({
+        targets: strand,
+        y: worldY + oy,
+        angle: strand.angle + (i % 2 === 0 ? 26 : -26),
+        alpha: 0,
+        delay: i * 16,
+        duration: 245,
+        ease: 'Quad.easeIn',
+        onComplete: () => {
+          if (strand.active) strand.destroy();
+        },
+      });
+    }
+    return;
+  }
+
+  if (topping === 'crisp_cucumber') {
+    const colors = [0xc6eb96, 0x76b858, 0x3b8644];
+    for (let i = 0; i < 9; i += 1) {
+      const ox = ((i % 3) - 1) * 64 + (i % 2 === 0 ? -10 : 10);
+      const oy = i < 4 ? -22 : 20;
+      const cube = scene.add
+        .rectangle(
+          worldX + ox,
+          worldY + oy - 34,
+          8,
+          7,
+          colors[i % colors.length],
+          0.96,
+        )
+        .setStrokeStyle(1.1, COLORS.PLUM_INK, 0.78)
+        .setAngle((i % 3) * 18)
+        .setDepth(71);
+      scene.tweens.add({
+        targets: cube,
+        y: worldY + oy,
+        scaleX: 0.85,
+        scaleY: 0.85,
+        alpha: 0,
+        delay: i * 20,
+        duration: 240,
+        ease: 'Quad.easeIn',
+        onComplete: () => {
+          if (cube.active) cube.destroy();
+        },
+      });
+    }
+    return;
+  }
+
+  // Shared platter garnishes: emit twin bursts across left & right platter halves
+  const garnish = topping as GarnishType;
+  playGarnishSprinkleEffect(scene, worldX - 58, worldY - 8, garnish, options);
+  playGarnishSprinkleEffect(scene, worldX + 58, worldY + 8, garnish, options);
 }
 
 /**

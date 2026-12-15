@@ -1,4 +1,4 @@
-import type { PlateState } from './prepState';
+import { getPlateDishType, type PlateState } from './prepState';
 import type { FuchkaOrderSpec, SpicePreference } from './recipes';
 import { resolveRecipeForOrderSpec } from './recipeCatalog';
 import { INGREDIENT_CATALOG_BY_ID } from '../shop/ingredientCatalog';
@@ -87,179 +87,333 @@ export function evaluateFuchkaPlate(
 ): OrderEvaluationResult {
   const issues: string[] = [];
   let passedChecks = 0;
-  let totalChecks = 6;
+  let totalChecks = 0;
 
   const placedShells = plate.slots.filter((slot) => slot.stage !== 'empty');
   const filledShells = placedShells.filter((slot) => slot.stage === 'filled');
+  const plateDish = getPlateDishType(plate);
+  const isDoiOrder = spec.dish === 'doi_fuchka';
 
-  // 1. Shell quantity
-  if (plate.hasPlate && placedShells.length === spec.pieceCount) {
-    passedChecks += 1;
-  } else {
-    issues.push(
-      `I asked for ${spec.pieceCount} fuchka shells, not ${placedShells.length}`,
-    );
-  }
+  if (isDoiOrder) {
+    totalChecks = 8;
 
-  // 2. All placed shells cracked and filled with potato & chickpea masala
-  if (placedShells.length > 0 && filledShells.length === placedShells.length) {
-    passedChecks += 1;
-  } else {
-    const unfinished = placedShells.length - filledShells.length;
-    issues.push(
-      unfinished === 1
-        ? 'one shell is missing the Aloo & Chola filling'
-        : `${unfinished} shells weren't cracked and filled with Aloo & Chola`,
-    );
-  }
+    // 1. Dish vessel identity (must be a Doi Fuchka platter, not Classic Fuchka)
+    if (plate.hasPlate && plateDish === 'doi_fuchka') {
+      passedChecks += 1;
+    } else {
+      issues.push('I ordered a Doi Fuchka platter, not Classic Fuchka');
+    }
 
-  // 3. Red onion preference
-  const onionCount = filledShells.filter((slot) => slot.hasOnion).length;
-  const onionMatches =
-    filledShells.length > 0 &&
-    (spec.includeOnion ? onionCount === filledShells.length : onionCount === 0);
-  if (onionMatches) {
-    passedChecks += 1;
-  } else if (spec.includeOnion) {
-    issues.push('some shells are missing diced red onions');
-  } else {
-    issues.push('there are red onions on here when I asked for none');
-  }
+    // 2. Shell quantity
+    if (plate.hasPlate && placedShells.length === spec.pieceCount) {
+      passedChecks += 1;
+    } else {
+      issues.push(
+        `I asked for ${spec.pieceCount} fuchka shells on the platter, not ${placedShells.length}`,
+      );
+    }
 
-  // 4. Fresh cilantro preference
-  const cilantroCount = filledShells.filter((slot) => slot.hasCilantro).length;
-  const cilantroMatches =
-    filledShells.length > 0 &&
-    (spec.includeCilantro
-      ? cilantroCount === filledShells.length
-      : cilantroCount === 0);
-  if (cilantroMatches) {
-    passedChecks += 1;
-  } else if (spec.includeCilantro) {
-    issues.push('fresh cilantro is missing on some shells');
-  } else {
-    issues.push('there is cilantro on here when I asked to skip it');
-  }
+    // 3. All placed shells cracked and filled with Aloo & Chola
+    if (placedShells.length > 0 && filledShells.length === placedShells.length) {
+      passedChecks += 1;
+    } else {
+      const unfinished = placedShells.length - filledShells.length;
+      issues.push(
+        unfinished === 1
+          ? 'one shell is missing the Aloo & Chola filling'
+          : `${unfinished} shells weren't cracked and filled with Aloo & Chola`,
+      );
+    }
 
-  // 5. Spice level preference
-  const targetChili = expectedChiliLevel(spec.spiceLevel);
-  const spiceMatches =
-    filledShells.length > 0 &&
-    filledShells.every((slot) => slot.chiliLevel === targetChili);
-  if (spiceMatches) {
-    passedChecks += 1;
-  } else {
-    issues.push(`the spice level isn't ${spec.spiceLevel} like I asked`);
-  }
+    // 4. Chilled Sweet Doi coating
+    const targetDoi = spec.doiLevel === 'extra' ? 2 : 1;
+    const actualDoi = plate.doiLevel ?? 0;
+    if (actualDoi === targetDoi) {
+      passedChecks += 1;
+    } else if (actualDoi === 0) {
+      issues.push('you forgot the chilled Sweet Doi over the shells');
+    } else if (targetDoi === 2) {
+      issues.push('I asked for extra generous Sweet Doi');
+    } else {
+      issues.push('this has extra Sweet Doi when I wanted a regular coat');
+    }
 
-  // 6. Tamarind tok preference
-  const targetTok = spec.tokLevel === 'extra' ? 2 : 1;
-  if (plate.tokLevel === targetTok) {
-    passedChecks += 1;
-  } else if (plate.tokLevel === 0) {
-    issues.push('you forgot the tamarind tok in the center bowl');
-  } else if (spec.tokLevel === 'extra') {
-    issues.push('I asked for extra tangy tamarind tok');
-  } else {
-    issues.push('this has extra tok when I wanted regular');
-  }
+    // 5. Thick Tamarind Chutney drizzle
+    const targetChutney = spec.chutneyLevel === 'extra' ? 2 : 1;
+    const actualChutney = plate.chutneyLevel ?? 0;
+    if (actualChutney === targetChutney) {
+      passedChecks += 1;
+    } else if (actualChutney === 0) {
+      issues.push('you forgot the glossy Tamarind Chutney drizzle');
+    } else if (targetChutney === 2) {
+      issues.push('I asked for extra Tamarind Chutney drizzle');
+    } else {
+      issues.push('there is extra chutney when I asked for a regular drizzle');
+    }
 
-  // 7–11. Optional unlockable shell toppings & seasonings (catch both missing AND unrequested!)
-  const shellChecks: readonly {
-    readonly requested: boolean;
-    readonly presentCount: number;
-    readonly missingMsg: string;
-    readonly unrequestedMsg: string;
-  }[] = [
-    {
-      requested: Boolean(spec.includeBhajaMasala),
-      presentCount: filledShells.filter((slot) => slot.hasBhajaMasala).length,
-      missingMsg: 'some shells are missing the roasted Bhaja Masala',
-      unrequestedMsg: 'there is Bhaja Masala on here when I did not ask for it',
-    },
-    {
-      requested: Boolean(spec.includeBlackSalt),
-      presentCount: filledShells.filter((slot) => slot.hasBlackSalt).length,
-      missingMsg: 'some shells are missing a pinch of Bit Lobon',
-      unrequestedMsg: 'there is Bit Lobon on here when I did not ask for it',
-    },
-    {
-      requested: Boolean(spec.includeEgg),
-      presentCount: filledShells.filter((slot) => slot.hasEgg).length,
-      missingMsg: 'some shells are missing grated boiled egg',
-      unrequestedMsg: 'there is grated boiled egg on here when I did not order it',
-    },
-    {
-      requested: Boolean(spec.includeMustardOil),
-      presentCount: filledShells.filter((slot) => slot.hasMustardOil).length,
-      missingMsg: 'some shells are missing the raw mustard oil drizzle',
-      unrequestedMsg: 'there is pungent mustard oil on here when I did not ask for it',
-    },
-    {
-      requested: Boolean(spec.includeNagaChili),
-      presentCount: filledShells.filter((slot) => slot.hasNagaChili).length,
-      missingMsg: 'some shells are missing the Sylheti Naga chili heat',
-      unrequestedMsg: 'whoa—there is fiery Naga chili on here when I did not ask for it',
-    },
-  ];
+    const toppings = plate.platterToppings ?? {};
 
-  for (const check of shellChecks) {
-    if (check.requested) {
-      totalChecks += 1;
-      if (filledShells.length > 0 && check.presentCount === filledShells.length) {
-        passedChecks += 1;
-      } else {
-        issues.push(check.missingMsg);
+    // 6. Red onion preference
+    const hasOnion = Boolean(toppings.hasOnion);
+    if (hasOnion === spec.includeOnion) {
+      passedChecks += 1;
+    } else if (spec.includeOnion) {
+      issues.push('diced red onions are missing on the platter');
+    } else {
+      issues.push('there are red onions on here when I asked for none');
+    }
+
+    // 7. Fresh cilantro preference
+    const hasCilantro = Boolean(toppings.hasCilantro);
+    if (hasCilantro === spec.includeCilantro) {
+      passedChecks += 1;
+    } else if (spec.includeCilantro) {
+      issues.push('fresh cilantro is missing on the platter');
+    } else {
+      issues.push('there is cilantro on here when I asked to skip it');
+    }
+
+    // 8. Green chili spice level
+    const targetChili = expectedChiliLevel(spec.spiceLevel);
+    const actualChili = toppings.chiliLevel ?? 0;
+    if (actualChili === targetChili) {
+      passedChecks += 1;
+    } else {
+      issues.push(`the spice level isn't ${spec.spiceLevel} like I asked`);
+    }
+
+    // 9–12. Optional Doi Fuchka toppings & seasonings (catch missing AND unrequested!)
+    const platterChecks: readonly {
+      readonly requested: boolean;
+      readonly present: boolean;
+      readonly missingMsg: string;
+      readonly unrequestedMsg: string;
+    }[] = [
+      {
+        requested: Boolean(spec.includeSev),
+        present: Boolean(toppings.hasSev),
+        missingMsg: 'the platter is missing crispy golden Crunchy Sev',
+        unrequestedMsg: 'there is Crunchy Sev on here when I did not order it',
+      },
+      {
+        requested: Boolean(spec.includeCucumber),
+        present: Boolean(toppings.hasCucumber),
+        missingMsg: 'the platter is missing crisp diced cucumber',
+        unrequestedMsg: 'there is cucumber on here when I did not ask for it',
+      },
+      {
+        requested: Boolean(spec.includeBhajaMasala),
+        present: Boolean(toppings.hasBhajaMasala),
+        missingMsg: 'the platter is missing roasted Bhaja Masala',
+        unrequestedMsg: 'there is Bhaja Masala on here when I did not ask for it',
+      },
+      {
+        requested: Boolean(spec.includeBlackSalt),
+        present: Boolean(toppings.hasBlackSalt),
+        missingMsg: 'the platter is missing a pinch of Bit Lobon',
+        unrequestedMsg: 'there is Bit Lobon on here when I did not ask for it',
+      },
+    ];
+
+    for (const check of platterChecks) {
+      if (check.requested) {
+        totalChecks += 1;
+        if (check.present) {
+          passedChecks += 1;
+        } else {
+          issues.push(check.missingMsg);
+        }
+      } else if (check.present) {
+        totalChecks += 1;
+        issues.push(check.unrequestedMsg);
       }
-    } else if (check.presentCount > 0) {
+    }
+
+    // Guard: liquid tok should never be served on Doi Fuchka
+    if (plate.tokLevel > 0) {
       totalChecks += 1;
-      issues.push(check.unrequestedMsg);
+      issues.push('Doi Fuchka does not come with liquid tamarind tok');
+    }
+  } else {
+    totalChecks = 6;
+
+    // Dish mismatch check if player accidentally built a Doi Fuchka platter for a Classic order
+    if (plateDish !== 'classic_fuchka') {
+      totalChecks += 1;
+      issues.push('I ordered Classic Fuchka with tamarind tok, not Doi Fuchka');
+    }
+
+    // 1. Shell quantity
+    if (plate.hasPlate && placedShells.length === spec.pieceCount) {
+      passedChecks += 1;
+    } else {
+      issues.push(
+        `I asked for ${spec.pieceCount} fuchka shells, not ${placedShells.length}`,
+      );
+    }
+
+    // 2. All placed shells cracked and filled with potato & chickpea masala
+    if (placedShells.length > 0 && filledShells.length === placedShells.length) {
+      passedChecks += 1;
+    } else {
+      const unfinished = placedShells.length - filledShells.length;
+      issues.push(
+        unfinished === 1
+          ? 'one shell is missing the Aloo & Chola filling'
+          : `${unfinished} shells weren't cracked and filled with Aloo & Chola`,
+      );
+    }
+
+    // 3. Red onion preference
+    const onionCount = filledShells.filter((slot) => slot.hasOnion).length;
+    const onionMatches =
+      filledShells.length > 0 &&
+      (spec.includeOnion ? onionCount === filledShells.length : onionCount === 0);
+    if (onionMatches) {
+      passedChecks += 1;
+    } else if (spec.includeOnion) {
+      issues.push('some shells are missing diced red onions');
+    } else {
+      issues.push('there are red onions on here when I asked for none');
+    }
+
+    // 4. Fresh cilantro preference
+    const cilantroCount = filledShells.filter((slot) => slot.hasCilantro).length;
+    const cilantroMatches =
+      filledShells.length > 0 &&
+      (spec.includeCilantro
+        ? cilantroCount === filledShells.length
+        : cilantroCount === 0);
+    if (cilantroMatches) {
+      passedChecks += 1;
+    } else if (spec.includeCilantro) {
+      issues.push('fresh cilantro is missing on some shells');
+    } else {
+      issues.push('there is cilantro on here when I asked to skip it');
+    }
+
+    // 5. Spice level preference
+    const targetChili = expectedChiliLevel(spec.spiceLevel);
+    const spiceMatches =
+      filledShells.length > 0 &&
+      filledShells.every((slot) => slot.chiliLevel === targetChili);
+    if (spiceMatches) {
+      passedChecks += 1;
+    } else {
+      issues.push(`the spice level isn't ${spec.spiceLevel} like I asked`);
+    }
+
+    // 6. Tamarind tok preference
+    const targetTok = spec.tokLevel === 'extra' ? 2 : 1;
+    if (plate.tokLevel === targetTok) {
+      passedChecks += 1;
+    } else if (plate.tokLevel === 0) {
+      issues.push('you forgot the tamarind tok in the center bowl');
+    } else if (spec.tokLevel === 'extra') {
+      issues.push('I asked for extra tangy tamarind tok');
+    } else {
+      issues.push('this has extra tok when I wanted regular');
+    }
+
+    // 7–11. Optional unlockable shell toppings & seasonings (catch both missing AND unrequested!)
+    const shellChecks: readonly {
+      readonly requested: boolean;
+      readonly presentCount: number;
+      readonly missingMsg: string;
+      readonly unrequestedMsg: string;
+    }[] = [
+      {
+        requested: Boolean(spec.includeBhajaMasala),
+        presentCount: filledShells.filter((slot) => slot.hasBhajaMasala).length,
+        missingMsg: 'some shells are missing the roasted Bhaja Masala',
+        unrequestedMsg: 'there is Bhaja Masala on here when I did not ask for it',
+      },
+      {
+        requested: Boolean(spec.includeBlackSalt),
+        presentCount: filledShells.filter((slot) => slot.hasBlackSalt).length,
+        missingMsg: 'some shells are missing a pinch of Bit Lobon',
+        unrequestedMsg: 'there is Bit Lobon on here when I did not ask for it',
+      },
+      {
+        requested: Boolean(spec.includeEgg),
+        presentCount: filledShells.filter((slot) => slot.hasEgg).length,
+        missingMsg: 'some shells are missing grated boiled egg',
+        unrequestedMsg: 'there is grated boiled egg on here when I did not order it',
+      },
+      {
+        requested: Boolean(spec.includeMustardOil),
+        presentCount: filledShells.filter((slot) => slot.hasMustardOil).length,
+        missingMsg: 'some shells are missing the raw mustard oil drizzle',
+        unrequestedMsg: 'there is pungent mustard oil on here when I did not ask for it',
+      },
+      {
+        requested: Boolean(spec.includeNagaChili),
+        presentCount: filledShells.filter((slot) => slot.hasNagaChili).length,
+        missingMsg: 'some shells are missing the Sylheti Naga chili heat',
+        unrequestedMsg: 'whoa—there is fiery Naga chili on here when I did not ask for it',
+      },
+    ];
+
+    for (const check of shellChecks) {
+      if (check.requested) {
+        totalChecks += 1;
+        if (filledShells.length > 0 && check.presentCount === filledShells.length) {
+          passedChecks += 1;
+        } else {
+          issues.push(check.missingMsg);
+        }
+      } else if (check.presentCount > 0) {
+        totalChecks += 1;
+        issues.push(check.unrequestedMsg);
+      }
+    }
+
+    // 12–14. Optional unlockable tok infusions in the center katori
+    const tokAdditions = plate.tokAdditions ?? {};
+    const tokChecks: readonly {
+      readonly requested: boolean;
+      readonly present: boolean;
+      readonly missingMsg: string;
+      readonly unrequestedMsg: string;
+    }[] = [
+      {
+        requested: Boolean(spec.includeLime),
+        present: Boolean(tokAdditions.hasLime),
+        missingMsg: 'the tamarind tok is missing a fresh lebu lime squeeze',
+        unrequestedMsg: 'there is lime squeezed into the tok when I did not ask for it',
+      },
+      {
+        requested: Boolean(spec.includeMint),
+        present: Boolean(tokAdditions.hasMint),
+        missingMsg: 'the tamarind tok is missing fresh pudina mint leaves',
+        unrequestedMsg: 'there is mint in the tok when I did not ask for it',
+      },
+      {
+        requested: Boolean(spec.includeKhejurGur),
+        present: Boolean(tokAdditions.hasKhejurGur),
+        missingMsg: 'the tamarind tok is missing sweet khejur gur date molasses',
+        unrequestedMsg: 'the tok has sweet khejur gur when I asked for savory tok',
+      },
+    ];
+
+    for (const check of tokChecks) {
+      if (check.requested) {
+        totalChecks += 1;
+        if (plate.tokLevel >= 1 && check.present) {
+          passedChecks += 1;
+        } else {
+          issues.push(check.missingMsg);
+        }
+      } else if (check.present) {
+        totalChecks += 1;
+        issues.push(check.unrequestedMsg);
+      }
     }
   }
 
-  // 12–14. Optional unlockable tok infusions in the center katori
-  const tokAdditions = plate.tokAdditions ?? {};
-  const tokChecks: readonly {
-    readonly requested: boolean;
-    readonly present: boolean;
-    readonly missingMsg: string;
-    readonly unrequestedMsg: string;
-  }[] = [
-    {
-      requested: Boolean(spec.includeLime),
-      present: Boolean(tokAdditions.hasLime),
-      missingMsg: 'the tamarind tok is missing a fresh lebu lime squeeze',
-      unrequestedMsg: 'there is lime squeezed into the tok when I did not ask for it',
-    },
-    {
-      requested: Boolean(spec.includeMint),
-      present: Boolean(tokAdditions.hasMint),
-      missingMsg: 'the tamarind tok is missing fresh pudina mint leaves',
-      unrequestedMsg: 'there is mint in the tok when I did not ask for it',
-    },
-    {
-      requested: Boolean(spec.includeKhejurGur),
-      present: Boolean(tokAdditions.hasKhejurGur),
-      missingMsg: 'the tamarind tok is missing sweet khejur gur date molasses',
-      unrequestedMsg: 'the tok has sweet khejur gur when I asked for savory tok',
-    },
-  ];
-
-  for (const check of tokChecks) {
-    if (check.requested) {
-      totalChecks += 1;
-      if (plate.tokLevel >= 1 && check.present) {
-        passedChecks += 1;
-      } else {
-        issues.push(check.missingMsg);
-      }
-    } else if (check.present) {
-      totalChecks += 1;
-      issues.push(check.unrequestedMsg);
-    }
-  }
-
-  const accuracyPercent = Math.round((passedChecks / totalChecks) * 100);
+  const hasDishMismatch = plate.hasPlate && plateDish !== spec.dish;
+  const rawAccuracy = Math.round((passedChecks / totalChecks) * 100);
+  const accuracyPercent = hasDishMismatch ? Math.min(25, rawAccuracy) : rawAccuracy;
   const seasoningBonus =
     (spec.includeBhajaMasala ? INGREDIENT_CATALOG_BY_ID.bhaja_masala.menuBonus : 0) +
     (spec.includeBlackSalt ? INGREDIENT_CATALOG_BY_ID.black_salt.menuBonus : 0) +
@@ -268,21 +422,32 @@ export function evaluateFuchkaPlate(
     (spec.includeLime ? INGREDIENT_CATALOG_BY_ID.lime.menuBonus : 0) +
     (spec.includeMint ? INGREDIENT_CATALOG_BY_ID.fresh_mint.menuBonus : 0) +
     (spec.includeKhejurGur ? INGREDIENT_CATALOG_BY_ID.khejur_gur.menuBonus : 0) +
-    (spec.includeNagaChili ? INGREDIENT_CATALOG_BY_ID.naga_chili.menuBonus : 0);
+    (spec.includeNagaChili ? INGREDIENT_CATALOG_BY_ID.naga_chili.menuBonus : 0) +
+    (spec.includeSev ? INGREDIENT_CATALOG_BY_ID.sev_bhujia.menuBonus : 0) +
+    (spec.includeCucumber ? INGREDIENT_CATALOG_BY_ID.crisp_cucumber.menuBonus : 0);
   const fillingCraftBonus =
     placedShells.length > 0 && filledShells.length === placedShells.length
       ? (shopModifiers?.fillingBonusPerPlate ?? 0)
       : 0;
-  const pieceBasePrice =
-    spec.pieceCount <= 3
+  const pieceBasePrice = isDoiOrder
+    ? spec.pieceCount <= 3
+      ? 8.5
+      : spec.pieceCount === 4
+        ? 9.5
+        : spec.pieceCount === 5
+          ? 10.5
+          : 11.5
+    : spec.pieceCount <= 3
       ? 5.0
       : spec.pieceCount === 4
         ? 6.0
         : spec.pieceCount === 5
           ? 7.0
           : 8.0;
+  const spicyDoiCraftBonus =
+    isDoiOrder && spec.spiceLevel === 'spicy' ? 0.75 : 0;
   const basePrice = roundCurrency(
-    pieceBasePrice + seasoningBonus + fillingCraftBonus,
+    pieceBasePrice + seasoningBonus + fillingCraftBonus + spicyDoiCraftBonus,
   );
   const safeIdx = Math.max(0, orderId - 1);
 
@@ -301,15 +466,34 @@ export function evaluateFuchkaPlate(
     const isFastService = patienceTier === 'happy';
     const fastBonusFactor =
       isFastService && personality ? 1 + personality.fastServiceTipBonus : 1;
-    const rawTip =
-      (spec.pieceCount >= 6 ? 2.5 : spec.pieceCount === 5 ? 2.25 : 2.0) *
-      tipMult *
-      fastBonusFactor *
-      tipUpgradeFactor;
+    const baseTip = isDoiOrder
+      ? spec.pieceCount >= 6
+        ? 2.75
+        : spec.pieceCount === 5
+          ? 2.5
+          : 2.25
+      : spec.pieceCount >= 6
+        ? 2.5
+        : spec.pieceCount === 5
+          ? 2.25
+          : 2.0;
+    const rawTip = baseTip * tipMult * fastBonusFactor * tipUpgradeFactor;
     const tipAmount = calculatePatienceAdjustedTip(rawTip, patienceTier);
 
     let baseDialogue = perfectPool[safeIdx % perfectPool.length]!;
-    if (activeRecipe.id === 'naga_jhal_fuchka') {
+    if (activeRecipe.id === 'crunchy_doi_fuchka') {
+      baseDialogue =
+        'Oh, that chilled Sweet Doi with crispy golden sev and tangy chutney—heaven on a platter!';
+    } else if (activeRecipe.id === 'cucumber_doi_fuchka') {
+      baseDialogue =
+        'So cool and refreshing! Crisp cucumber with chilled Sweet Doi is pure summer magic!';
+    } else if (activeRecipe.id === 'spicy_doi_fuchka') {
+      baseDialogue =
+        'Velvety Sweet Doi cooling down that green-chili kick—my favourite sweet-spicy contrast!';
+    } else if (activeRecipe.id === 'classic_doi_fuchka') {
+      baseDialogue =
+        'Silky chilled Sweet Doi and glossy tamarind chutney—your Doi Fuchka is unforgettable!';
+    } else if (activeRecipe.id === 'naga_jhal_fuchka') {
       baseDialogue =
         'WHOA—that Sylheti Naga chili aroma and fire?! Pure perfection!';
     } else if (activeRecipe.id === 'aloo_egg_fuchka' && orderId % 2 === 0) {
@@ -378,7 +562,7 @@ export function evaluateFuchkaPlate(
   }
 
   const goodThreshold = Math.max(4, totalChecks - 2);
-  if (passedChecks >= goodThreshold) {
+  if (!hasDishMismatch && passedChecks >= goodThreshold) {
     // Spice enthusiasts notice spice misses first when multiple minor issues exist
     const spiceIssue =
       personality?.id === 'spice_enthusiast'

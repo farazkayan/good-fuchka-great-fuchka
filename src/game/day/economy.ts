@@ -12,14 +12,17 @@ export type IngredientExpenseType =
   | 'lime'
   | 'fresh_mint'
   | 'khejur_gur'
-  | 'naga_chili';
+  | 'naga_chili'
+  | 'sweet_yogurt'
+  | 'tamarind_chutney'
+  | 'sev_bhujia'
+  | 'crisp_cucumber';
 
 export const CURRENCY_SYMBOL = '৳';
 
 /**
- * Real per-use ingredient supply costs deducted when preparing fuchka plates.
- * Keeps a classic 6-piece plate supply cost around ৳3.70–৳4.10 against a
- * ৳8.00 sale + ৳2.50 tip, creating a healthy, authentic cozy restaurant margin.
+ * Real per-use ingredient supply costs deducted when preparing fuchka plates
+ * and Doi Fuchka platters.
  */
 export const INGREDIENT_UNIT_COSTS: Readonly<Record<IngredientExpenseType, number>> = {
   shell: 0.2,
@@ -36,6 +39,10 @@ export const INGREDIENT_UNIT_COSTS: Readonly<Record<IngredientExpenseType, numbe
   fresh_mint: 0.14,
   khejur_gur: 0.16,
   naga_chili: 0.2,
+  sweet_yogurt: 0.45,
+  tamarind_chutney: 0.28,
+  sev_bhujia: 0.16,
+  crisp_cucumber: 0.14,
 };
 
 /** Fixed daily operating rent settled exactly once when closing the shop. */

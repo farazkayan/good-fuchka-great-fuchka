@@ -54,6 +54,7 @@ import { AfterHoursManagementOverlay } from '../ui/AfterHoursManagementOverlay';
 import { PauseMenuOverlay } from '../ui/PauseMenuOverlay';
 import { SettingsOverlay } from '../ui/SettingsOverlay';
 import { MyPadOverlay } from '../ui/MyPadOverlay';
+import { RecipeBookOverlay } from '../ui/RecipeBookOverlay';
 import type { MyPadAppId } from '../mypad/mypadTypes';
 import { configureLogicalCamera } from '../utils/camera';
 import {
@@ -79,6 +80,7 @@ export class RestaurantScene extends Phaser.Scene {
   private pauseMenuOverlay?: PauseMenuOverlay;
   private settingsOverlay?: SettingsOverlay;
   private mypadOverlay?: MyPadOverlay;
+  private recipeBookOverlay?: RecipeBookOverlay;
   private userSettings: UserSettings = createDefaultUserSettings();
   private reactionLeaveTimer?: Phaser.Time.TimerEvent;
   private nextCustomerTimer?: Phaser.Time.TimerEvent;
@@ -89,6 +91,7 @@ export class RestaurantScene extends Phaser.Scene {
   private handledAbandonmentOrderId = -1;
   private pausedByVisibility = false;
   private pausedByMyPad = false;
+  private pausedByRecipeBook = false;
 
   public constructor() {
     super({ key: SCENE_KEYS.RESTAURANT });
@@ -101,6 +104,8 @@ export class RestaurantScene extends Phaser.Scene {
     this.closingBellPlayed = false;
     this.handledAbandonmentOrderId = -1;
     this.pausedByVisibility = false;
+    this.pausedByMyPad = false;
+    this.pausedByRecipeBook = false;
 
     const saved = loadSavedProgress();
     this.userSettings = {
@@ -139,6 +144,7 @@ export class RestaurantScene extends Phaser.Scene {
       onPlateHandedOver: () => this.handlePlateHandedOver(),
       onPauseAction: () => this.togglePause(),
       onMyPadAction: () => this.toggleMyPad(),
+      onRecipeBookAction: () => this.toggleRecipeBook(),
     });
 
     this.prepView = new PrepView(this, this.state, {
@@ -147,6 +153,7 @@ export class RestaurantScene extends Phaser.Scene {
       onIngredientUsed: (ingredient) => this.handleIngredientUsed(ingredient),
       onPauseAction: () => this.togglePause(),
       onMyPadAction: () => this.toggleMyPad(),
+      onRecipeBookAction: () => this.toggleRecipeBook(),
     });
 
     this.counterView.applyUserSettings(this.userSettings);
@@ -166,6 +173,7 @@ export class RestaurantScene extends Phaser.Scene {
       onEquipDecoration: (id) => this.handleShopEquipDecoration(id),
       onRepairEquipment: (id) => this.handleShopRepairEquipment(id),
       onStartNextDay: () => this.handleStartNextDay(),
+      onOpenRecipeBook: () => this.openRecipeBook(),
     });
     this.pauseMenuOverlay = new PauseMenuOverlay(this, {
       onResume: () => this.setPausedState(false, false),
@@ -185,6 +193,10 @@ export class RestaurantScene extends Phaser.Scene {
       onClaimDailyGoal: (goalId) => this.handleClaimDailyGoal(goalId),
       onClaimAchievement: (achId) => this.handleClaimAchievement(achId),
       onMarkAppSeen: (app) => this.handleMarkMyPadAppSeen(app),
+      onOpenRecipeBook: () => this.openRecipeBookFromMyPad(),
+    });
+    this.recipeBookOverlay = new RecipeBookOverlay(this, {
+      onClose: () => this.closeRecipeBook(),
     });
 
     this.syncViewsAndDom();
@@ -213,6 +225,7 @@ export class RestaurantScene extends Phaser.Scene {
       this.pauseMenuOverlay?.destroy();
       this.settingsOverlay?.destroy();
       this.mypadOverlay?.destroy();
+      this.recipeBookOverlay?.destroy();
     });
   }
 
@@ -584,6 +597,7 @@ export class RestaurantScene extends Phaser.Scene {
       this.persistCurrentProgress(true);
     }
     this.afterHoursShopOverlay?.sync(this.state);
+    this.recipeBookOverlay?.sync(this.state);
     this.syncViewsAndDom();
   }
 
@@ -632,6 +646,7 @@ export class RestaurantScene extends Phaser.Scene {
     uiSound.playTap();
     this.dayEndReceiptOverlay?.hide();
     this.afterHoursShopOverlay?.hide();
+    this.recipeBookOverlay?.hide();
     this.state = transitionRestaurantState(this.state, {
       type: 'START_NEXT_DAY',
     });
@@ -743,6 +758,72 @@ export class RestaurantScene extends Phaser.Scene {
     }
   }
 
+  private toggleRecipeBook(): void {
+    if (this.pauseMenuOverlay?.isVisible() || this.settingsOverlay?.isVisible()) {
+      return;
+    }
+    if (this.recipeBookOverlay?.isVisible()) {
+      this.closeRecipeBook();
+    } else {
+      this.openRecipeBook();
+    }
+  }
+
+  private openRecipeBook(): void {
+    const canOpenInAfterHours =
+      this.state.dayPhase === 'day_end' && this.state.isShopOpen;
+    if (this.state.dayPhase !== 'open' && !canOpenInAfterHours) {
+      return;
+    }
+    if (this.mypadOverlay?.isVisible()) {
+      this.openRecipeBookFromMyPad();
+      return;
+    }
+    if (this.state.dayPhase === 'open') {
+      if (!this.state.isPaused) {
+        this.pausedByRecipeBook = true;
+        this.setPausedState(true, false);
+      } else {
+        this.pausedByRecipeBook = false;
+      }
+    } else {
+      this.pausedByRecipeBook = false;
+    }
+    uiSound.playTap();
+    const preferredDish =
+      this.state.dayPhase === 'open'
+        ? (this.state.activeOrder.spec.dish ?? 'classic_fuchka')
+        : undefined;
+    this.recipeBookOverlay?.show(this.state, preferredDish);
+    this.syncViewsAndDom();
+  }
+
+  private openRecipeBookFromMyPad(): void {
+    const inheritPause = this.pausedByMyPad;
+    this.pausedByMyPad = false;
+    this.mypadOverlay?.hide();
+    this.pausedByRecipeBook = inheritPause;
+    const preferredDish =
+      this.state.dayPhase === 'open'
+        ? (this.state.activeOrder.spec.dish ?? 'classic_fuchka')
+        : undefined;
+    this.recipeBookOverlay?.show(this.state, preferredDish);
+    this.syncViewsAndDom();
+  }
+
+  private closeRecipeBook(): void {
+    if (!this.recipeBookOverlay?.isVisible()) {
+      return;
+    }
+    this.recipeBookOverlay.hide();
+    if (this.pausedByRecipeBook) {
+      this.pausedByRecipeBook = false;
+      this.setPausedState(false, false);
+    } else {
+      this.syncViewsAndDom();
+    }
+  }
+
   private handleClaimDailyGoal(goalId: string): void {
     const next = transitionRestaurantState(this.state, {
       type: 'CLAIM_DAILY_GOAL',
@@ -787,6 +868,10 @@ export class RestaurantScene extends Phaser.Scene {
 
   private togglePause(): void {
     if (this.state.dayPhase !== 'open') {
+      return;
+    }
+    if (this.recipeBookOverlay?.isVisible()) {
+      this.closeRecipeBook();
       return;
     }
     if (this.mypadOverlay?.isVisible()) {
@@ -1039,6 +1124,7 @@ export class RestaurantScene extends Phaser.Scene {
       closingReached: this.state.isClosingTimeReached,
       paused: this.state.isPaused,
       orderState: this.state.orderStatus,
+      activeDish: this.state.activeOrder.spec.dish ?? 'classic_fuchka',
       transitioning: this.state.isTransitioning,
       evaluationTier: this.state.evaluation?.tier ?? '',
       customerId: this.state.activeOrder.id,
@@ -1096,6 +1182,10 @@ export class RestaurantScene extends Phaser.Scene {
     };
 
     const onEscape = (): void => {
+      if (this.recipeBookOverlay?.isVisible()) {
+        this.closeRecipeBook();
+        return;
+      }
       if (this.state.dayPhase === 'open') {
         this.togglePause();
       }
@@ -1109,11 +1199,16 @@ export class RestaurantScene extends Phaser.Scene {
       this.toggleMyPad();
     };
 
+    const onRecipeBookKey = (): void => {
+      this.toggleRecipeBook();
+    };
+
     this.input.keyboard?.on('keydown-ENTER', onConfirm);
     this.input.keyboard?.on('keydown-SPACE', onConfirm);
     this.input.keyboard?.on('keydown-ESC', onEscape);
     this.input.keyboard?.on('keydown-P', onPause);
     this.input.keyboard?.on('keydown-M', onMyPadKey);
+    this.input.keyboard?.on('keydown-R', onRecipeBookKey);
 
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.input.keyboard?.off('keydown-ENTER', onConfirm);
@@ -1121,6 +1216,7 @@ export class RestaurantScene extends Phaser.Scene {
       this.input.keyboard?.off('keydown-ESC', onEscape);
       this.input.keyboard?.off('keydown-P', onPause);
       this.input.keyboard?.off('keydown-M', onMyPadKey);
+      this.input.keyboard?.off('keydown-R', onRecipeBookKey);
     });
   }
 }

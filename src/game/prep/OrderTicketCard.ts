@@ -8,10 +8,10 @@ import {
 import type { PlateState } from './prepState';
 import { getOrderTicketLines } from './recipes';
 
-const TICKET_WIDTH = 248;
-const TICKET_HEIGHT = 236;
+const TICKET_WIDTH = 232;
+const TICKET_HEIGHT = 244;
 const TICKET_RADIUS = 14;
-const MAX_TICKET_ROWS = 10;
+const MAX_TICKET_ROWS = 11;
 
 /**
  * Compact hand-drawn paper order ticket pinned cleanly to the right side of the prep bench.
@@ -55,8 +55,8 @@ export class OrderTicketCard extends Phaser.GameObjects.Container {
       .setOrigin(0.5);
     this.add(this.headerText);
 
-    const startY = -TICKET_HEIGHT / 2 + 50;
-    const rowStep = 18;
+    const startY = -TICKET_HEIGHT / 2 + 52;
+    const rowStep = 17.2;
     for (let i = 0; i < MAX_TICKET_ROWS; i += 1) {
       const rowY = startY + i * rowStep;
 
@@ -130,9 +130,14 @@ export class OrderTicketCard extends Phaser.GameObjects.Container {
     const orderChanged = this.currentOrder.id !== order.id;
     this.currentOrder = order;
 
+    const isDoi = order.spec.dish === 'doi_fuchka';
     this.headerText.setText(
-      `ORDER #${order.id} · ${order.customerName.toUpperCase()}`,
+      isDoi
+        ? `DOI FUCHKA · #${order.id} ${order.customerName.toUpperCase()}`
+        : `ORDER #${order.id} · ${order.customerName.toUpperCase()}`,
     );
+    this.headerText.setFontSize(isDoi ? '14px' : '15.5px');
+    this.headerText.setColor(isDoi ? '#7A301A' : COLORS.PLUM_INK_HEX);
 
     const lines = getOrderTicketLines(order.spec);
     for (let i = 0; i < this.rowLabels.length; i += 1) {
@@ -269,8 +274,10 @@ export class OrderTicketCard extends Phaser.GameObjects.Container {
     g.fillStyle(isReady ? 0xfafdf3 : 0xfffaf0, 1);
     g.fillRoundedRect(-hw, -hh, TICKET_WIDTH, TICKET_HEIGHT - 5, TICKET_RADIUS);
 
-    // Subtle header tint strip
-    g.fillStyle(isReady ? 0xe7f3d5 : 0xf6ead6, 1);
+    const isDoi = this.currentOrder?.spec?.dish === 'doi_fuchka';
+
+    // Subtle header tint strip (warm terracotta-cream tint for Doi Fuchka orders)
+    g.fillStyle(isReady ? 0xe7f3d5 : isDoi ? 0xf7e1ce : 0xf6ead6, 1);
     g.fillRoundedRect(-hw + 2, -hh + 2, TICKET_WIDTH - 4, 42, {
       tl: TICKET_RADIUS - 2,
       tr: TICKET_RADIUS - 2,
@@ -279,7 +286,7 @@ export class OrderTicketCard extends Phaser.GameObjects.Container {
     });
 
     // Dashed perforation below header
-    g.lineStyle(1.8, isReady ? 0x8bb072 : 0xb8967c, 0.85);
+    g.lineStyle(1.8, isReady ? 0x8bb072 : isDoi ? 0xc27a57 : 0xb8967c, 0.85);
     for (let x = -hw + 14; x < hw - 16; x += 12) {
       g.beginPath();
       g.moveTo(x, -hh + 44);
@@ -290,7 +297,7 @@ export class OrderTicketCard extends Phaser.GameObjects.Container {
     // Subtle horizontal rule guides between rows
     g.lineStyle(1, 0xeadbc5, 0.72);
     for (let i = 0; i < MAX_TICKET_ROWS - 1; i += 1) {
-      const lineY = -hh + 63 + i * 18.5;
+      const lineY = -hh + 61 + i * 17.2;
       g.beginPath();
       g.moveTo(-hw + 16, lineY);
       g.lineTo(hw - 16, lineY);

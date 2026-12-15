@@ -183,10 +183,13 @@ test('unlockable seasonings work in customer orders and plate evaluation, while 
     assert.equal(order.spec.includeBlackSalt ?? false, false);
   }
 
-  // Story-locked ingredients cannot be purchased
-  const storyAttempt = purchaseIngredient(500, initial, 'sweet_yogurt', 1);
-  assert.equal(storyAttempt.ok, false);
-  assert.equal(storyAttempt.reason, 'not_purchasable');
+  // Festival-locked future ingredients cannot be purchased; Day 6 Doi Fuchka dish is locked on Day 1
+  const festivalAttempt = purchaseIngredient(500, initial, 'premium_tamarind', 1);
+  assert.equal(festivalAttempt.ok, false);
+  assert.equal(festivalAttempt.reason, 'not_purchasable');
+  const earlyDoiAttempt = purchaseIngredient(500, initial, 'sweet_yogurt', 1);
+  assert.equal(earlyDoiAttempt.ok, false);
+  assert.equal(earlyDoiAttempt.reason, 'locked');
 
   // Unlock Bhaja Masala (৳14) and Bit Lobon (৳18)
   const unlockBhaja = purchaseIngredient(50, initial, 'bhaja_masala', 1);

@@ -53,37 +53,39 @@ export type PlayableIngredientId =
   | 'lime'
   | 'fresh_mint'
   | 'khejur_gur'
-  | 'naga_chili';
-
-export type FutureStoryIngredientId =
+  | 'naga_chili'
   | 'sweet_yogurt'
-  | 'crisp_cucumber'
-  | 'premium_tamarind';
+  | 'tamarind_chutney'
+  | 'sev_bhujia'
+  | 'crisp_cucumber';
+
+export type FutureStoryIngredientId = 'premium_tamarind';
 
 export type ShopIngredientId = PlayableIngredientId | FutureStoryIngredientId;
 
 export interface FlavourProfile {
   /** Heat intensity (0–5): green chili, mustard oil pungency, Sylheti Naga chili. */
   readonly heat: number;
-  /** Tanginess / sourness (0–5): tamarind tok, fresh lebu lime, bit lobon. */
+  /** Tanginess / sourness (0–5): tamarind tok, tamarind chutney, fresh lebu lime, bit lobon. */
   readonly tang: number;
-  /** Herbal / bright freshness (0–5): cilantro, fresh pudina mint, lime zest. */
+  /** Herbal / bright freshness (0–5): cilantro, crisp cucumber, fresh pudina mint, lime zest. */
   readonly freshness: number;
-  /** Natural sweetness (0–5): khejur gur date molasses. */
+  /** Natural sweetness (0–5): sweet doi, khejur gur date molasses, sweet chutney. */
   readonly sweetness: number;
-  /** Savory depth & body (0–5): grated dim egg, raw mustard oil, bhaja masala. */
+  /** Savory depth & body (0–5): chilled sweet doi, grated dim egg, sev crunch, bhaja masala. */
   readonly richness: number;
 }
 
-export type IngredientPrepTarget = 'base' | 'shell' | 'katori';
+export type IngredientPrepTarget = 'base' | 'shell' | 'katori' | 'platter';
 
 export type SupportedDishType = 'classic_fuchka' | 'doi_fuchka' | 'chotpoti';
 
-export type UnlockTriggerType = 'day' | 'recipe' | 'story' | 'festival';
+export type UnlockTriggerType = 'day' | 'dish' | 'recipe' | 'story' | 'festival';
 
 export interface ShopUnlockRequirement {
   readonly type: UnlockTriggerType;
   readonly minDay?: number;
+  readonly requiresDish?: 'doi_fuchka';
   readonly label: string;
 }
 
@@ -195,6 +197,10 @@ export interface ShopIngredientDefinition {
   readonly flavourProfile?: FlavourProfile;
   /** Signature recipe unlocked in the Recipe Book when this ingredient is owned. */
   readonly recipeUnlockName?: string;
+  /** Optional major menu dish permanently unlocked when purchasing this item. */
+  readonly unlocksDish?: 'doi_fuchka';
+  /** Optional companion ingredients auto-granted together with this unlock (e.g. chutney with Sweet Doi). */
+  readonly bundledIngredients?: readonly PlayableIngredientId[];
   readonly unlockRequirement?: ShopUnlockRequirement;
   readonly storyLockNote?: string;
 }

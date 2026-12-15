@@ -25,15 +25,32 @@ import type {
   UpgradeId,
 } from './shopTypes';
 
+export function isDoiFuchkaUnlocked(
+  unlockedIngredients: readonly PlayableIngredientId[],
+): boolean {
+  return unlockedIngredients.includes('sweet_yogurt');
+}
+
 export function isUnlockRequirementMet(
   requirement: ShopUnlockRequirement | undefined,
   dayNumber: number,
+  unlockedIngredients?: readonly PlayableIngredientId[],
 ): boolean {
   if (!requirement) {
     return true;
   }
   if (requirement.type === 'day') {
     return dayNumber >= (requirement.minDay ?? 1);
+  }
+  if (requirement.type === 'dish') {
+    const dayMet = dayNumber >= (requirement.minDay ?? 1);
+    if (!dayMet) {
+      return false;
+    }
+    if (requirement.requiresDish === 'doi_fuchka') {
+      return isDoiFuchkaUnlocked(unlockedIngredients ?? []);
+    }
+    return false;
   }
   // Future recipe/story/festival gates remain locked until explicitly enabled
   return false;
@@ -164,7 +181,13 @@ export function purchaseIngredient(
     };
   }
 
-  if (!isUnlockRequirementMet(def.unlockRequirement, dayNumber)) {
+  if (
+    !isUnlockRequirementMet(
+      def.unlockRequirement,
+      dayNumber,
+      shopProgress.unlockedIngredients,
+    )
+  ) {
     return {
       ok: false,
       reason: 'locked',
@@ -196,22 +219,35 @@ export function purchaseIngredient(
   }
 
   const nextMoney = roundCurrency(money - def.unlockCost);
+  const nextUnlocked = new Set<PlayableIngredientId>(shopProgress.unlockedIngredients);
+  nextUnlocked.add(playableId);
+  if (def.bundledIngredients) {
+    for (const bundled of def.bundledIngredients) {
+      nextUnlocked.add(bundled);
+    }
+  }
   const nextProgress: ShopProgressState = {
     ...shopProgress,
-    unlockedIngredients: [...shopProgress.unlockedIngredients, playableId],
+    unlockedIngredients: Array.from(nextUnlocked),
     transactions: appendTransaction(shopProgress.transactions, {
       id: `ing_${playableId}_d${dayNumber}`,
       dayNumber,
       category: 'ingredient',
       itemId: playableId,
-      label: `Unlocked ${def.name}`,
+      label:
+        def.unlocksDish === 'doi_fuchka'
+          ? 'Unlocked Doi Fuchka Menu'
+          : `Unlocked ${def.name}`,
       amount: def.unlockCost,
     }),
   };
 
   return {
     ok: true,
-    message: `${def.name} unlocked for tomorrow's kitchen!`,
+    message:
+      def.unlocksDish === 'doi_fuchka'
+        ? 'Doi Fuchka Menu unlocked! Sweet Doi & Tamarind Chutney are ready for service!'
+        : `${def.name} unlocked for tomorrow's kitchen!`,
     money: nextMoney,
     shopProgress: nextProgress,
   };

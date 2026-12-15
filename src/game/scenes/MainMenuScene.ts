@@ -27,6 +27,7 @@ import {
 import { loadStandaloneSettings, type UserSettings } from '../state/userSettings';
 import type { RestaurantState } from '../types';
 import { MyPadOverlay } from '../ui/MyPadOverlay';
+import { RecipeBookOverlay } from '../ui/RecipeBookOverlay';
 import { SettingsOverlay } from '../ui/SettingsOverlay';
 import { configureLogicalCamera } from '../utils/camera';
 import { syncDomGameState } from '../utils/domState';
@@ -64,6 +65,7 @@ export class MainMenuScene extends Phaser.Scene {
   private mypadBadgeGroup?: Phaser.GameObjects.Container;
   private mypadBadgeText?: Phaser.GameObjects.Text;
   private mypadOverlay?: MyPadOverlay;
+  private recipeBookOverlay?: RecipeBookOverlay;
   private settingsOverlay?: SettingsOverlay;
 
   public constructor() {
@@ -111,7 +113,7 @@ export class MainMenuScene extends Phaser.Scene {
     this.buildBottomLeftDock();
     this.buildOpenShopButton();
 
-    // Live interactive MyPad & Settings overlays accessible directly from Home
+    // Live interactive MyPad, Recipe Book & Settings overlays accessible directly from Home
     this.mypadOverlay = new MyPadOverlay(this, {
       onClose: () => {
         this.mypadOverlay?.hide();
@@ -120,6 +122,16 @@ export class MainMenuScene extends Phaser.Scene {
       onClaimAchievement: (achId) =>
         this.handleHomeMyPadAction({ type: 'CLAIM_ACHIEVEMENT', achievementId: achId }),
       onMarkAppSeen: (app) => this.handleHomeMyPadSeen(app),
+      onOpenRecipeBook: () => {
+        this.mypadOverlay?.hide();
+        this.recipeBookOverlay?.show(this.homeState);
+      },
+    });
+
+    this.recipeBookOverlay = new RecipeBookOverlay(this, {
+      onClose: () => {
+        this.recipeBookOverlay?.hide();
+      },
     });
 
     this.settingsOverlay = new SettingsOverlay(
@@ -148,20 +160,27 @@ export class MainMenuScene extends Phaser.Scene {
     this.input.keyboard?.on('keydown-ENTER', this.handleKeyboardStart, this);
     this.input.keyboard?.on('keydown-SPACE', this.handleKeyboardStart, this);
     this.input.keyboard?.on('keydown-M', this.handleKeyboardMyPad, this);
+    this.input.keyboard?.on('keydown-R', this.handleKeyboardRecipeBook, this);
     this.input.keyboard?.on('keydown-ESC', this.handleKeyboardEscape, this);
 
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.input.keyboard?.off('keydown-ENTER', this.handleKeyboardStart, this);
       this.input.keyboard?.off('keydown-SPACE', this.handleKeyboardStart, this);
       this.input.keyboard?.off('keydown-M', this.handleKeyboardMyPad, this);
+      this.input.keyboard?.off('keydown-R', this.handleKeyboardRecipeBook, this);
       this.input.keyboard?.off('keydown-ESC', this.handleKeyboardEscape, this);
       this.mypadOverlay?.destroy();
+      this.recipeBookOverlay?.destroy();
       this.settingsOverlay?.destroy();
     });
   }
 
   private handleKeyboardStart(): void {
-    if (this.mypadOverlay?.isVisible() || this.settingsOverlay?.isVisible()) {
+    if (
+      this.mypadOverlay?.isVisible() ||
+      this.recipeBookOverlay?.isVisible() ||
+      this.settingsOverlay?.isVisible()
+    ) {
       return;
     }
     this.startGame();
@@ -171,6 +190,9 @@ export class MainMenuScene extends Phaser.Scene {
     if (this.settingsOverlay?.isVisible()) {
       return;
     }
+    if (this.recipeBookOverlay?.isVisible()) {
+      this.recipeBookOverlay.hide();
+    }
     if (this.mypadOverlay?.isVisible()) {
       this.mypadOverlay.hide();
     } else {
@@ -179,7 +201,26 @@ export class MainMenuScene extends Phaser.Scene {
     }
   }
 
+  private handleKeyboardRecipeBook(): void {
+    if (this.settingsOverlay?.isVisible()) {
+      return;
+    }
+    if (this.mypadOverlay?.isVisible()) {
+      this.mypadOverlay.hide();
+    }
+    if (this.recipeBookOverlay?.isVisible()) {
+      this.recipeBookOverlay.hide();
+    } else {
+      uiSound.playTap();
+      this.recipeBookOverlay?.show(this.homeState);
+    }
+  }
+
   private handleKeyboardEscape(): void {
+    if (this.recipeBookOverlay?.isVisible()) {
+      this.recipeBookOverlay.hide();
+      return;
+    }
     if (this.settingsOverlay?.isVisible()) {
       this.settingsOverlay.hide();
       return;

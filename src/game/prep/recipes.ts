@@ -1,10 +1,14 @@
 import type { FuchkaRecipeId } from './recipeCatalog';
 
-export type DishType = 'classic_fuchka';
+export type DishType = 'classic_fuchka' | 'doi_fuchka';
 
 export type SpicePreference = 'mild' | 'medium' | 'spicy';
 
 export type TokPreference = 'regular' | 'extra';
+
+export type DoiPreference = 'regular' | 'extra';
+
+export type ChutneyPreference = 'regular' | 'extra';
 
 export interface FuchkaOrderSpec {
   readonly dish: DishType;
@@ -22,11 +26,20 @@ export interface FuchkaOrderSpec {
   readonly includeLime?: boolean;
   readonly includeMint?: boolean;
   readonly includeKhejurGur?: boolean;
+  // Task 013: Doi Fuchka platter order parameters
+  readonly doiLevel?: DoiPreference;
+  readonly chutneyLevel?: ChutneyPreference;
+  readonly includeSev?: boolean;
+  readonly includeCucumber?: boolean;
 }
 
 export interface OrderTicketLine {
   readonly label: string;
   readonly value: string;
+}
+
+export function formatDishLabel(dish: DishType): string {
+  return dish === 'doi_fuchka' ? 'Doi Fuchka' : 'Classic Fuchka';
 }
 
 export function formatSpiceLabel(spice: SpicePreference): string {
@@ -44,7 +57,40 @@ export function formatTokLabel(tok: TokPreference): string {
   return tok === 'extra' ? 'Extra Tangy (2×)' : 'Regular (1×)';
 }
 
+export function formatDoiLabel(doi: DoiPreference): string {
+  return doi === 'extra' ? 'Extra Doi (2×)' : 'Sweet Doi (1×)';
+}
+
+export function formatChutneyLabel(chutney: ChutneyPreference): string {
+  return chutney === 'extra' ? 'Extra Chutney (2×)' : 'Tamarind (1×)';
+}
+
 export function getOrderTicketLines(spec: FuchkaOrderSpec): readonly OrderTicketLine[] {
+  if (spec.dish === 'doi_fuchka') {
+    const lines: OrderTicketLine[] = [
+      { label: 'Shells', value: `${spec.pieceCount} Crispy` },
+      { label: 'Filling', value: 'Aloo & Chola' },
+      { label: 'Sweet Doi', value: formatDoiLabel(spec.doiLevel ?? 'regular') },
+      { label: 'Chutney', value: formatChutneyLabel(spec.chutneyLevel ?? 'regular') },
+      { label: 'Onions', value: spec.includeOnion ? 'Yes' : 'None' },
+      { label: 'Cilantro', value: spec.includeCilantro ? 'Yes' : 'None' },
+      { label: 'Spice', value: formatSpiceLabel(spec.spiceLevel) },
+    ];
+    if (spec.includeSev) {
+      lines.push({ label: 'Topping', value: 'Crunchy Sev' });
+    }
+    if (spec.includeCucumber) {
+      lines.push({ label: 'Fresh', value: 'Crisp Cucumber' });
+    }
+    if (spec.includeBhajaMasala) {
+      lines.push({ label: 'Masala', value: 'Bhaja Masala' });
+    }
+    if (spec.includeBlackSalt) {
+      lines.push({ label: 'Salt', value: 'Bit Lobon' });
+    }
+    return lines;
+  }
+
   const lines: OrderTicketLine[] = [
     { label: 'Shells', value: `${spec.pieceCount} Crispy` },
     { label: 'Filling', value: 'Aloo & Chola' },
@@ -79,3 +125,4 @@ export function getOrderTicketLines(spec: FuchkaOrderSpec): readonly OrderTicket
   }
   return lines;
 }
+

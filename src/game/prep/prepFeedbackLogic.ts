@@ -1,7 +1,7 @@
 import type { CustomerPersonalityId } from '../customers/customerPersonalities';
 import type { CustomerEntranceStyle } from '../customers/customerTypes';
 import type { PrepToolId } from './ingredients';
-import type { GarnishType, PlateState } from './prepState';
+import { getPlateDishType, type GarnishType, type PlateState } from './prepState';
 import type { OrderEvaluationTier } from './recipeEvaluator';
 import type { FuchkaOrderSpec, SpicePreference } from './recipes';
 
@@ -102,6 +102,7 @@ export interface ValidPrepTargets {
   readonly validSlotIndices: readonly number[];
   readonly katoriValid: boolean;
   readonly plateMatValid: boolean;
+  readonly platterValid?: boolean;
 }
 
 export function getValidPrepTargets(
@@ -113,8 +114,11 @@ export function getValidPrepTargets(
       validSlotIndices: [],
       katoriValid: false,
       plateMatValid: toolId === 'plate',
+      platterValid: false,
     };
   }
+
+  const isDoiPlatter = getPlateDishType(plate) === 'doi_fuchka';
 
   if (toolId === null) {
     // Bare hands can tap whole shells to crack them open
@@ -128,11 +132,100 @@ export function getValidPrepTargets(
       validSlotIndices: crackable,
       katoriValid: false,
       plateMatValid: false,
+      platterValid: false,
     };
   }
 
   if (toolId === 'plate') {
-    return { validSlotIndices: [], katoriValid: false, plateMatValid: false };
+    return {
+      validSlotIndices: [],
+      katoriValid: false,
+      plateMatValid: false,
+      platterValid: false,
+    };
+  }
+
+  // Doi Fuchka platter-wide sauce & finishing tools
+  if (isDoiPlatter) {
+    if (toolId === 'shells' || toolId === 'aloo_chola') {
+      const validSlotIndices: number[] = [];
+      for (const slot of plate.slots) {
+        if (toolId === 'shells' && slot.stage === 'empty') {
+          validSlotIndices.push(slot.index);
+        } else if (toolId === 'aloo_chola' && slot.stage === 'cracked') {
+          validSlotIndices.push(slot.index);
+        }
+      }
+      return {
+        validSlotIndices,
+        katoriValid: false,
+        plateMatValid: false,
+        platterValid: false,
+      };
+    }
+
+    const placed = plate.slots.filter((s) => s.stage !== 'empty').length;
+    const filled = plate.slots.filter((s) => s.stage === 'filled').length;
+    const allFilled = placed > 0 && filled === placed;
+    const doiLevel = plate.doiLevel ?? 0;
+    const chutneyLevel = plate.chutneyLevel ?? 0;
+    const toppings = plate.platterToppings ?? {};
+
+    if (toolId === 'sweet_yogurt') {
+      return {
+        validSlotIndices: [],
+        katoriValid: false,
+        plateMatValid: false,
+        platterValid: allFilled && doiLevel < 2,
+      };
+    }
+
+    if (toolId === 'tamarind_chutney') {
+      return {
+        validSlotIndices: [],
+        katoriValid: false,
+        plateMatValid: false,
+        platterValid: doiLevel >= 1 && chutneyLevel < 2,
+      };
+    }
+
+    if (doiLevel >= 1) {
+      let valid = false;
+      if (toolId === 'sev_bhujia') valid = !toppings.hasSev;
+      else if (toolId === 'crisp_cucumber') valid = !toppings.hasCucumber;
+      else if (toolId === 'onion') valid = !toppings.hasOnion;
+      else if (toolId === 'cilantro') valid = !toppings.hasCilantro;
+      else if (toolId === 'chili') valid = (toppings.chiliLevel ?? 0) < 2;
+      else if (toolId === 'bhaja_masala') valid = !toppings.hasBhajaMasala;
+      else if (toolId === 'black_salt') valid = !toppings.hasBlackSalt;
+      return {
+        validSlotIndices: [],
+        katoriValid: false,
+        plateMatValid: false,
+        platterValid: valid,
+      };
+    }
+
+    return {
+      validSlotIndices: [],
+      katoriValid: false,
+      plateMatValid: false,
+      platterValid: false,
+    };
+  }
+
+  if (
+    toolId === 'sweet_yogurt' ||
+    toolId === 'tamarind_chutney' ||
+    toolId === 'sev_bhujia' ||
+    toolId === 'crisp_cucumber'
+  ) {
+    return {
+      validSlotIndices: [],
+      katoriValid: false,
+      plateMatValid: false,
+      platterValid: false,
+    };
   }
 
   if (toolId === 'tamarind_tok') {
@@ -140,6 +233,7 @@ export function getValidPrepTargets(
       validSlotIndices: [],
       katoriValid: plate.tokLevel < 2,
       plateMatValid: false,
+      platterValid: false,
     };
   }
 
@@ -155,6 +249,7 @@ export function getValidPrepTargets(
       validSlotIndices: [],
       katoriValid: plate.tokLevel >= 1 && !alreadyAdded,
       plateMatValid: false,
+      platterValid: false,
     };
   }
 
@@ -179,6 +274,7 @@ export function getValidPrepTargets(
     validSlotIndices,
     katoriValid: false,
     plateMatValid: false,
+    platterValid: false,
   };
 }
 
@@ -237,6 +333,118 @@ export function getOrderTicketProgress(
   const hasAnyFilled = filled.length > 0;
   const allPlacedFilled =
     placed.length === spec.pieceCount && filled.length === spec.pieceCount;
+  const plateDish = getPlateDishType(plate);
+
+  if (spec.dish === 'doi_fuchka') {
+    const statuses: TicketRowStatus[] = [];
+    const isCorrectDish = plate.hasPlate && plateDish === 'doi_fuchka';
+
+    // Row 0: Shells
+    if (!plate.hasPlate || placed.length === 0) {
+      statuses.push('pending');
+    } else if (placed.length === spec.pieceCount) {
+      statuses.push('met');
+    } else if (placed.length > spec.pieceCount) {
+      statuses.push('mismatch');
+    } else {
+      statuses.push('pending');
+    }
+
+    // Row 1: Filling
+    statuses.push(allPlacedFilled ? 'met' : 'pending');
+
+    // Row 2: Sweet Doi
+    const targetDoi = spec.doiLevel === 'extra' ? 2 : 1;
+    const actualDoi = plate.doiLevel ?? 0;
+    if (actualDoi === 0) {
+      statuses.push('pending');
+    } else if (actualDoi === targetDoi) {
+      statuses.push('met');
+    } else if (actualDoi > targetDoi) {
+      statuses.push('mismatch');
+    } else {
+      statuses.push('pending');
+    }
+
+    // Row 3: Tamarind Chutney
+    const targetChutney = spec.chutneyLevel === 'extra' ? 2 : 1;
+    const actualChutney = plate.chutneyLevel ?? 0;
+    if (actualChutney === 0) {
+      statuses.push('pending');
+    } else if (actualChutney === targetChutney) {
+      statuses.push('met');
+    } else if (actualChutney > targetChutney) {
+      statuses.push('mismatch');
+    } else {
+      statuses.push('pending');
+    }
+
+    const toppings = plate.platterToppings ?? {};
+    const doiReady = actualDoi >= 1;
+
+    // Row 4: Onions
+    if (!doiReady) {
+      statuses.push('pending');
+    } else if (spec.includeOnion) {
+      statuses.push(toppings.hasOnion ? 'met' : 'pending');
+    } else {
+      statuses.push(toppings.hasOnion ? 'mismatch' : 'met');
+    }
+
+    // Row 5: Cilantro
+    if (!doiReady) {
+      statuses.push('pending');
+    } else if (spec.includeCilantro) {
+      statuses.push(toppings.hasCilantro ? 'met' : 'pending');
+    } else {
+      statuses.push(toppings.hasCilantro ? 'mismatch' : 'met');
+    }
+
+    // Row 6: Spice
+    const targetChili = expectedChiliForSpice(spec.spiceLevel);
+    const actualChili = toppings.chiliLevel ?? 0;
+    if (!doiReady) {
+      statuses.push('pending');
+    } else if (actualChili > targetChili) {
+      statuses.push('mismatch');
+    } else if (actualChili === targetChili) {
+      statuses.push('met');
+    } else {
+      statuses.push('pending');
+    }
+
+    // Optional rows (must match exact order in getOrderTicketLines)
+    if (spec.includeSev) {
+      statuses.push(doiReady && toppings.hasSev ? 'met' : 'pending');
+    }
+    if (spec.includeCucumber) {
+      statuses.push(doiReady && toppings.hasCucumber ? 'met' : 'pending');
+    }
+    if (spec.includeBhajaMasala) {
+      statuses.push(doiReady && toppings.hasBhajaMasala ? 'met' : 'pending');
+    }
+    if (spec.includeBlackSalt) {
+      statuses.push(doiReady && toppings.hasBlackSalt ? 'met' : 'pending');
+    }
+
+    const hasUnrequestedExtras =
+      (!spec.includeSev && Boolean(toppings.hasSev)) ||
+      (!spec.includeCucumber && Boolean(toppings.hasCucumber)) ||
+      (!spec.includeBhajaMasala && Boolean(toppings.hasBhajaMasala)) ||
+      (!spec.includeBlackSalt && Boolean(toppings.hasBlackSalt)) ||
+      plate.tokLevel > 0;
+
+    const allRequirementsMet =
+      isCorrectDish &&
+      !hasUnrequestedExtras &&
+      statuses.length > 0 &&
+      statuses.every((status) => status === 'met');
+
+    return {
+      rowStatuses: statuses,
+      allRequirementsMet,
+    };
+  }
 
   const statuses: TicketRowStatus[] = [];
 
@@ -369,6 +577,7 @@ export function getOrderTicketProgress(
 
   const allRequirementsMet =
     plate.hasPlate &&
+    plateDish === 'classic_fuchka' &&
     !hasUnrequestedExtras &&
     statuses.length > 0 &&
     statuses.every((status) => status === 'met');

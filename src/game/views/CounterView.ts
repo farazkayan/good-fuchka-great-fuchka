@@ -41,6 +41,7 @@ export interface CounterViewCallbacks {
   onPlateHandedOver: () => void;
   onPauseAction?: () => void;
   onMyPadAction?: () => void;
+  onRecipeBookAction?: () => void;
 }
 
 const PLATE_REST_X = 574;
@@ -117,6 +118,7 @@ export class CounterView {
       0,
       () => this.callbacks.onPauseAction?.(),
       () => this.callbacks.onMyPadAction?.(),
+      () => this.callbacks.onRecipeBookAction?.(),
     );
 
     // Position customer naturally on the left third, waist tucked cleanly behind the foreground counter slab

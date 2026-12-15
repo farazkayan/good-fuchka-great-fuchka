@@ -14,9 +14,13 @@ export type PrepToolId =
   | 'lime'
   | 'fresh_mint'
   | 'khejur_gur'
-  | 'naga_chili';
+  | 'naga_chili'
+  | 'sweet_yogurt'
+  | 'tamarind_chutney'
+  | 'sev_bhujia'
+  | 'crisp_cucumber';
 
-export type PantryCategory = 'spices' | 'toppings' | 'tok';
+export type PantryCategory = 'spices' | 'toppings' | 'tok' | 'doi';
 
 export interface PrepIngredientDefinition {
   readonly id: PrepToolId;
@@ -30,7 +34,7 @@ export interface PrepIngredientDefinition {
   readonly binScale: number;
   readonly requiresUnlock?: boolean;
   readonly pantryCategory?: PantryCategory;
-  readonly prepTarget?: 'base' | 'shell' | 'katori';
+  readonly prepTarget?: 'base' | 'shell' | 'katori' | 'platter';
 }
 
 /**
@@ -112,6 +116,24 @@ export const PREP_INGREDIENTS: readonly PrepIngredientDefinition[] = [
 ];
 
 /**
+ * Primary Sweet Doi pot shown on the upper prep rail (replacing Tamarind Tok)
+ * whenever the active station mode is Doi Fuchka.
+ */
+export const DOI_UPPER_TOOL: PrepIngredientDefinition = {
+  id: 'sweet_yogurt',
+  label: 'Sweet Doi',
+  hint: 'Spoon chilled sweet yogurt over filled shells · 1× Regular · 2× Extra Doi',
+  binTextureKey: ASSET_KEYS.SHOP_INGREDIENT_SWEET_DOI,
+  dragTextureKey: ASSET_KEYS.SHOP_INGREDIENT_SWEET_DOI,
+  dragScale: 0.34,
+  railX: 1084,
+  railY: 168,
+  binScale: 0.44,
+  requiresUnlock: true,
+  prepTarget: 'platter',
+};
+
+/**
  * Unlockable Bengali specialty ingredients arranged in the lower-right Specialty Pantry Tray
  * ONLY once purchased in the After-Hours Ingredients shop.
  */
@@ -119,7 +141,7 @@ export const UNLOCKABLE_PREP_INGREDIENTS: readonly PrepIngredientDefinition[] = 
   {
     id: 'bhaja_masala',
     label: 'Bhaja Masala',
-    hint: 'Sprinkle house-roasted cumin & spice blend onto filled shells',
+    hint: 'Sprinkle house-roasted cumin & spice blend onto filled fuchka',
     binTextureKey: ASSET_KEYS.SHOP_INGREDIENT_BHAJA_MASALA,
     dragTextureKey: ASSET_KEYS.SHOP_INGREDIENT_BHAJA_MASALA,
     dragScale: 0.25,
@@ -133,7 +155,7 @@ export const UNLOCKABLE_PREP_INGREDIENTS: readonly PrepIngredientDefinition[] = 
   {
     id: 'black_salt',
     label: 'Bit Lobon',
-    hint: 'Add an aromatic pinch of rose-pink black salt onto filled shells',
+    hint: 'Add an aromatic pinch of rose-pink black salt onto filled fuchka',
     binTextureKey: ASSET_KEYS.SHOP_INGREDIENT_BLACK_SALT,
     dragTextureKey: ASSET_KEYS.SHOP_INGREDIENT_BLACK_SALT,
     dragScale: 0.25,
@@ -228,10 +250,53 @@ export const UNLOCKABLE_PREP_INGREDIENTS: readonly PrepIngredientDefinition[] = 
     pantryCategory: 'tok',
     prepTarget: 'katori',
   },
+  {
+    id: 'tamarind_chutney',
+    label: 'Chutney',
+    hint: 'Drizzle glossy Tamarind Chutney over Sweet Doi · 1× Regular · 2× Extra',
+    binTextureKey: ASSET_KEYS.SHOP_INGREDIENT_TAMARIND_CHUTNEY,
+    dragTextureKey: ASSET_KEYS.SHOP_INGREDIENT_TAMARIND_CHUTNEY,
+    dragScale: 0.24,
+    railX: 918,
+    railY: 582,
+    binScale: 0.26,
+    requiresUnlock: true,
+    pantryCategory: 'doi',
+    prepTarget: 'platter',
+  },
+  {
+    id: 'sev_bhujia',
+    label: 'Crunchy Sev',
+    hint: 'Sprinkle crispy golden sev strands over the coated Doi platter',
+    binTextureKey: ASSET_KEYS.SHOP_INGREDIENT_SEV_BHUJIA,
+    dragTextureKey: ASSET_KEYS.SHOP_INGREDIENT_SEV_BHUJIA,
+    dragScale: 0.24,
+    railX: 1052,
+    railY: 582,
+    binScale: 0.26,
+    requiresUnlock: true,
+    pantryCategory: 'doi',
+    prepTarget: 'platter',
+  },
+  {
+    id: 'crisp_cucumber',
+    label: 'Cucumber',
+    hint: 'Scatter fresh crisp diced cucumber cubes over the Doi platter',
+    binTextureKey: ASSET_KEYS.SHOP_INGREDIENT_CRISP_CUCUMBER,
+    dragTextureKey: ASSET_KEYS.SHOP_INGREDIENT_CRISP_CUCUMBER,
+    dragScale: 0.24,
+    railX: 1186,
+    railY: 582,
+    binScale: 0.26,
+    requiresUnlock: true,
+    pantryCategory: 'doi',
+    prepTarget: 'platter',
+  },
 ];
 
 export const ALL_PREP_INGREDIENTS: readonly PrepIngredientDefinition[] = [
   ...PREP_INGREDIENTS,
+  DOI_UPPER_TOOL,
   ...UNLOCKABLE_PREP_INGREDIENTS,
 ];
 
@@ -243,6 +308,21 @@ export function getIngredientById(id: PrepToolId): PrepIngredientDefinition {
   return found;
 }
 
-export function isTokAdditionTool(id: PrepToolId | null): id is 'lime' | 'fresh_mint' | 'khejur_gur' {
+export function isTokAdditionTool(
+  id: PrepToolId | null,
+): id is 'lime' | 'fresh_mint' | 'khejur_gur' {
   return id === 'lime' || id === 'fresh_mint' || id === 'khejur_gur';
 }
+
+export function isDoiSauceTool(
+  id: PrepToolId | null,
+): id is 'sweet_yogurt' | 'tamarind_chutney' {
+  return id === 'sweet_yogurt' || id === 'tamarind_chutney';
+}
+
+export function isDoiPlatterToppingTool(
+  id: PrepToolId | null,
+): id is 'sev_bhujia' | 'crisp_cucumber' {
+  return id === 'sev_bhujia' || id === 'crisp_cucumber';
+}
+

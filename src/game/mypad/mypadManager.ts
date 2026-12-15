@@ -37,6 +37,8 @@ export function createInitialMyPadProgress(
       totalPerfectOrders: 0,
       totalTipsEarned: 0,
       totalRevenueEarned: 0,
+      totalDoiFuchkaServed: 0,
+      totalDoiFuchkaPerfect: 0,
     },
     completedAchievementDays: {},
     claimedAchievementIds: [],
@@ -119,6 +121,7 @@ export function recordCompletedOrderInMyPad(params: {
     ? base.reviews
     : [...base.reviews, review].slice(-60);
 
+  const isDoiOrder = order.spec.dish === 'doi_fuchka';
   const nextLifetime = hasExisting
     ? base.lifetimeStats
     : {
@@ -133,6 +136,11 @@ export function recordCompletedOrderInMyPad(params: {
         totalRevenueEarned: roundCurrency(
           base.lifetimeStats.totalRevenueEarned + evaluation.salesAmount,
         ),
+        totalDoiFuchkaServed:
+          (base.lifetimeStats.totalDoiFuchkaServed ?? 0) + (isDoiOrder ? 1 : 0),
+        totalDoiFuchkaPerfect:
+          (base.lifetimeStats.totalDoiFuchkaPerfect ?? 0) +
+          (isDoiOrder && evaluation.tier === 'perfect' ? 1 : 0),
       };
 
   const nextGoals = evaluateDailyGoalsProgress(base.dailyGoals, dailyStats);
@@ -365,6 +373,16 @@ export function sanitizeMyPadProgress(
       typeof rawLife?.totalRevenueEarned === 'number' &&
       Number.isFinite(rawLife.totalRevenueEarned)
         ? roundCurrency(Math.max(0, rawLife.totalRevenueEarned))
+        : 0,
+    totalDoiFuchkaServed:
+      typeof rawLife?.totalDoiFuchkaServed === 'number' &&
+      Number.isFinite(rawLife.totalDoiFuchkaServed)
+        ? Math.max(0, Math.floor(rawLife.totalDoiFuchkaServed))
+        : 0,
+    totalDoiFuchkaPerfect:
+      typeof rawLife?.totalDoiFuchkaPerfect === 'number' &&
+      Number.isFinite(rawLife.totalDoiFuchkaPerfect)
+        ? Math.max(0, Math.floor(rawLife.totalDoiFuchkaPerfect))
         : 0,
   };
 

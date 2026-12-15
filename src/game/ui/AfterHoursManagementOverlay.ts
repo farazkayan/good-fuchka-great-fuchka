@@ -54,6 +54,7 @@ export interface AfterHoursShopCallbacks {
   readonly onEquipDecoration: (decorationId: DecorationId) => void;
   readonly onRepairEquipment: (equipmentId: EquipmentId) => void;
   readonly onStartNextDay: () => void;
+  readonly onOpenRecipeBook?: () => void;
 }
 
 // Cozy twilight & Bengali storybook palette aligned with Good Fuchka, Great Fuchka
@@ -210,8 +211,8 @@ export class AfterHoursManagementOverlay {
       })
       .setOrigin(0.5);
 
-    // 4. Top-Right Authoritative Taka Balance Plaque
-    const balX = GAME_WIDTH - 242;
+    // 4. Top-Right Authoritative Taka Balance Plaque + Illustrated Recipe Book Button
+    const balX = GAME_WIDTH - 310;
     const rightPlaque = this.drawNightPlaque(0, 0, 218, 56);
     const cashIcon = scene.add
       .image(20, 28, ASSET_KEYS.HUD_ICON_CASH)
@@ -232,6 +233,38 @@ export class AfterHoursManagementOverlay {
       cashIcon,
       this.balanceText,
     ]);
+
+    const bookBtnX = GAME_WIDTH - 80;
+    const bookPlaque = this.drawNightPlaque(0, 0, 56, 56);
+    const bookArt = scene.add.graphics();
+    bookArt.fillStyle(0xb85549, 1);
+    bookArt.fillRoundedRect(10, 14, 36, 28, 4);
+    bookArt.lineStyle(1.8, NIGHT_PLAQUE_BORDER, 1);
+    bookArt.strokeRoundedRect(10, 14, 36, 28, 4);
+    bookArt.fillStyle(0xfff9ee, 1);
+    bookArt.fillRoundedRect(13, 16, 15, 24, 2);
+    bookArt.fillRoundedRect(28, 16, 15, 24, 2);
+    bookArt.lineStyle(1.6, COLORS.PLUM_INK, 0.9);
+    bookArt.lineBetween(28, 16, 28, 40);
+    bookArt.fillStyle(0xe86d5a, 1);
+    bookArt.fillRect(15, 19, 10, 3);
+    bookArt.fillStyle(0xf2bd52, 1);
+    bookArt.fillCircle(35, 26, 4.4);
+    const bookHit = scene.add
+      .zone(28, 28, 56, 56)
+      .setOrigin(0.5)
+      .setInteractive({ useHandCursor: true });
+    const recipeBookBtn = scene.add.container(bookBtnX, 14, [
+      bookPlaque,
+      bookArt,
+      bookHit,
+    ]);
+    bookHit.on('pointerover', () => recipeBookBtn.setScale(1.04));
+    bookHit.on('pointerout', () => recipeBookBtn.setScale(1));
+    bookHit.on('pointerup', () => {
+      uiSound.playTap();
+      this.callbacks.onOpenRecipeBook?.();
+    });
 
     // 5. Full-Width Horizontal Illustrated Shop Tray (GPGP-inspired composition)
     const trayBg = scene.add.graphics();
@@ -332,6 +365,7 @@ export class AfterHoursManagementOverlay {
       miniEmblem,
       shopTitle,
       this.balancePlaqueGroup,
+      recipeBookBtn,
       trayBg,
       this.contentContainer,
       this.navContainer, // above content so active-tab notch overlaps cleanly into shelf
@@ -1178,6 +1212,7 @@ export class AfterHoursManagementOverlay {
           const reqMet = isUnlockRequirementMet(
             item.unlockRequirement,
             state.dayNumber,
+            state.shopProgress.unlockedIngredients,
           );
           if (!unlocked && reqMet) return 0;
           if (!unlocked && !reqMet) return 1;
@@ -1234,8 +1269,16 @@ export class AfterHoursManagementOverlay {
       def.id as never,
     );
     const isLocked =
-      !isUnlocked && !isUnlockRequirementMet(def.unlockRequirement, state.dayNumber);
-    const canAfford = !isUnlocked && !isLocked && state.money >= def.unlockCost;
+      !isUnlocked &&
+      !isUnlockRequirementMet(
+        def.unlockRequirement,
+        state.dayNumber,
+        state.shopProgress.unlockedIngredients,
+      );
+    const isBundledWithDoi =
+      def.id === 'tamarind_chutney' && def.unlockCost === 0;
+    const canAfford =
+      !isUnlocked && !isLocked && !isBundledWithDoi && state.money >= def.unlockCost;
     const artH = 148;
     const ribbonH = 40;
 
@@ -1260,18 +1303,30 @@ export class AfterHoursManagementOverlay {
     g.strokeRoundedRect(x, y, w, h, 10);
     this.contentContainer.add(g);
 
-    // Top-right corner tag: DAY X / +৳bonus / CORE / UNLOCKED
+    // Top-right corner tag: DAY X / DOI DISH / NEW DISH / +৳bonus / CORE / UNLOCKED
+    const req = def.unlockRequirement;
+    const dayNotMet = Boolean(req?.minDay && state.dayNumber < req.minDay);
     const tagText = isLocked
-      ? `DAY ${def.unlockRequirement?.minDay ?? 2}`
+      ? dayNotMet
+        ? `DAY ${req?.minDay ?? 2}`
+        : 'DOI DISH'
       : !isUnlocked
-        ? `+${formatTaka(def.menuBonus)}/order`
+        ? def.unlocksDish === 'doi_fuchka'
+          ? 'NEW DISH'
+          : def.menuBonus > 0
+            ? `+${formatTaka(def.menuBonus)}/order`
+            : 'DOI DISH'
         : def.starterUnlocked
           ? 'CORE'
-          : 'UNLOCKED';
+          : isBundledWithDoi
+            ? 'INCLUDED'
+            : 'UNLOCKED';
     const tagColor = isLocked
       ? 0x8b7274
       : !isUnlocked
-        ? 0xd66b3a
+        ? def.unlocksDish === 'doi_fuchka'
+          ? 0xc95a42
+          : 0xd66b3a
         : def.starterUnlocked
           ? 0x7b5649
           : 0x63984d;
@@ -1356,9 +1411,13 @@ export class AfterHoursManagementOverlay {
     cardNodes.push(usagePill, usageTxt);
     this.contentContainer.add(cardNodes);
 
-    const lockLabel = def.unlockRequirement?.minDay
-      ? `Unlocks Day ${def.unlockRequirement.minDay}`
-      : 'Locked';
+    const lockLabel = isBundledWithDoi
+      ? 'With Doi Fuchka'
+      : dayNotMet && req?.minDay
+        ? `Unlocks Day ${req.minDay}`
+        : req?.requiresDish === 'doi_fuchka'
+          ? 'Needs Doi Fuchka'
+          : 'Locked';
 
     const btn = this.createPriceActionButton({
       x: x + w / 2,
@@ -1367,13 +1426,13 @@ export class AfterHoursManagementOverlay {
       h: 46,
       label: isUnlocked
         ? 'In Kitchen ✓'
-        : isLocked
+        : isLocked || isBundledWithDoi
           ? lockLabel
           : formatTaka(def.unlockCost),
-      showCashIcon: !isUnlocked && !isLocked,
+      showCashIcon: !isUnlocked && !isLocked && !isBundledWithDoi,
       variant: isUnlocked ? 'owned' : canAfford ? 'buy' : 'disabled',
       onClick: () => {
-        if (isUnlocked || isLocked) return;
+        if (isUnlocked || isLocked || isBundledWithDoi) return;
         uiSound.playTap();
         this.callbacks.onPurchaseIngredient(def.id);
       },

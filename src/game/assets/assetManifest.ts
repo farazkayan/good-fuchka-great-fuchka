@@ -119,6 +119,13 @@ export const ASSET_KEYS = {
   SHOP_INGREDIENT_FRESH_MINT: 'shop_ingredient_fresh_mint',
   SHOP_INGREDIENT_KHEJUR_GUR: 'shop_ingredient_khejur_gur',
   SHOP_INGREDIENT_NAGA_CHILI: 'shop_ingredient_naga_chili',
+
+  // Task 013: Doi Fuchka platter & dish-specific ingredients
+  PREP_DOI_PLATTER_BASE: 'prep_doi_platter_base',
+  SHOP_INGREDIENT_SWEET_DOI: 'shop_ingredient_sweet_doi',
+  SHOP_INGREDIENT_TAMARIND_CHUTNEY: 'shop_ingredient_tamarind_chutney',
+  SHOP_INGREDIENT_SEV_BHUJIA: 'shop_ingredient_sev_bhujia',
+  SHOP_INGREDIENT_CRISP_CUCUMBER: 'shop_ingredient_crisp_cucumber',
 } as const;
 
 export type LoadingAssetKey =
@@ -862,6 +869,41 @@ export const IMAGE_ASSET_MANIFEST: readonly ImageAssetEntry[] = [
   {
     key: ASSET_KEYS.SHOP_INGREDIENT_NAGA_CHILI,
     path: '/assets/shop/ingredient_naga_chili.png',
+    group: 'shop',
+    essential: true,
+    category: 'ingredients',
+  },
+  {
+    key: ASSET_KEYS.PREP_DOI_PLATTER_BASE,
+    path: '/assets/prep/doi_platter_base.png',
+    group: 'prep',
+    essential: true,
+    category: 'equipment',
+  },
+  {
+    key: ASSET_KEYS.SHOP_INGREDIENT_SWEET_DOI,
+    path: '/assets/shop/ingredient_sweet_doi.png',
+    group: 'shop',
+    essential: true,
+    category: 'ingredients',
+  },
+  {
+    key: ASSET_KEYS.SHOP_INGREDIENT_TAMARIND_CHUTNEY,
+    path: '/assets/shop/ingredient_tamarind_chutney.png',
+    group: 'shop',
+    essential: true,
+    category: 'ingredients',
+  },
+  {
+    key: ASSET_KEYS.SHOP_INGREDIENT_SEV_BHUJIA,
+    path: '/assets/shop/ingredient_sev_bhujia.png',
+    group: 'shop',
+    essential: true,
+    category: 'ingredients',
+  },
+  {
+    key: ASSET_KEYS.SHOP_INGREDIENT_CRISP_CUCUMBER,
+    path: '/assets/shop/ingredient_crisp_cucumber.png',
     group: 'shop',
     essential: true,
     category: 'ingredients',

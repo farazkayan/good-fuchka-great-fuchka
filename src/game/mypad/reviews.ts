@@ -72,7 +72,33 @@ const SPECIALTY_RECIPE_PERFECT_COMMENTS: Readonly<
     'Glorious Sylheti Naga chili heat! Fragrant, fiery, and still balanced with crisp shells.',
     'Finally a counter that serves genuine Naga Jhal Fuchka—my eyes are watering with joy!',
   ],
+  classic_doi_fuchka: [
+    'Chilled creamy mishti doi paired with glossy tamarind chutney over crisp shells—absolute Dhaka magic!',
+    'That platter of Doi Fuchka was silky, tangy, and stayed crisp right to the very last bite.',
+  ],
+  crunchy_doi_fuchka: [
+    'The golden sev shower over chilled sweet yogurt and tamarind chutney gave every bite an unforgettable crunch!',
+    'Crunchy Doi Fuchka is my new obsession—velvety doi, sweet-tangy chutney, and crackling sev!',
+  ],
+  cucumber_doi_fuchka: [
+    'Cool, crisp diced cucumber over sweet doi and tangy chutney—so bright and refreshing on a warm afternoon!',
+    'The Cucumber Doi Fuchka tasted light, fresh, and wonderfully balanced from corner to corner.',
+  ],
+  spicy_doi_fuchka: [
+    'Cool sweet doi meeting double green chili heat and tamarind chutney—sweet, cool, and fiery all at once!',
+    'Spicy Doi Fuchka hit every single note: chilled yogurt, sharp green chilies, and rich chutney ribbons.',
+  ],
 };
+
+const DOI_GOOD_REVIEW_COMMENTS: readonly string[] = [
+  'Lovely creamy Doi Fuchka platter! Just one tiny topping detail was slightly off.',
+  'Great chilled sweet yogurt and crisp shells—almost a full 5-star Doi Fuchka platter!',
+];
+
+const DOI_NEEDS_WORK_REVIEW_COMMENTS: readonly string[] = [
+  'My Doi Fuchka platter missed a couple of key toppings—hoping next platter is spot-on!',
+  'Love that you added Doi Fuchka to the menu, though please double-check the platter ticket.',
+];
 
 const NEEDS_WORK_REVIEW_COMMENTS: readonly string[] = [
   'The order did not quite match what I asked for—hoping next visit is sharper.',
@@ -112,12 +138,17 @@ export function createCustomerReviewRecord(params: {
       ? SPECIALTY_RECIPE_PERFECT_COMMENTS[recipe.id]
       : undefined;
 
+  const isDoiOrder = order.spec.dish === 'doi_fuchka';
   const pool =
     evaluation.tier === 'perfect'
       ? specialtyPool ?? PERSONALITY_PERFECT_COMMENTS[personalityId]
       : evaluation.tier === 'good'
-        ? GOOD_REVIEW_COMMENTS
-        : NEEDS_WORK_REVIEW_COMMENTS;
+        ? isDoiOrder
+          ? DOI_GOOD_REVIEW_COMMENTS
+          : GOOD_REVIEW_COMMENTS
+        : isDoiOrder
+          ? DOI_NEEDS_WORK_REVIEW_COMMENTS
+          : NEEDS_WORK_REVIEW_COMMENTS;
 
   const idx = Math.abs(dayNumber * 7 + order.id * 3) % pool.length;
   const baseComment = pool[idx] ?? pool[0]!;

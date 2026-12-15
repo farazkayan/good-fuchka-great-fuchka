@@ -173,15 +173,40 @@ function sanitizePlateState(raw: unknown): PlateState {
   const tokLevel =
     candidate.tokLevel === 1 || candidate.tokLevel === 2 ? candidate.tokLevel : 0;
   const rawAdditions = candidate.tokAdditions;
+  const dishType =
+    candidate.dishType === 'doi_fuchka' ? 'doi_fuchka' : 'classic_fuchka';
+  const doiLevel =
+    candidate.doiLevel === 1 || candidate.doiLevel === 2 ? candidate.doiLevel : 0;
+  const chutneyLevel =
+    candidate.chutneyLevel === 1 || candidate.chutneyLevel === 2
+      ? candidate.chutneyLevel
+      : 0;
+  const rawToppings = candidate.platterToppings;
+  const platterChili =
+    rawToppings?.chiliLevel === 1 || rawToppings?.chiliLevel === 2
+      ? rawToppings.chiliLevel
+      : 0;
 
   return {
     hasPlate: Boolean(candidate.hasPlate),
+    dishType,
     slots,
     tokLevel,
     tokAdditions: {
       hasLime: Boolean(rawAdditions?.hasLime),
       hasMint: Boolean(rawAdditions?.hasMint),
       hasKhejurGur: Boolean(rawAdditions?.hasKhejurGur),
+    },
+    doiLevel,
+    chutneyLevel,
+    platterToppings: {
+      hasOnion: Boolean(rawToppings?.hasOnion),
+      hasCilantro: Boolean(rawToppings?.hasCilantro),
+      chiliLevel: platterChili,
+      hasBhajaMasala: Boolean(rawToppings?.hasBhajaMasala),
+      hasBlackSalt: Boolean(rawToppings?.hasBlackSalt),
+      hasSev: Boolean(rawToppings?.hasSev),
+      hasCucumber: Boolean(rawToppings?.hasCucumber),
     },
   };
 }
@@ -376,6 +401,10 @@ export function sanitizeShopProgress(raw: unknown): ShopProgressState {
       }
     }
   }
+  // Ensure Tamarind Chutney is always bundled when Sweet Doi (Doi Fuchka dish) is unlocked
+  if (unlockedSet.has('sweet_yogurt')) {
+    unlockedSet.add('tamarind_chutney');
+  }
 
   // 3. Owned decorations (always include default decorations)
   const ownedSet = new Set<DecorationId>(createInitialOwnedDecorations());
@@ -528,6 +557,15 @@ export function loadSavedProgress(
       ? null
       : sanitizeActiveShiftSnapshot(parsed.activeShiftSnapshot);
 
+    const sanitizedShop = sanitizeShopProgress(parsed.shopProgress);
+    const baseUnlocks = unlocks.length > 0 ? [...unlocks] : [...defaults.unlocks];
+    if (
+      sanitizedShop.unlockedIngredients.includes('sweet_yogurt') &&
+      !baseUnlocks.includes('doi_fuchka')
+    ) {
+      baseUnlocks.push('doi_fuchka');
+    }
+
     return {
       version: SAVE_SCHEMA_VERSION,
       dayNumber: resolvedDay,
@@ -535,10 +573,10 @@ export function loadSavedProgress(
       customerHappiness,
       totalOrdersCompleted,
       customerRecords: sanitizeCustomerRecords(parsed.customerRecords),
-      unlocks: unlocks.length > 0 ? unlocks : defaults.unlocks,
+      unlocks: baseUnlocks,
       settings,
       pendingNextDay: false,
-      shopProgress: sanitizeShopProgress(parsed.shopProgress),
+      shopProgress: sanitizedShop,
       mypadProgress: sanitizeMyPadProgress(
         parsed.mypadProgress,
         resolvedDay,
@@ -656,6 +694,17 @@ export function validateAndImportSaveJson(
     };
   }
 
+  const sanitizedShop = sanitizeShopProgress(candidate.shopProgress);
+  const importedUnlocks = Array.isArray(candidate.unlocks)
+    ? candidate.unlocks.filter((u): u is string => typeof u === 'string')
+    : ['classic_fuchka'];
+  if (
+    sanitizedShop.unlockedIngredients.includes('sweet_yogurt') &&
+    !importedUnlocks.includes('doi_fuchka')
+  ) {
+    importedUnlocks.push('doi_fuchka');
+  }
+
   const sanitized: SaveGameData = {
     version: SAVE_SCHEMA_VERSION,
     dayNumber: Math.max(1, Math.floor(candidate.dayNumber)),
@@ -671,12 +720,10 @@ export function validateAndImportSaveJson(
         ? Math.max(0, Math.floor(candidate.totalOrdersCompleted))
         : 0,
     customerRecords: sanitizeCustomerRecords(candidate.customerRecords),
-    unlocks: Array.isArray(candidate.unlocks)
-      ? candidate.unlocks.filter((u): u is string => typeof u === 'string')
-      : ['classic_fuchka'],
+    unlocks: importedUnlocks,
     settings: sanitizeUserSettings(candidate.settings),
     pendingNextDay: Boolean(candidate.pendingNextDay),
-    shopProgress: sanitizeShopProgress(candidate.shopProgress),
+    shopProgress: sanitizedShop,
     mypadProgress: sanitizeMyPadProgress(
       candidate.mypadProgress,
       Math.max(1, Math.floor(candidate.dayNumber)),

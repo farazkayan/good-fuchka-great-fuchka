@@ -193,13 +193,15 @@ class UiSoundPlayer {
         break;
       case 'khejur_gur':
       case 'boiled_egg':
+      case 'sweet_yogurt':
+      case 'tamarind_chutney':
         // Warm clay pot / ceramic bowl pick-up tap
         this.playShapedTone({
-          startFreq: 490 * detune,
-          endFreq: 560 * detune,
-          durationSec: 0.06,
+          startFreq: (toolId === 'sweet_yogurt' ? 430 : 490) * detune,
+          endFreq: (toolId === 'sweet_yogurt' ? 510 : 560) * detune,
+          durationSec: 0.065,
           type: 'triangle',
-          volume: 0.065,
+          volume: 0.068,
         });
         break;
       case 'onion':
@@ -208,13 +210,15 @@ class UiSoundPlayer {
       case 'lime':
       case 'fresh_mint':
       case 'naga_chili':
-        // Fresh produce tray pick-up rustle
+      case 'sev_bhujia':
+      case 'crisp_cucumber':
+        // Fresh produce / crisp bowl pick-up rustle
         this.playFilteredNoise({
           durationSec: 0.05,
           filterType: 'bandpass',
-          frequency: 2800 * detune,
+          frequency: (toolId === 'sev_bhujia' ? 3500 : 2800) * detune,
           q: 1.8,
-          volume: 0.07,
+          volume: 0.072,
         });
         this.playShapedTone({
           startFreq: (toolId === 'naga_chili' ? 680 : 580) * detune,
@@ -703,6 +707,132 @@ class UiSoundPlayer {
       type: 'triangle',
       volume: 0.065,
       delaySec: 0.07,
+    });
+  }
+
+  public playDoiSpoon(isExtra = false): void {
+    if (!this.cooldowns.canPlay('doi_spoon', 110)) return;
+    const v = this.cooldowns.nextVariant('doi_spoon', 3);
+    const pitch = [0.96, 1.0, 1.05][v]!;
+
+    // Soft velvety chilled yogurt spoon coat (creamy low-mid sweep, zero watery splash)
+    this.playFilteredNoise({
+      durationSec: isExtra ? 0.18 : 0.14,
+      filterType: 'lowpass',
+      frequency: 760 * pitch,
+      q: 1.4,
+      volume: 0.11,
+    });
+    this.playShapedTone({
+      startFreq: 270 * pitch,
+      endFreq: 390 * pitch,
+      durationSec: 0.12,
+      type: 'sine',
+      volume: 0.085,
+      delaySec: 0.015,
+    });
+    if (isExtra) {
+      this.playShapedTone({
+        startFreq: 360 * pitch,
+        endFreq: 480 * pitch,
+        durationSec: 0.12,
+        type: 'sine',
+        volume: 0.07,
+        delaySec: 0.085,
+      });
+    }
+  }
+
+  public playChutneyDrizzle(isExtra = false): void {
+    if (!this.cooldowns.canPlay('chutney_drizzle', 110)) return;
+    const v = this.cooldowns.nextVariant('chutney_drizzle', 3);
+    const pitch = [0.97, 1.0, 1.04][v]!;
+
+    // Glossy thick tamarind chutney ribbon sweep
+    this.playFilteredNoise({
+      durationSec: isExtra ? 0.19 : 0.15,
+      filterType: 'bandpass',
+      frequency: 1080 * pitch,
+      q: 3.1,
+      volume: 0.085,
+    });
+    this.playShapedTone({
+      startFreq: 420 * pitch,
+      endFreq: 580 * pitch,
+      durationSec: 0.095,
+      type: 'sine',
+      volume: 0.07,
+      delaySec: 0.02,
+    });
+    this.playShapedTone({
+      startFreq: 540 * pitch,
+      endFreq: 690 * pitch,
+      durationSec: 0.085,
+      type: 'triangle',
+      volume: 0.06,
+      delaySec: 0.09,
+    });
+  }
+
+  public playSevSprinkle(): void {
+    if (!this.cooldowns.canPlay('sev_sprinkle', 95)) return;
+    const v = this.cooldowns.nextVariant('sev_sprinkle', 3);
+    const pitch = [0.96, 1.0, 1.06][v]!;
+
+    // Crisp dry golden sev noodle scatter cascade
+    this.playFilteredNoise({
+      durationSec: 0.07,
+      filterType: 'bandpass',
+      frequency: 4100 * pitch,
+      q: 1.9,
+      volume: 0.1,
+    });
+    this.playFilteredNoise({
+      durationSec: 0.065,
+      filterType: 'highpass',
+      frequency: 4800 * pitch,
+      q: 1.2,
+      volume: 0.085,
+      delaySec: 0.042,
+    });
+    this.playFilteredNoise({
+      durationSec: 0.055,
+      filterType: 'bandpass',
+      frequency: 3600 * pitch,
+      q: 2.2,
+      volume: 0.075,
+      delaySec: 0.085,
+    });
+  }
+
+  public playCucumberScatter(): void {
+    if (!this.cooldowns.canPlay('cucumber_scatter', 95)) return;
+    const v = this.cooldowns.nextVariant('cucumber_scatter', 3);
+    const pitch = [0.95, 1.0, 1.05][v]!;
+
+    // Crisp cool diced cucumber patter
+    this.playShapedTone({
+      startFreq: 780 * pitch,
+      endFreq: 640 * pitch,
+      durationSec: 0.05,
+      type: 'triangle',
+      volume: 0.065,
+    });
+    this.playFilteredNoise({
+      durationSec: 0.06,
+      filterType: 'bandpass',
+      frequency: 2950 * pitch,
+      q: 2.4,
+      volume: 0.085,
+      delaySec: 0.025,
+    });
+    this.playShapedTone({
+      startFreq: 880 * pitch,
+      endFreq: 740 * pitch,
+      durationSec: 0.048,
+      type: 'sine',
+      volume: 0.055,
+      delaySec: 0.05,
     });
   }
 

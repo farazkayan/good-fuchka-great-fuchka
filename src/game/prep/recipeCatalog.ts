@@ -1,6 +1,6 @@
 import type { FlavourProfile, PlayableIngredientId } from '../shop/shopTypes';
-import type { PlateState } from './prepState';
-import type { FuchkaOrderSpec } from './recipes';
+import { getPlateDishType, type PlateState } from './prepState';
+import type { DishType, FuchkaOrderSpec } from './recipes';
 
 export type FuchkaRecipeId =
   | 'classic_fuchka'
@@ -9,10 +9,15 @@ export type FuchkaRecipeId =
   | 'lebu_tok_fuchka'
   | 'pudina_tok_fuchka'
   | 'mishti_tok_fuchka'
-  | 'naga_jhal_fuchka';
+  | 'naga_jhal_fuchka'
+  | 'classic_doi_fuchka'
+  | 'crunchy_doi_fuchka'
+  | 'cucumber_doi_fuchka'
+  | 'spicy_doi_fuchka';
 
 export interface FuchkaRecipeDefinition {
   readonly id: FuchkaRecipeId;
+  readonly dish: DishType;
   readonly name: string;
   readonly bengaliSubtitle: string;
   readonly description: string;
@@ -26,8 +31,10 @@ export interface FuchkaRecipeDefinition {
 }
 
 export const FUCHKA_RECIPE_CATALOG: readonly FuchkaRecipeDefinition[] = [
+  // ── Classic Fuchka Family (7 recipes) ──────────────────────────────────────
   {
     id: 'classic_fuchka',
+    dish: 'classic_fuchka',
     name: 'Classic Fuchka',
     bengaliSubtitle: 'Dhaka Street Original',
     description:
@@ -42,6 +49,7 @@ export const FUCHKA_RECIPE_CATALOG: readonly FuchkaRecipeDefinition[] = [
   },
   {
     id: 'aloo_egg_fuchka',
+    dish: 'classic_fuchka',
     name: 'Aloo-Egg Fuchka',
     bengaliSubtitle: 'Dim Fuchka Special',
     description:
@@ -56,6 +64,7 @@ export const FUCHKA_RECIPE_CATALOG: readonly FuchkaRecipeDefinition[] = [
   },
   {
     id: 'shorisha_fuchka',
+    dish: 'classic_fuchka',
     name: 'Shorisha Fuchka',
     bengaliSubtitle: 'Mustard-Oil Aromatic',
     description:
@@ -70,6 +79,7 @@ export const FUCHKA_RECIPE_CATALOG: readonly FuchkaRecipeDefinition[] = [
   },
   {
     id: 'lebu_tok_fuchka',
+    dish: 'classic_fuchka',
     name: 'Lebu Tok Fuchka',
     bengaliSubtitle: 'Citrus-Squeezed Tok',
     description:
@@ -84,6 +94,7 @@ export const FUCHKA_RECIPE_CATALOG: readonly FuchkaRecipeDefinition[] = [
   },
   {
     id: 'pudina_tok_fuchka',
+    dish: 'classic_fuchka',
     name: 'Pudina Tok Fuchka',
     bengaliSubtitle: 'Cooling Mint Tok',
     description:
@@ -98,6 +109,7 @@ export const FUCHKA_RECIPE_CATALOG: readonly FuchkaRecipeDefinition[] = [
   },
   {
     id: 'mishti_tok_fuchka',
+    dish: 'classic_fuchka',
     name: 'Mishti-Tok Fuchka',
     bengaliSubtitle: 'Khejur Gur Sweet-Tangy',
     description:
@@ -112,6 +124,7 @@ export const FUCHKA_RECIPE_CATALOG: readonly FuchkaRecipeDefinition[] = [
   },
   {
     id: 'naga_jhal_fuchka',
+    dish: 'classic_fuchka',
     name: 'Naga Jhal Fuchka',
     bengaliSubtitle: 'Sylheti Fire Challenge',
     description:
@@ -124,6 +137,86 @@ export const FUCHKA_RECIPE_CATALOG: readonly FuchkaRecipeDefinition[] = [
     flavourTags: ['Fiery', 'Sylheti Heat', 'Bold'],
     prepSummary: 'Classic plate + Sylheti Naga Chili on every shell',
   },
+
+  // ── Doi Fuchka Family (4 recipes) ──────────────────────────────────────────
+  {
+    id: 'classic_doi_fuchka',
+    dish: 'doi_fuchka',
+    name: 'Classic Doi Fuchka',
+    bengaliSubtitle: 'Chilled Sweet Doi Platter',
+    description:
+      'Shallow ceramic platter of filled crisp shells bathed in velvety chilled Sweet Doi, glossy Tamarind Chutney ribbons, and fresh herbs.',
+    requiredIngredients: ['shells', 'aloo_chola', 'sweet_yogurt', 'tamarind_chutney'],
+    keyIngredient: 'sweet_yogurt',
+    menuBonus: 0,
+    accentColor: 0xe6d1ae,
+    flavourProfile: { heat: 1, tang: 3, freshness: 2, sweetness: 4, richness: 5 },
+    flavourTags: ['Creamy', 'Sweet-Tangy', 'Chilled'],
+    prepSummary: 'Platter + Shells + Aloo-Chola + Sweet Doi + Tamarind Chutney',
+  },
+  {
+    id: 'crunchy_doi_fuchka',
+    dish: 'doi_fuchka',
+    name: 'Crunchy Doi Fuchka',
+    bengaliSubtitle: 'Golden Sev & Doi Special',
+    description:
+      'Chilled Sweet Doi and thick Tamarind Chutney crowned with a crisp shower of golden chickpea sev strands.',
+    requiredIngredients: [
+      'shells',
+      'aloo_chola',
+      'sweet_yogurt',
+      'tamarind_chutney',
+      'sev_bhujia',
+    ],
+    keyIngredient: 'sev_bhujia',
+    menuBonus: 1.6,
+    accentColor: 0xe2ad38,
+    flavourProfile: { heat: 1, tang: 3, freshness: 2, sweetness: 4, richness: 5 },
+    flavourTags: ['Creamy', 'Crunchy', 'Rich'],
+    prepSummary: 'Doi Platter + Sweet Doi + Tamarind Chutney + Crunchy Sev',
+  },
+  {
+    id: 'cucumber_doi_fuchka',
+    dish: 'doi_fuchka',
+    name: 'Cucumber Doi Fuchka',
+    bengaliSubtitle: 'Shosha Garden Chilled Platter',
+    description:
+      'Refreshing summer Doi Fuchka finished with cool emerald-flecked diced cucumber cubes for crisp balance.',
+    requiredIngredients: [
+      'shells',
+      'aloo_chola',
+      'sweet_yogurt',
+      'tamarind_chutney',
+      'crisp_cucumber',
+    ],
+    keyIngredient: 'crisp_cucumber',
+    menuBonus: 1.4,
+    accentColor: 0x6ea85c,
+    flavourProfile: { heat: 1, tang: 3, freshness: 5, sweetness: 4, richness: 4 },
+    flavourTags: ['Cooling', 'Crisp', 'Fresh'],
+    prepSummary: 'Doi Platter + Sweet Doi + Tamarind Chutney + Crisp Cucumber',
+  },
+  {
+    id: 'spicy_doi_fuchka',
+    dish: 'doi_fuchka',
+    name: 'Spicy Doi Fuchka',
+    bengaliSubtitle: 'Jhal-Mishti Doi Contrast',
+    description:
+      'Cool creamy Sweet Doi and sweet-tangy Tamarind Chutney sparked with a double scatter of zesty green chili.',
+    requiredIngredients: [
+      'shells',
+      'aloo_chola',
+      'sweet_yogurt',
+      'tamarind_chutney',
+      'chili',
+    ],
+    keyIngredient: 'sweet_yogurt',
+    menuBonus: 0.75,
+    accentColor: 0xc8643a,
+    flavourProfile: { heat: 4, tang: 3, freshness: 2, sweetness: 4, richness: 4 },
+    flavourTags: ['Sweet-Spicy', 'Creamy', 'Bold'],
+    prepSummary: 'Doi Platter + Sweet Doi + Chutney + 2× Green Chili',
+  },
 ];
 
 export const FUCHKA_RECIPE_BY_ID: Readonly<
@@ -135,6 +228,10 @@ export const FUCHKA_RECIPE_BY_ID: Readonly<
   },
   {} as Record<FuchkaRecipeId, FuchkaRecipeDefinition>,
 );
+
+export function getRecipesByDish(dish: DishType): readonly FuchkaRecipeDefinition[] {
+  return FUCHKA_RECIPE_CATALOG.filter((recipe) => recipe.dish === dish);
+}
 
 export function isRecipeUnlocked(
   recipeId: FuchkaRecipeId,
@@ -155,11 +252,16 @@ export function getUnlockedRecipes(
 
 /**
  * Resolves the curated recipe identity for a customer order spec.
- * Gives priority to signature specialty recipes when their hallmark ingredient is requested.
  */
 export function resolveRecipeForOrderSpec(spec: FuchkaOrderSpec): FuchkaRecipeDefinition {
   if (spec.recipeId && FUCHKA_RECIPE_BY_ID[spec.recipeId]) {
     return FUCHKA_RECIPE_BY_ID[spec.recipeId];
+  }
+  if (spec.dish === 'doi_fuchka') {
+    if (spec.includeSev) return FUCHKA_RECIPE_BY_ID.crunchy_doi_fuchka;
+    if (spec.includeCucumber) return FUCHKA_RECIPE_BY_ID.cucumber_doi_fuchka;
+    if (spec.spiceLevel === 'spicy') return FUCHKA_RECIPE_BY_ID.spicy_doi_fuchka;
+    return FUCHKA_RECIPE_BY_ID.classic_doi_fuchka;
   }
   if (spec.includeNagaChili) return FUCHKA_RECIPE_BY_ID.naga_jhal_fuchka;
   if (spec.includeEgg) return FUCHKA_RECIPE_BY_ID.aloo_egg_fuchka;
@@ -175,8 +277,7 @@ function clampAxis(value: number): number {
 }
 
 /**
- * Computes the live 5-axis culinary flavour profile of an assembled plate
- * based on actual ingredients applied to its filled shells and tok katori.
+ * Computes the live 5-axis culinary flavour profile of an assembled plate or Doi platter.
  */
 export function computePlateFlavourProfile(plate: PlateState): FlavourProfile {
   const filled = plate.slots.filter((slot) => slot.stage === 'filled');
@@ -187,6 +288,39 @@ export function computePlateFlavourProfile(plate: PlateState): FlavourProfile {
   let freshness = 0;
   let sweetness = 0;
   let richness = 0;
+
+  if (getPlateDishType(plate) === 'doi_fuchka') {
+    if (count > 0) {
+      richness += 1.2;
+    }
+    const doiLevel = plate.doiLevel ?? 0;
+    if (doiLevel >= 1) {
+      sweetness += doiLevel >= 2 ? 3.2 : 2.3;
+      richness += doiLevel >= 2 ? 3.4 : 2.4;
+      freshness += 1.0;
+    }
+    const chutneyLevel = plate.chutneyLevel ?? 0;
+    if (chutneyLevel >= 1) {
+      tang += chutneyLevel >= 2 ? 3.6 : 2.6;
+      sweetness += chutneyLevel >= 2 ? 1.8 : 1.2;
+    }
+    const toppings = plate.platterToppings ?? {};
+    if (toppings.hasOnion) freshness += 0.8;
+    if (toppings.hasCilantro) freshness += 1.4;
+    if (toppings.hasCucumber) freshness += 2.4;
+    if (toppings.hasSev) richness += 1.2;
+    if (toppings.hasBhajaMasala) richness += 1.2;
+    if (toppings.hasBlackSalt) tang += 0.9;
+    heat += (toppings.chiliLevel ?? 0) * 1.8;
+
+    return {
+      heat: clampAxis(heat),
+      tang: clampAxis(tang),
+      freshness: clampAxis(freshness),
+      sweetness: clampAxis(sweetness),
+      richness: clampAxis(richness),
+    };
+  }
 
   if (count > 0) {
     richness += 1;
@@ -246,3 +380,4 @@ export function getDominantFlavourTags(profile: FlavourProfile): readonly string
   if (profile.richness >= 4) tags.push('Rich');
   return tags.length > 0 ? tags.slice(0, 3) : ['Balanced'];
 }
+

@@ -1,3 +1,5 @@
+import type { DishType } from './recipes';
+
 export const MAX_PLATE_SLOTS = 6;
 
 export type ShellStage = 'empty' | 'whole' | 'cracked' | 'filled';
@@ -12,6 +14,15 @@ export type GarnishType =
   | 'mustard_oil'
   | 'naga_chili';
 
+export type PlatterToppingType =
+  | 'sev_bhujia'
+  | 'crisp_cucumber'
+  | 'onion'
+  | 'cilantro'
+  | 'chili'
+  | 'bhaja_masala'
+  | 'black_salt';
+
 export type TokAdditionType = 'lime' | 'fresh_mint' | 'khejur_gur';
 
 export interface TokAdditionsState {
@@ -23,6 +34,20 @@ export interface TokAdditionsState {
 export type ChiliLevel = 0 | 1 | 2;
 
 export type TokPourLevel = 0 | 1 | 2;
+
+export type DoiLevel = 0 | 1 | 2;
+
+export type ChutneyLevel = 0 | 1 | 2;
+
+export interface PlatterToppingsState {
+  readonly hasSev?: boolean;
+  readonly hasCucumber?: boolean;
+  readonly hasOnion?: boolean;
+  readonly hasCilantro?: boolean;
+  readonly chiliLevel?: ChiliLevel;
+  readonly hasBhajaMasala?: boolean;
+  readonly hasBlackSalt?: boolean;
+}
 
 export interface ShellSlotState {
   readonly index: number;
@@ -39,9 +64,17 @@ export interface ShellSlotState {
 
 export interface PlateState {
   readonly hasPlate: boolean;
+  /** Dish identity of this serving vessel; defaults to 'classic_fuchka' for legacy saves. */
+  readonly dishType?: DishType;
   readonly slots: readonly ShellSlotState[];
   readonly tokLevel: TokPourLevel;
   readonly tokAdditions?: TokAdditionsState;
+  /** Chilled sweet yogurt coating level for Doi Fuchka platters (0 = none, 1 = regular, 2 = extra). */
+  readonly doiLevel?: DoiLevel;
+  /** Thick tamarind chutney drizzle level for Doi Fuchka platters (0 = none, 1 = regular, 2 = extra). */
+  readonly chutneyLevel?: ChutneyLevel;
+  /** Platter-wide finishing garnishes applied over Sweet Doi on Doi Fuchka platters. */
+  readonly platterToppings?: PlatterToppingsState;
 }
 
 export interface PrepActionResult {
@@ -65,15 +98,23 @@ export function createEmptySlot(index: number): ShellSlotState {
   };
 }
 
-export function createEmptyPlateState(): PlateState {
+export function createEmptyPlateState(dishType: DishType = 'classic_fuchka'): PlateState {
   return {
     hasPlate: false,
+    dishType,
     slots: Array.from({ length: MAX_PLATE_SLOTS }, (_, index) =>
       createEmptySlot(index),
     ),
     tokLevel: 0,
     tokAdditions: {},
+    doiLevel: 0,
+    chutneyLevel: 0,
+    platterToppings: {},
   };
+}
+
+export function getPlateDishType(state: PlateState): DishType {
+  return state.dishType === 'doi_fuchka' ? 'doi_fuchka' : 'classic_fuchka';
 }
 
 export function getPlacedShellCount(state: PlateState): number {
@@ -88,7 +129,10 @@ export function canServePlate(state: PlateState): boolean {
   return state.hasPlate && getPlacedShellCount(state) > 0;
 }
 
-export function placeServingPlate(state: PlateState): PrepActionResult {
+export function placeServingPlate(
+  state: PlateState,
+  dishType: DishType = 'classic_fuchka',
+): PrepActionResult {
   if (state.hasPlate) {
     return { state, changed: false };
   }
@@ -96,9 +140,16 @@ export function placeServingPlate(state: PlateState): PrepActionResult {
     state: {
       ...state,
       hasPlate: true,
+      dishType,
+      doiLevel: 0,
+      chutneyLevel: 0,
+      platterToppings: {},
     },
     changed: true,
-    feedback: 'Plate ready! Place crispy fuchka shells on the leaf.',
+    feedback:
+      dishType === 'doi_fuchka'
+        ? 'Doi platter ready! Place crispy fuchka shells in two rows.'
+        : 'Plate ready! Place crispy fuchka shells on the leaf.',
   };
 }
 
@@ -331,6 +382,13 @@ export function pourTamarindTok(state: PlateState): PrepActionResult {
       feedback: 'Place a serving plate onto the mat first!',
     };
   }
+  if (getPlateDishType(state) === 'doi_fuchka') {
+    return {
+      state,
+      changed: false,
+      feedback: 'Doi Fuchka uses Sweet Doi & Tamarind Chutney—no tok bowl!',
+    };
+  }
   if (state.tokLevel >= 2) {
     return {
       state,
@@ -358,6 +416,13 @@ export function applyTokAddition(
       state,
       changed: false,
       feedback: 'Place a serving plate onto the mat first!',
+    };
+  }
+  if (getPlateDishType(state) === 'doi_fuchka') {
+    return {
+      state,
+      changed: false,
+      feedback: 'Tok infusions are for Classic Fuchka bowls only!',
     };
   }
   if (state.tokLevel < 1) {
@@ -414,13 +479,211 @@ export function applyTokAddition(
   };
 }
 
+export function applySweetDoi(state: PlateState): PrepActionResult {
+  if (!state.hasPlate) {
+    return {
+      state,
+      changed: false,
+      feedback: 'Place the Doi Fuchka serving platter onto the mat first!',
+    };
+  }
+  if (getPlateDishType(state) !== 'doi_fuchka') {
+    return {
+      state,
+      changed: false,
+      feedback: 'Chilled Sweet Doi is prepared on a Doi Fuchka platter!',
+    };
+  }
+  const placed = getPlacedShellCount(state);
+  const filled = getFilledShellCount(state);
+  if (placed === 0 || filled < placed) {
+    return {
+      state,
+      changed: false,
+      feedback: 'Crack & fill all shells with Aloo & Chola before spooning Sweet Doi!',
+    };
+  }
+  const current = state.doiLevel ?? 0;
+  if (current >= 2) {
+    return {
+      state,
+      changed: false,
+      feedback: 'Platter is already coated with extra generous chilled Sweet Doi!',
+    };
+  }
+  const nextDoi = (current + 1) as DoiLevel;
+  return {
+    state: { ...state, doiLevel: nextDoi },
+    changed: true,
+    feedback:
+      nextDoi === 1
+        ? 'Spooned chilled Sweet Doi evenly over the filled shells!'
+        : 'Added extra generous chilled Sweet Doi swirl!',
+  };
+}
+
+export function applyTamarindChutney(state: PlateState): PrepActionResult {
+  if (!state.hasPlate) {
+    return {
+      state,
+      changed: false,
+      feedback: 'Place the Doi Fuchka serving platter onto the mat first!',
+    };
+  }
+  if (getPlateDishType(state) !== 'doi_fuchka') {
+    return {
+      state,
+      changed: false,
+      feedback: 'Thick Tamarind Chutney is drizzled onto Doi Fuchka platters!',
+    };
+  }
+  if ((state.doiLevel ?? 0) < 1) {
+    return {
+      state,
+      changed: false,
+      feedback: 'Spoon chilled Sweet Doi over the filled shells before drizzling chutney!',
+    };
+  }
+  const current = state.chutneyLevel ?? 0;
+  if (current >= 2) {
+    return {
+      state,
+      changed: false,
+      feedback: 'Extra Tamarind Chutney ribbons are already drizzled!',
+    };
+  }
+  const nextChutney = (current + 1) as ChutneyLevel;
+  return {
+    state: { ...state, chutneyLevel: nextChutney },
+    changed: true,
+    feedback:
+      nextChutney === 1
+        ? 'Drizzled glossy Tamarind Chutney ribbons across the platter!'
+        : 'Added extra sweet-tangy Tamarind Chutney drizzle!',
+  };
+}
+
+export function applyPlatterTopping(
+  state: PlateState,
+  topping: PlatterToppingType,
+): PrepActionResult {
+  if (!state.hasPlate) {
+    return {
+      state,
+      changed: false,
+      feedback: 'Place the Doi Fuchka serving platter onto the mat first!',
+    };
+  }
+  if (getPlateDishType(state) !== 'doi_fuchka') {
+    return {
+      state,
+      changed: false,
+      feedback: 'Platter finishing toppings are for Doi Fuchka platters!',
+    };
+  }
+  if ((state.doiLevel ?? 0) < 1) {
+    return {
+      state,
+      changed: false,
+      feedback: 'Spoon chilled Sweet Doi over the shells before adding toppings!',
+    };
+  }
+
+  const current = state.platterToppings ?? {};
+
+  if (topping === 'sev_bhujia') {
+    if (current.hasSev) {
+      return { state, changed: false, feedback: 'Crunchy Sev is already scattered!' };
+    }
+    return {
+      state: { ...state, platterToppings: { ...current, hasSev: true } },
+      changed: true,
+      feedback: 'Scattered crispy golden Crunchy Sev across the Doi Fuchka!',
+    };
+  }
+
+  if (topping === 'crisp_cucumber') {
+    if (current.hasCucumber) {
+      return { state, changed: false, feedback: 'Fresh cucumber cubes are already on!' };
+    }
+    return {
+      state: { ...state, platterToppings: { ...current, hasCucumber: true } },
+      changed: true,
+      feedback: 'Scattered crisp diced cucumber over the chilled Doi Fuchka!',
+    };
+  }
+
+  if (topping === 'onion') {
+    if (current.hasOnion) {
+      return { state, changed: false, feedback: 'Diced red onion is already scattered!' };
+    }
+    return {
+      state: { ...state, platterToppings: { ...current, hasOnion: true } },
+      changed: true,
+      feedback: 'Sprinkled crisp diced red onion over the Doi platter!',
+    };
+  }
+
+  if (topping === 'cilantro') {
+    if (current.hasCilantro) {
+      return { state, changed: false, feedback: 'Fresh cilantro is already scattered!' };
+    }
+    return {
+      state: { ...state, platterToppings: { ...current, hasCilantro: true } },
+      changed: true,
+      feedback: 'Topped the Doi Fuchka platter with fresh cilantro!',
+    };
+  }
+
+  if (topping === 'bhaja_masala') {
+    if (current.hasBhajaMasala) {
+      return { state, changed: false, feedback: 'Bhaja Masala is already dusted!' };
+    }
+    return {
+      state: { ...state, platterToppings: { ...current, hasBhajaMasala: true } },
+      changed: true,
+      feedback: 'Dusted fragrant roasted Bhaja Masala across the platter!',
+    };
+  }
+
+  if (topping === 'black_salt') {
+    if (current.hasBlackSalt) {
+      return { state, changed: false, feedback: 'Bit Lobon is already pinched on!' };
+    }
+    return {
+      state: { ...state, platterToppings: { ...current, hasBlackSalt: true } },
+      changed: true,
+      feedback: 'Pinched aromatic Bit Lobon over the chilled Doi platter!',
+    };
+  }
+
+  // Green chili supports 0 -> 1 (medium) -> 2 (spicy) across the platter
+  const currentChili = current.chiliLevel ?? 0;
+  if (currentChili >= 2) {
+    return { state, changed: false, feedback: 'Platter already has extra spicy green chili!' };
+  }
+  const nextChili = (currentChili + 1) as ChiliLevel;
+  return {
+    state: { ...state, platterToppings: { ...current, chiliLevel: nextChili } },
+    changed: true,
+    feedback:
+      nextChili === 1
+        ? 'Scattered green chili slices (1× Medium)!'
+        : 'Added fiery green chili kick (2× Spicy)!',
+  };
+}
+
 export function clearPlate(state: PlateState): PrepActionResult {
   if (!state.hasPlate) {
     return { state, changed: false };
   }
+  const dish = getPlateDishType(state);
   return {
-    state: createEmptyPlateState(),
+    state: createEmptyPlateState(dish),
     changed: true,
-    feedback: 'Plate cleared. Grab a fresh plate to start over.',
+    feedback:
+      dish === 'doi_fuchka'
+        ? 'Platter cleared. Grab a fresh Doi platter to start over.'
+        : 'Plate cleared. Grab a fresh plate to start over.',
   };
 }

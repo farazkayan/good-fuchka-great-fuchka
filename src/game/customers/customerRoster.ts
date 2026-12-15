@@ -25,6 +25,8 @@ export const CUSTOMER_ROSTER: readonly CustomerDefinition[] = [
       likesBhajaMasala: true,
       likesBoiledEgg: true,
       likesLime: true,
+      likesDoiFuchka: true,
+      likesSev: true,
       favoriteLabel: '6pc · Medium · Extra Tok',
     },
     visuals: {
@@ -307,6 +309,9 @@ export const CUSTOMER_ROSTER: readonly CustomerDefinition[] = [
       likesBlackSalt: true,
       likesFreshMint: true,
       likesNagaChili: true,
+      likesDoiFuchka: true,
+      preferredChutney: 'extra',
+      likesSev: true,
       favoriteLabel: '6pc · Spicy · Extra Tok',
     },
     visuals: {
@@ -398,6 +403,8 @@ export const CUSTOMER_ROSTER: readonly CustomerDefinition[] = [
       likesBlackSalt: true,
       likesBoiledEgg: true,
       likesKhejurGur: true,
+      likesDoiFuchka: true,
+      likesSev: true,
       favoriteLabel: '4pc · Medium · Extra Tok',
     },
     visuals: {
@@ -488,6 +495,9 @@ export const CUSTOMER_ROSTER: readonly CustomerDefinition[] = [
       likesBhajaMasala: true,
       likesBoiledEgg: true,
       likesKhejurGur: true,
+      likesDoiFuchka: true,
+      preferredDoi: 'extra',
+      likesCucumber: true,
       favoriteLabel: '4pc · Mild · Regular Tok',
     },
     visuals: {
@@ -667,6 +677,10 @@ export const CUSTOMER_ROSTER: readonly CustomerDefinition[] = [
       prefersCilantro: true,
       likesFreshMint: true,
       likesKhejurGur: true,
+      likesDoiFuchka: true,
+      preferredDoi: 'extra',
+      likesSev: true,
+      likesCucumber: true,
       favoriteLabel: '4pc · Mild · Extra Tok',
     },
     visuals: {
@@ -847,6 +861,9 @@ export const CUSTOMER_ROSTER: readonly CustomerDefinition[] = [
       likesBlackSalt: true,
       likesFreshMint: true,
       likesLime: true,
+      likesDoiFuchka: true,
+      preferredChutney: 'extra',
+      likesCucumber: true,
       favoriteLabel: '6pc · Medium · No Cilantro',
     },
     visuals: {
@@ -937,6 +954,9 @@ export const CUSTOMER_ROSTER: readonly CustomerDefinition[] = [
       likesBhajaMasala: true,
       likesBoiledEgg: true,
       likesKhejurGur: true,
+      likesDoiFuchka: true,
+      preferredDoi: 'extra',
+      likesSev: true,
       favoriteLabel: '6pc · Medium · Extra Tok',
     },
     visuals: {

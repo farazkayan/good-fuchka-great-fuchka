@@ -23,10 +23,13 @@ import type {
 import { calculateReviewSummary } from '../mypad/reviews';
 import {
   FUCHKA_RECIPE_CATALOG,
+  getRecipesByDish,
   getUnlockedRecipes,
   isRecipeUnlocked,
 } from '../prep/recipeCatalog';
+import type { DishType } from '../prep/recipes';
 import { INGREDIENT_CATALOG_BY_ID } from '../shop/ingredientCatalog';
+import { isDoiFuchkaUnlocked } from '../shop/shopManager';
 import type { RestaurantState } from '../types';
 import { uiSound } from '../utils/audio';
 
@@ -35,6 +38,7 @@ export interface MyPadOverlayCallbacks {
   readonly onClaimDailyGoal: (goalId: string) => void;
   readonly onClaimAchievement: (achievementId: string) => void;
   readonly onMarkAppSeen: (app: MyPadAppId) => void;
+  readonly onOpenRecipeBook?: () => void;
 }
 
 type MyPadViewId = 'home' | MyPadAppId;
@@ -76,6 +80,7 @@ export class MyPadOverlay {
   private reviewsPage = 0;
   private neighbourhoodPage = 0;
   private recipesPage = 0;
+  private recipesDishTab: DishType = 'classic_fuchka';
   private currentState: RestaurantState | null = null;
 
   public constructor(scene: Phaser.Scene, callbacks: MyPadOverlayCallbacks) {
@@ -439,14 +444,19 @@ export class MyPadOverlay {
         ? `★ ${revSummary.averageRating.toFixed(1)} (${revSummary.totalReviews})`
         : '★ No reviews';
 
+    const dishesCount = isDoiFuchkaUnlocked(
+      state.shopProgress.unlockedIngredients,
+    )
+      ? 2
+      : 1;
     const stripTxt = this.scene.add
       .text(
         cx,
         stripY,
-        `${formatTaka(state.money)}  ·  ${ratingStr}  ·  Recipes: ${unlockedRecipes.length}/${FUCHKA_RECIPE_CATALOG.length}  ·  Guests: ${metCount}/${CUSTOMER_ROSTER.length}`,
+        `${formatTaka(state.money)}  ·  ${ratingStr}  ·  ${dishesCount} ${dishesCount === 1 ? 'Dish' : 'Dishes'}  ·  Recipes: ${unlockedRecipes.length}/${FUCHKA_RECIPE_CATALOG.length}  ·  Guests: ${metCount}/${CUSTOMER_ROSTER.length}`,
         {
           fontFamily: FONTS.UI,
-          fontSize: '13.5px',
+          fontSize: '12.5px',
           fontStyle: '700',
           color: COLORS.PLUM_INK_HEX,
           resolution: TEXT_RESOLUTION,
@@ -522,8 +532,12 @@ export class MyPadOverlay {
     hit.on('pointerout', () => container.setScale(1));
     hit.on('pointerup', () => {
       uiSound.playTap();
-      this.activeView = app.id;
       this.callbacks.onMarkAppSeen(app.id);
+      if (app.id === 'recipes' && this.callbacks.onOpenRecipeBook) {
+        this.callbacks.onOpenRecipeBook();
+        return;
+      }
+      this.activeView = app.id;
       if (this.currentState) this.render(this.currentState);
     });
 
@@ -1295,38 +1309,104 @@ export class MyPadOverlay {
   // =========================================================================
   private renderRecipesApp(state: RestaurantState): void {
     const unlockedIds = state.shopProgress.unlockedIngredients;
-    const unlockedList = getUnlockedRecipes(unlockedIds);
+    const classicAll = getRecipesByDish('classic_fuchka');
+    const doiAll = getRecipesByDish('doi_fuchka');
+    const classicUnlocked = classicAll.filter((r) =>
+      isRecipeUnlocked(r.id, unlockedIds),
+    ).length;
+    const doiUnlocked = doiAll.filter((r) =>
+      isRecipeUnlocked(r.id, unlockedIds),
+    ).length;
+    const doiDishUnlocked = isDoiFuchkaUnlocked(unlockedIds);
 
-    const header = this.scene.add
+    // Dish selector tabs: Classic Fuchka | Doi Fuchka
+    const tabs: readonly { readonly id: DishType; readonly label: string }[] = [
+      {
+        id: 'classic_fuchka',
+        label: `Classic Fuchka (${classicUnlocked}/${classicAll.length})`,
+      },
+      {
+        id: 'doi_fuchka',
+        label: doiDishUnlocked
+          ? `Doi Fuchka (${doiUnlocked}/${doiAll.length})`
+          : `Doi Fuchka · Day 6 (${doiUnlocked}/${doiAll.length})`,
+      },
+    ];
+
+    const tabW = 248;
+    const tabH = 30;
+    const tabY = SCREEN_Y + STATUS_H + 22;
+    const tabStartX = SCREEN_X + 24 + tabW / 2;
+
+    tabs.forEach((tab, idx) => {
+      const tx = tabStartX + idx * (tabW + 12);
+      const active = this.recipesDishTab === tab.id;
+      const g = this.scene.add.graphics();
+      g.fillStyle(active ? 0x6f3e3b : 0xf4e7d6, 1);
+      g.fillRoundedRect(-tabW / 2, -tabH / 2, tabW, tabH, 10);
+      g.lineStyle(2, COLORS.PLUM_INK, active ? 0.98 : 0.65);
+      g.strokeRoundedRect(-tabW / 2, -tabH / 2, tabW, tabH, 10);
+
+      const lbl = this.scene.add
+        .text(0, 0, tab.label, {
+          fontFamily: FONTS.TITLE,
+          fontSize: '13px',
+          fontStyle: 'bold',
+          color: active ? '#FFFDF7' : COLORS.PLUM_INK_HEX,
+          resolution: TEXT_RESOLUTION,
+        })
+        .setOrigin(0.5);
+
+      const hit = this.scene.add
+        .zone(0, 0, tabW, tabH + 4)
+        .setOrigin(0.5)
+        .setInteractive({ useHandCursor: true });
+
+      hit.on('pointerup', () => {
+        if (this.recipesDishTab === tab.id) return;
+        uiSound.playTap();
+        this.recipesDishTab = tab.id;
+        this.recipesPage = 0;
+        this.render(state);
+      });
+
+      this.screenContent.add(
+        this.scene.add.container(tx, tabY, [g, lbl, hit]),
+      );
+    });
+
+    const totalUnlocked = classicUnlocked + doiUnlocked;
+    const summaryHint = this.scene.add
       .text(
-        SCREEN_X + 24,
-        SCREEN_Y + STATUS_H + 20,
-        `Menu Recipes Unlocked: ${unlockedList.length} / ${FUCHKA_RECIPE_CATALOG.length} · Unlock ingredients in the After-Hours Shop`,
+        SCREEN_X + SCREEN_W - 24,
+        tabY,
+        `${totalUnlocked}/${FUCHKA_RECIPE_CATALOG.length} Total`,
         {
           fontFamily: FONTS.UI,
-          fontSize: '13px',
-          fontStyle: '700',
+          fontSize: '12px',
+          fontStyle: '800',
           color: MUTED_INK,
           resolution: TEXT_RESOLUTION,
         },
       )
-      .setOrigin(0, 0.5);
-    this.screenContent.add(header);
+      .setOrigin(1, 0.5);
+    this.screenContent.add(summaryHint);
 
+    const activeCatalog = getRecipesByDish(this.recipesDishTab);
     const perPage = 4;
-    const totalPages = Math.max(1, Math.ceil(FUCHKA_RECIPE_CATALOG.length / perPage));
+    const totalPages = Math.max(1, Math.ceil(activeCatalog.length / perPage));
     this.recipesPage = Math.max(0, Math.min(totalPages - 1, this.recipesPage));
-    const slice = FUCHKA_RECIPE_CATALOG.slice(
+    const slice = activeCatalog.slice(
       this.recipesPage * perPage,
       this.recipesPage * perPage + perPage,
     );
 
     const cardW = 348;
-    const cardH = 180;
+    const cardH = 172;
     const gapX = 14;
-    const gapY = 14;
+    const gapY = 12;
     const startX = SCREEN_X + 24;
-    const startY = SCREEN_Y + STATUS_H + 40;
+    const startY = SCREEN_Y + STATUS_H + 48;
 
     slice.forEach((recipe, idx) => {
       const col = idx % 2;
@@ -1353,9 +1433,11 @@ export class MyPadOverlay {
       const statusText = unlocked
         ? recipe.menuBonus > 0
           ? `+${formatTaka(recipe.menuBonus)}`
-          : 'CLASSIC'
-        : `DAY ${keyDef?.unlockRequirement?.minDay ?? 2}`;
-      const pillW = 76;
+          : recipe.dish === 'doi_fuchka'
+            ? 'DOI DISH'
+            : 'CLASSIC'
+        : `DAY ${keyDef?.unlockRequirement?.minDay ?? 6}`;
+      const pillW = 78;
       g.fillStyle(unlocked ? 0x62964a : 0x8b7274, 1);
       g.fillRoundedRect(x + cardW - pillW - 10, y + 10, pillW, 22, 8);
       g.lineStyle(1.6, COLORS.PLUM_INK, 0.9);
@@ -1375,7 +1457,7 @@ export class MyPadOverlay {
       const title = this.scene.add
         .text(x + 22, y + 20, recipe.name, {
           fontFamily: FONTS.TITLE,
-          fontSize: '16.5px',
+          fontSize: '16px',
           fontStyle: 'bold',
           color: unlocked ? COLORS.PLUM_INK_HEX : '#745B5D',
           resolution: TEXT_RESOLUTION,
@@ -1383,7 +1465,7 @@ export class MyPadOverlay {
         .setOrigin(0, 0.5);
 
       const subtitle = this.scene.add
-        .text(x + 22, y + 39, recipe.bengaliSubtitle, {
+        .text(x + 22, y + 38, recipe.bengaliSubtitle, {
           fontFamily: FONTS.UI,
           fontSize: '11.5px',
           fontStyle: '700',
@@ -1393,9 +1475,9 @@ export class MyPadOverlay {
         .setOrigin(0, 0.5);
 
       const desc = this.scene.add
-        .text(x + 22, y + 54, recipe.description, {
+        .text(x + 22, y + 52, recipe.description, {
           fontFamily: FONTS.UI,
-          fontSize: '11.5px',
+          fontSize: '11.2px',
           fontStyle: '600',
           color: MUTED_INK,
           wordWrap: { width: cardW - 36 },
@@ -1407,13 +1489,13 @@ export class MyPadOverlay {
       const prepLine = this.scene.add
         .text(
           x + 22,
-          y + 124,
+          y + 120,
           unlocked
             ? `Prep: ${recipe.prepSummary}`
-            : `Unlock: ${keyDef?.name ?? 'Specialty Ingredient'} (${formatTaka(keyDef?.unlockCost ?? 20)})`,
+            : `Unlock: ${keyDef?.name ?? 'Sweet Doi (Doi Fuchka Dish)'} (${formatTaka(keyDef?.unlockCost ?? 42)})`,
           {
             fontFamily: FONTS.UI,
-            fontSize: '11px',
+            fontSize: '10.8px',
             fontStyle: '800',
             color: unlocked ? COLORS.PLUM_INK_HEX : '#8B4F3A',
             wordWrap: { width: cardW - 34 },
@@ -1425,11 +1507,11 @@ export class MyPadOverlay {
       const tagsTxt = this.scene.add
         .text(
           x + 22,
-          y + 157,
+          y + 150,
           `Flavour: ${recipe.flavourTags.join(' · ')}`,
           {
             fontFamily: FONTS.UI,
-            fontSize: '11px',
+            fontSize: '10.8px',
             fontStyle: '700',
             color: unlocked ? INCOME_GREEN : '#8C7274',
             resolution: TEXT_RESOLUTION,

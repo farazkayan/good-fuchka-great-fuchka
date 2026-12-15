@@ -106,18 +106,18 @@ const ALL_PLAYABLE_UNLOCKED: readonly PlayableIngredientId[] = [
   'naga_chili',
 ];
 
-test('Ingredient catalog has 14 unique playable items, zero duplicates, and keeps future dish families locked', () => {
+test('Ingredient catalog has 18 unique playable items, zero duplicates, and keeps Monsoon Festival preview locked', () => {
   const playable = INGREDIENT_CATALOG.filter((item) => item.playable);
-  assert.equal(playable.length, 14);
+  assert.equal(playable.length, 18);
   const uniqueIds = new Set(INGREDIENT_CATALOG.map((item) => item.id));
   assert.equal(uniqueIds.size, INGREDIENT_CATALOG.length);
 
-  for (const futureId of ['sweet_yogurt', 'crisp_cucumber', 'premium_tamarind'] as const) {
-    assert.equal(INGREDIENT_CATALOG_BY_ID[futureId].playable, false);
-    const attempt = purchaseIngredient(500, createInitialShopProgress(), futureId, 10);
-    assert.equal(attempt.ok, false);
-    assert.equal(attempt.reason, 'not_purchasable');
-  }
+  assert.equal(INGREDIENT_CATALOG_BY_ID.sweet_yogurt.playable, true);
+  assert.equal(INGREDIENT_CATALOG_BY_ID.crisp_cucumber.playable, true);
+  assert.equal(INGREDIENT_CATALOG_BY_ID.premium_tamarind.playable, false);
+  const attempt = purchaseIngredient(500, createInitialShopProgress(), 'premium_tamarind', 10);
+  assert.equal(attempt.ok, false);
+  assert.equal(attempt.reason, 'not_purchasable');
 });
 
 test('Staged Day 1–5 unlock gating enforces day requirements before allowing purchase', () => {
@@ -156,7 +156,7 @@ test('Staged Day 1–5 unlock gating enforces day requirements before allowing p
 });
 
 test('Curated recipe book starts with Classic Fuchka and unlocks each specialty recipe with its key ingredient', () => {
-  assert.equal(FUCHKA_RECIPE_CATALOG.length, 7);
+  assert.equal(FUCHKA_RECIPE_CATALOG.length, 11);
   const starterRecipes = getUnlockedRecipes(STARTER_UNLOCKED_INGREDIENTS);
   assert.deepEqual(
     starterRecipes.map((r) => r.id),

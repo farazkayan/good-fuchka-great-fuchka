@@ -20,10 +20,14 @@ export interface DomStatePatch {
   transitioning?: boolean;
   loadProgress?: number;
   loadError?: boolean;
+  activeDish?: string;
+  plateDish?: string;
   plateHasPlate?: boolean;
   plateShells?: number;
   plateFilled?: number;
   plateTok?: number;
+  plateDoi?: number;
+  plateChutney?: number;
   evaluationTier?: string;
   customerId?: number;
   customerKey?: string;
@@ -89,6 +93,12 @@ export function syncDomGameState(patch: DomStatePatch): void {
   if (patch.loadError !== undefined) {
     dataset.loadError = patch.loadError ? 'true' : 'false';
   }
+  if (patch.activeDish !== undefined) {
+    dataset.activeDish = patch.activeDish;
+  }
+  if (patch.plateDish !== undefined) {
+    dataset.plateDish = patch.plateDish;
+  }
   if (patch.plateHasPlate !== undefined) {
     dataset.plateHasPlate = patch.plateHasPlate ? 'true' : 'false';
   }
@@ -100,6 +110,12 @@ export function syncDomGameState(patch: DomStatePatch): void {
   }
   if (patch.plateTok !== undefined) {
     dataset.plateTok = String(patch.plateTok);
+  }
+  if (patch.plateDoi !== undefined) {
+    dataset.plateDoi = String(patch.plateDoi);
+  }
+  if (patch.plateChutney !== undefined) {
+    dataset.plateChutney = String(patch.plateChutney);
   }
   if (patch.evaluationTier !== undefined) {
     dataset.evaluationTier = patch.evaluationTier;

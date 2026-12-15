@@ -1,4 +1,9 @@
-import type { SpicePreference, TokPreference } from '../prep/recipes';
+import type {
+  ChutneyPreference,
+  DoiPreference,
+  SpicePreference,
+  TokPreference,
+} from '../prep/recipes';
 import type { CustomerArchetype } from './customerTypes';
 
 /**
@@ -70,6 +75,16 @@ export interface CustomerPreferenceProfile {
   readonly likesKhejurGur?: boolean;
   /** Whether this customer dares to order Sylheti Naga Jhal Fuchka. */
   readonly likesNagaChili?: boolean;
+  /** Whether this customer loves ordering chilled Doi Fuchka once unlocked. */
+  readonly likesDoiFuchka?: boolean;
+  /** Preferred Sweet Doi richness when ordering Doi Fuchka. */
+  readonly preferredDoi?: DoiPreference;
+  /** Preferred Tamarind Chutney drizzle intensity when ordering Doi Fuchka. */
+  readonly preferredChutney?: ChutneyPreference;
+  /** Whether this customer loves Crunchy Sev on Doi Fuchka. */
+  readonly likesSev?: boolean;
+  /** Whether this customer loves Crisp Cucumber on Doi Fuchka. */
+  readonly likesCucumber?: boolean;
   /** Concise human-readable summary shown in MyPad Neighbourhood once met. */
   readonly favoriteLabel: string;
 }

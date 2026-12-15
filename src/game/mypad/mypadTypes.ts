@@ -49,7 +49,9 @@ export type AchievementMetric =
   | 'total_revenue_earned'
   | 'customers_met'
   | 'upgrades_installed'
-  | 'decorations_owned';
+  | 'decorations_owned'
+  | 'total_doi_fuchka_served'
+  | 'total_doi_fuchka_perfect';
 
 export interface AchievementDefinition {
   readonly id: string;
@@ -84,6 +86,8 @@ export interface LifetimeStats {
   readonly totalPerfectOrders: number;
   readonly totalTipsEarned: number;
   readonly totalRevenueEarned: number;
+  readonly totalDoiFuchkaServed?: number;
+  readonly totalDoiFuchkaPerfect?: number;
 }
 
 export interface MyPadProgressState {
