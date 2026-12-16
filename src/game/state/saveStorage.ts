@@ -1,6 +1,12 @@
 import type { CustomerVisitRecord } from '../customers/customerTypes';
-import type { DailyStats } from '../day/dailyStats';
+import { normalizeDailyStats, type DailyStats } from '../day/dailyStats';
 import { STARTING_BALANCE, roundCurrency } from '../day/economy';
+import {
+  advanceGardenGrowthForNewDay,
+  createInitialGardenState,
+  sanitizeGardenProgress,
+} from '../garden/gardenManager';
+import type { GardenProgressState } from '../garden/gardenTypes';
 import type { CustomerPatienceState } from '../patience/patienceTypes';
 import {
   createEmptyPlateState,
@@ -98,6 +104,7 @@ export interface SaveGameData {
   readonly pendingNextDay: boolean;
   readonly shopProgress?: ShopProgressState;
   readonly mypadProgress?: MyPadProgressState;
+  readonly gardenProgress?: GardenProgressState;
   /**
    * Complete serializable snapshot of an unfinished shift (Save & Return Home / auto-save on tab hide).
    * Cleared cleanly when the shift ends (normally or via Close Restaurant Early).
@@ -135,6 +142,7 @@ export function createDefaultSaveData(): SaveGameData {
     pendingNextDay: false,
     shopProgress: createInitialShopProgress(),
     mypadProgress: createInitialMyPadProgress(1, 0),
+    gardenProgress: createInitialGardenState(1),
     activeShiftSnapshot: null,
   };
 }
@@ -309,7 +317,7 @@ function sanitizeActiveShiftSnapshot(raw: unknown): ActiveShiftSnapshot | null {
     recentCustomerIds: Array.isArray(snap.recentCustomerIds)
       ? snap.recentCustomerIds.filter((id): id is string => typeof id === 'string')
       : [],
-    dailyStats: snap.dailyStats,
+    dailyStats: normalizeDailyStats(snap.dailyStats),
   };
 }
 
@@ -566,6 +574,14 @@ export function loadSavedProgress(
       baseUnlocks.push('doi_fuchka');
     }
 
+    const sanitizedGardenBase = sanitizeGardenProgress(
+      parsed.gardenProgress,
+      rawDay,
+    );
+    const resolvedGarden = pendingNextDay
+      ? advanceGardenGrowthForNewDay(sanitizedGardenBase, resolvedDay)
+      : sanitizeGardenProgress(parsed.gardenProgress, resolvedDay);
+
     return {
       version: SAVE_SCHEMA_VERSION,
       dayNumber: resolvedDay,
@@ -582,6 +598,7 @@ export function loadSavedProgress(
         resolvedDay,
         totalOrdersCompleted,
       ),
+      gardenProgress: resolvedGarden,
       activeShiftSnapshot,
     };
   } catch {
@@ -618,6 +635,10 @@ export function saveGameProgress(
         data.mypadProgress,
         Math.max(1, Math.floor(data.dayNumber)),
         Math.max(0, Math.floor(data.totalOrdersCompleted)),
+      ),
+      gardenProgress: sanitizeGardenProgress(
+        data.gardenProgress,
+        Math.max(1, Math.floor(data.dayNumber)),
       ),
       activeShiftSnapshot: data.pendingNextDay
         ? null
@@ -730,6 +751,10 @@ export function validateAndImportSaveJson(
       typeof candidate.totalOrdersCompleted === 'number'
         ? Math.max(0, Math.floor(candidate.totalOrdersCompleted))
         : 0,
+    ),
+    gardenProgress: sanitizeGardenProgress(
+      candidate.gardenProgress,
+      Math.max(1, Math.floor(candidate.dayNumber)),
     ),
     activeShiftSnapshot: candidate.pendingNextDay
       ? null

@@ -5,7 +5,18 @@ import {
   VIEW_TRANSITION_DURATION_MS,
 } from '../constants';
 import { getDayReceiptSummary } from '../day/dailyStats';
-import { roundCurrency, type IngredientExpenseType } from '../day/economy';
+import {
+  roundCurrency,
+  type IngredientExpenseType,
+  type IngredientUsageContext,
+} from '../day/economy';
+import { GARDEN_UNLOCK_DAY } from '../garden/gardenCatalog';
+import {
+  getReadyHarvestCount,
+  getTotalGardenCredits,
+  syncGardenUnlockForDay,
+} from '../garden/gardenManager';
+import type { GardenCropId } from '../garden/gardenTypes';
 import { PATIENCE_CONFIG } from '../patience/patienceConfig';
 import { getEquipmentNeedingRepair } from '../shop/equipmentManager';
 import type {
@@ -55,6 +66,7 @@ import { PauseMenuOverlay } from '../ui/PauseMenuOverlay';
 import { SettingsOverlay } from '../ui/SettingsOverlay';
 import { MyPadOverlay } from '../ui/MyPadOverlay';
 import { RecipeBookOverlay } from '../ui/RecipeBookOverlay';
+import { KitchenGardenOverlay } from '../ui/KitchenGardenOverlay';
 import type { MyPadAppId } from '../mypad/mypadTypes';
 import { configureLogicalCamera } from '../utils/camera';
 import {
@@ -81,6 +93,7 @@ export class RestaurantScene extends Phaser.Scene {
   private settingsOverlay?: SettingsOverlay;
   private mypadOverlay?: MyPadOverlay;
   private recipeBookOverlay?: RecipeBookOverlay;
+  private kitchenGardenOverlay?: KitchenGardenOverlay;
   private userSettings: UserSettings = createDefaultUserSettings();
   private reactionLeaveTimer?: Phaser.Time.TimerEvent;
   private nextCustomerTimer?: Phaser.Time.TimerEvent;
@@ -92,6 +105,7 @@ export class RestaurantScene extends Phaser.Scene {
   private pausedByVisibility = false;
   private pausedByMyPad = false;
   private pausedByRecipeBook = false;
+  private pausedByGarden = false;
 
   public constructor() {
     super({ key: SCENE_KEYS.RESTAURANT });
@@ -106,6 +120,7 @@ export class RestaurantScene extends Phaser.Scene {
     this.pausedByVisibility = false;
     this.pausedByMyPad = false;
     this.pausedByRecipeBook = false;
+    this.pausedByGarden = false;
 
     const saved = loadSavedProgress();
     this.userSettings = {
@@ -128,6 +143,19 @@ export class RestaurantScene extends Phaser.Scene {
         initialDayPhase: 'opening',
       });
 
+    if (shopQuery.testDay !== null && !restoredState) {
+      const targetDay = Math.max(this.state.dayNumber, shopQuery.testDay);
+      this.state = {
+        ...this.state,
+        dayNumber: targetDay,
+        money: roundCurrency(this.state.money + shopQuery.bonusFunds),
+        gardenProgress: syncGardenUnlockForDay(
+          this.state.gardenProgress,
+          targetDay,
+        ),
+      };
+    }
+
     // Two adjacent logical 1280x720 panels: Counter (0..1280) and Prep (1280..2560)
     const camera = configureLogicalCamera(this);
     camera.setScroll(getCameraScrollXForView(this.state.activeView), 0);
@@ -145,15 +173,18 @@ export class RestaurantScene extends Phaser.Scene {
       onPauseAction: () => this.togglePause(),
       onMyPadAction: () => this.toggleMyPad(),
       onRecipeBookAction: () => this.toggleRecipeBook(),
+      onGardenAction: () => this.toggleGarden(),
     });
 
     this.prepView = new PrepView(this, this.state, {
       onReturnToCounter: () => this.handleReturnToCounter(),
       onServeOrder: (plate) => this.handleBringPlateToCounter(plate),
-      onIngredientUsed: (ingredient) => this.handleIngredientUsed(ingredient),
+      onIngredientUsed: (ingredient, usageContext, actionId) =>
+        this.handleIngredientUsed(ingredient, usageContext, actionId),
       onPauseAction: () => this.togglePause(),
       onMyPadAction: () => this.toggleMyPad(),
       onRecipeBookAction: () => this.toggleRecipeBook(),
+      onGardenAction: () => this.toggleGarden(),
     });
 
     this.counterView.applyUserSettings(this.userSettings);
@@ -174,6 +205,7 @@ export class RestaurantScene extends Phaser.Scene {
       onRepairEquipment: (id) => this.handleShopRepairEquipment(id),
       onStartNextDay: () => this.handleStartNextDay(),
       onOpenRecipeBook: () => this.openRecipeBook(),
+      onOpenGarden: () => this.openGarden(),
     });
     this.pauseMenuOverlay = new PauseMenuOverlay(this, {
       onResume: () => this.setPausedState(false, false),
@@ -198,6 +230,15 @@ export class RestaurantScene extends Phaser.Scene {
     this.recipeBookOverlay = new RecipeBookOverlay(this, {
       onClose: () => this.closeRecipeBook(),
     });
+    this.kitchenGardenOverlay = new KitchenGardenOverlay(this, {
+      onClose: () => this.closeGarden(),
+      onDismissIntro: () => this.handleDismissGardenIntro(),
+      onBuySeedPack: (cropId) => this.handleBuyGardenSeedPack(cropId),
+      onPlantCrop: (bedIndex, cropId) => this.handlePlantGardenCrop(bedIndex, cropId),
+      onHarvestBed: (bedIndex) => this.handleHarvestGardenBed(bedIndex),
+      onExpandBed: () => this.handleExpandGardenBed(),
+    });
+    this.kitchenGardenOverlay.setReducedMotion(this.userSettings.reducedMotion);
 
     this.syncViewsAndDom();
     this.bindKeyboardShortcuts();
@@ -212,6 +253,15 @@ export class RestaurantScene extends Phaser.Scene {
       // Directly resume the unfinished shift without re-running Day Opening
       this.closingBellPlayed = restoredState.isClosingTimeReached;
       this.syncViewsAndDom();
+      if (shopQuery.openGarden && this.state.gardenProgress.unlocked) {
+        this.openGarden();
+      }
+    } else if (shopQuery.openGarden && this.state.gardenProgress.unlocked) {
+      this.state = transitionRestaurantState(this.state, {
+        type: 'FINISH_DAY_OPENING',
+      });
+      this.syncViewsAndDom();
+      this.openGarden();
     } else {
       this.beginDayOpeningSequence();
     }
@@ -226,6 +276,7 @@ export class RestaurantScene extends Phaser.Scene {
       this.settingsOverlay?.destroy();
       this.mypadOverlay?.destroy();
       this.recipeBookOverlay?.destroy();
+      this.kitchenGardenOverlay?.destroy();
     });
   }
 
@@ -304,11 +355,26 @@ export class RestaurantScene extends Phaser.Scene {
     this.syncViewsAndDom();
 
     const modifiers = getActiveShopModifiers(this.state);
+    const readyCount = getReadyHarvestCount(this.state.gardenProgress);
+    let gardenNotice: string | undefined;
+    if (
+      this.state.dayNumber === GARDEN_UNLOCK_DAY &&
+      this.state.gardenProgress.unlocked &&
+      !this.state.gardenProgress.introSeen
+    ) {
+      gardenNotice = '🌿 New! Your optional Courtyard Kitchen Garden is now open!';
+    } else if (readyCount > 0) {
+      gardenNotice =
+        readyCount === 1
+          ? '🌿 1 Kitchen Garden crop is ready to harvest!'
+          : `🌿 ${readyCount} Kitchen Garden crops are ready to harvest!`;
+    }
     uiSound.playShopOpen();
     this.dayOpeningOverlay?.show({
       dayNumber: this.state.dayNumber,
       openingBalance: this.state.dailyStats.openingBalance,
       extraShiftMinutes: modifiers.extraShiftMinutes,
+      gardenNotice,
       onComplete: () => this.finishDayOpeningSequence(),
     });
   }
@@ -325,10 +391,16 @@ export class RestaurantScene extends Phaser.Scene {
     this.counterView?.playNextCustomerEntrance(this.state.activeOrder.customerId);
   }
 
-  private handleIngredientUsed(ingredient: IngredientExpenseType): void {
+  private handleIngredientUsed(
+    ingredient: IngredientExpenseType,
+    usageContext?: IngredientUsageContext,
+    actionId?: string,
+  ): void {
     const nextState = transitionRestaurantState(this.state, {
       type: 'RECORD_INGREDIENT_COST',
       ingredient,
+      usageContext,
+      actionId,
     });
     if (nextState === this.state) {
       return;
@@ -647,6 +719,7 @@ export class RestaurantScene extends Phaser.Scene {
     this.dayEndReceiptOverlay?.hide();
     this.afterHoursShopOverlay?.hide();
     this.recipeBookOverlay?.hide();
+    this.kitchenGardenOverlay?.hide();
     this.state = transitionRestaurantState(this.state, {
       type: 'START_NEXT_DAY',
     });
@@ -832,6 +905,151 @@ export class RestaurantScene extends Phaser.Scene {
     }
   }
 
+  private toggleGarden(): void {
+    if (!this.state.gardenProgress.unlocked) {
+      return;
+    }
+    if (this.pauseMenuOverlay?.isVisible() || this.settingsOverlay?.isVisible()) {
+      return;
+    }
+    if (this.kitchenGardenOverlay?.isVisible()) {
+      this.closeGarden();
+    } else {
+      this.openGarden();
+    }
+  }
+
+  private openGarden(): void {
+    if (!this.state.gardenProgress.unlocked) {
+      return;
+    }
+    const canOpenInAfterHours =
+      this.state.dayPhase === 'day_end' && this.state.isShopOpen;
+    if (this.state.dayPhase !== 'open' && !canOpenInAfterHours) {
+      return;
+    }
+    // Cleanly hand off pause ownership if switching from MyPad or Recipe Book
+    let inheritedPause = false;
+    if (this.mypadOverlay?.isVisible()) {
+      inheritedPause = this.pausedByMyPad;
+      this.pausedByMyPad = false;
+      this.mypadOverlay.hide();
+    }
+    if (this.recipeBookOverlay?.isVisible()) {
+      inheritedPause = inheritedPause || this.pausedByRecipeBook;
+      this.pausedByRecipeBook = false;
+      this.recipeBookOverlay.hide();
+    }
+
+    if (this.state.dayPhase === 'open') {
+      if (inheritedPause) {
+        this.pausedByGarden = true;
+      } else if (!this.state.isPaused) {
+        this.pausedByGarden = true;
+        this.setPausedState(true, false);
+      } else {
+        this.pausedByGarden = false;
+      }
+    } else {
+      this.pausedByGarden = false;
+    }
+
+    uiSound.playTap();
+    this.kitchenGardenOverlay?.show(this.state);
+    this.syncViewsAndDom();
+  }
+
+  private closeGarden(): void {
+    if (!this.kitchenGardenOverlay?.isVisible()) {
+      return;
+    }
+    this.kitchenGardenOverlay.hide();
+    if (this.pausedByGarden) {
+      this.pausedByGarden = false;
+      this.setPausedState(false, false);
+    } else {
+      this.syncViewsAndDom();
+    }
+  }
+
+  private handleDismissGardenIntro(): void {
+    const next = transitionRestaurantState(this.state, {
+      type: 'MARK_GARDEN_INTRO_SEEN',
+    });
+    if (next === this.state) return;
+    this.state = next;
+    this.persistCurrentProgress(
+      this.state.dayPhase === 'day_end',
+      this.state.dayPhase === 'open',
+    );
+    this.kitchenGardenOverlay?.sync(this.state);
+    this.syncViewsAndDom();
+  }
+
+  private handleBuyGardenSeedPack(cropId: GardenCropId): void {
+    const next = transitionRestaurantState(this.state, {
+      type: 'BUY_GARDEN_SEED_PACK',
+      cropId,
+    });
+    if (next === this.state) return;
+    this.state = next;
+    this.persistCurrentProgress(
+      this.state.dayPhase === 'day_end',
+      this.state.dayPhase === 'open',
+    );
+    this.kitchenGardenOverlay?.sync(this.state);
+    this.afterHoursShopOverlay?.sync(this.state);
+    this.syncViewsAndDom();
+  }
+
+  private handlePlantGardenCrop(bedIndex: number, cropId: GardenCropId): void {
+    const next = transitionRestaurantState(this.state, {
+      type: 'PLANT_GARDEN_CROP',
+      bedIndex,
+      cropId,
+    });
+    if (next === this.state) return;
+    this.state = next;
+    this.persistCurrentProgress(
+      this.state.dayPhase === 'day_end',
+      this.state.dayPhase === 'open',
+    );
+    this.kitchenGardenOverlay?.sync(this.state);
+    this.afterHoursShopOverlay?.sync(this.state);
+    this.syncViewsAndDom();
+  }
+
+  private handleHarvestGardenBed(bedIndex: number): void {
+    const next = transitionRestaurantState(this.state, {
+      type: 'HARVEST_GARDEN_BED',
+      bedIndex,
+    });
+    if (next === this.state) return;
+    this.state = next;
+    this.persistCurrentProgress(
+      this.state.dayPhase === 'day_end',
+      this.state.dayPhase === 'open',
+    );
+    this.kitchenGardenOverlay?.sync(this.state);
+    this.afterHoursShopOverlay?.sync(this.state);
+    this.syncViewsAndDom();
+  }
+
+  private handleExpandGardenBed(): void {
+    const next = transitionRestaurantState(this.state, {
+      type: 'EXPAND_GARDEN_BED',
+    });
+    if (next === this.state) return;
+    this.state = next;
+    this.persistCurrentProgress(
+      this.state.dayPhase === 'day_end',
+      this.state.dayPhase === 'open',
+    );
+    this.kitchenGardenOverlay?.sync(this.state);
+    this.afterHoursShopOverlay?.sync(this.state);
+    this.syncViewsAndDom();
+  }
+
   private handleClaimDailyGoal(goalId: string): void {
     const next = transitionRestaurantState(this.state, {
       type: 'CLAIM_DAILY_GOAL',
@@ -878,6 +1096,10 @@ export class RestaurantScene extends Phaser.Scene {
     if (this.state.dayPhase !== 'open') {
       return;
     }
+    if (this.kitchenGardenOverlay?.isVisible()) {
+      this.closeGarden();
+      return;
+    }
     if (this.recipeBookOverlay?.isVisible()) {
       this.closeRecipeBook();
       return;
@@ -916,8 +1138,10 @@ export class RestaurantScene extends Phaser.Scene {
     if (paused && showOverlay) {
       this.pausedByMyPad = false;
       this.pausedByRecipeBook = false;
+      this.pausedByGarden = false;
       this.mypadOverlay?.hide();
       this.recipeBookOverlay?.hide();
+      this.kitchenGardenOverlay?.hide();
       this.pauseMenuOverlay?.show(this.state, autoPaused);
     } else {
       this.settingsOverlay?.hide();
@@ -944,6 +1168,7 @@ export class RestaurantScene extends Phaser.Scene {
     uiSound.applySettings(next);
     this.counterView?.applyUserSettings(next);
     this.prepView?.applyUserSettings(next);
+    this.kitchenGardenOverlay?.setReducedMotion(next.reducedMotion);
     this.state = {
       ...this.state,
       soundEnabled: next.soundEnabled,
@@ -1059,6 +1284,7 @@ export class RestaurantScene extends Phaser.Scene {
       pendingNextDay,
       shopProgress: this.state.shopProgress,
       mypadProgress: this.state.mypadProgress,
+      gardenProgress: this.state.gardenProgress,
       activeShiftSnapshot,
     });
   }
@@ -1157,6 +1383,12 @@ export class RestaurantScene extends Phaser.Scene {
       equippedInterior: this.state.shopProgress.equippedDecorations.interior,
       equippedCounter: this.state.shopProgress.equippedDecorations.counter,
       repairsNeeded,
+      gardenUnlocked: this.state.gardenProgress.unlocked,
+      gardenOpen: Boolean(this.kitchenGardenOverlay?.isVisible()),
+      gardenReadyCount: getReadyHarvestCount(this.state.gardenProgress),
+      gardenCreditsTotal: getTotalGardenCredits(this.state.gardenProgress),
+      dailyIngredientCosts: summary.ingredientCosts,
+      dailyGardenSavings: summary.gardenSavings,
     });
   }
 
@@ -1194,6 +1426,10 @@ export class RestaurantScene extends Phaser.Scene {
     };
 
     const onEscape = (): void => {
+      if (this.kitchenGardenOverlay?.isVisible()) {
+        this.closeGarden();
+        return;
+      }
       if (this.recipeBookOverlay?.isVisible()) {
         this.closeRecipeBook();
         return;
@@ -1215,12 +1451,17 @@ export class RestaurantScene extends Phaser.Scene {
       this.toggleRecipeBook();
     };
 
+    const onGardenKey = (): void => {
+      this.toggleGarden();
+    };
+
     this.input.keyboard?.on('keydown-ENTER', onConfirm);
     this.input.keyboard?.on('keydown-SPACE', onConfirm);
     this.input.keyboard?.on('keydown-ESC', onEscape);
     this.input.keyboard?.on('keydown-P', onPause);
     this.input.keyboard?.on('keydown-M', onMyPadKey);
     this.input.keyboard?.on('keydown-R', onRecipeBookKey);
+    this.input.keyboard?.on('keydown-G', onGardenKey);
 
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.input.keyboard?.off('keydown-ENTER', onConfirm);
@@ -1229,6 +1470,7 @@ export class RestaurantScene extends Phaser.Scene {
       this.input.keyboard?.off('keydown-P', onPause);
       this.input.keyboard?.off('keydown-M', onMyPadKey);
       this.input.keyboard?.off('keydown-R', onRecipeBookKey);
+      this.input.keyboard?.off('keydown-G', onGardenKey);
     });
   }
 }

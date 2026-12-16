@@ -19,7 +19,14 @@ export interface DailyStats {
   readonly salesTotal: number;
   readonly tipsTotal: number;
   readonly refundsTotal: number;
+  /** Net ingredient cost actually charged to cash after garden credits are applied. */
   readonly ingredientCosts: number;
+  /** Full regular ingredient cost before garden free-use credits were applied. */
+  readonly grossIngredientCosts: number;
+  /** Total Taka saved today by harvested Kitchen Garden free-use portions. */
+  readonly gardenSavings: number;
+  /** Total individual ingredient portions covered by Kitchen Garden credits today. */
+  readonly gardenPortionsUsed: number;
   readonly operatingExpenses: number;
   readonly satisfactionSum: number;
   readonly settled: boolean;
@@ -38,7 +45,13 @@ export interface DayReceiptSummary {
   readonly salesTotal: number;
   readonly tipsTotal: number;
   readonly refundsTotal: number;
+  /** Net ingredient expense actually deducted from profit and cash. */
   readonly ingredientCosts: number;
+  /** Full regular ingredient value used during prep before garden savings. */
+  readonly grossIngredientCosts: number;
+  /** Total Taka saved by Kitchen Garden harvested portions. */
+  readonly gardenSavings: number;
+  readonly gardenPortionsUsed: number;
   readonly operatingExpenses: number;
   readonly netProfit: number;
 }
@@ -60,9 +73,34 @@ export function createInitialDailyStats(
     tipsTotal: 0,
     refundsTotal: 0,
     ingredientCosts: 0,
+    grossIngredientCosts: 0,
+    gardenSavings: 0,
+    gardenPortionsUsed: 0,
     operatingExpenses: 0,
     satisfactionSum: 0,
     settled: false,
+  };
+}
+
+export function normalizeDailyStats(raw: DailyStats): DailyStats {
+  const ingredientCosts = roundCurrency(raw.ingredientCosts ?? 0);
+  const gardenSavings = roundCurrency(Math.max(0, raw.gardenSavings ?? 0));
+  const grossIngredientCosts =
+    typeof raw.grossIngredientCosts === 'number' &&
+    Number.isFinite(raw.grossIngredientCosts)
+      ? roundCurrency(Math.max(ingredientCosts, raw.grossIngredientCosts))
+      : roundCurrency(ingredientCosts + gardenSavings);
+  const gardenPortionsUsed =
+    typeof raw.gardenPortionsUsed === 'number' &&
+    Number.isFinite(raw.gardenPortionsUsed)
+      ? Math.max(0, Math.floor(raw.gardenPortionsUsed))
+      : 0;
+  return {
+    ...raw,
+    ingredientCosts,
+    grossIngredientCosts,
+    gardenSavings,
+    gardenPortionsUsed,
   };
 }
 
@@ -72,12 +110,38 @@ export function recordIngredientExpense(
   costMultiplier = 1,
 ): { readonly stats: DailyStats; readonly cost: number } {
   const cost = getIngredientUnitCost(ingredient, costMultiplier);
+  const normalized = normalizeDailyStats(stats);
   return {
     cost,
     stats: {
-      ...stats,
-      ingredientCosts: roundCurrency(stats.ingredientCosts + cost),
+      ...normalized,
+      ingredientCosts: roundCurrency(normalized.ingredientCosts + cost),
+      grossIngredientCosts: roundCurrency(normalized.grossIngredientCosts + cost),
     },
+  };
+}
+
+export interface IngredientUsageLedgerInput {
+  readonly grossCost: number;
+  readonly savedCost: number;
+  readonly chargedCost: number;
+  readonly gardenUnitsUsed: number;
+}
+
+export function recordIngredientUsageBreakdown(
+  stats: DailyStats,
+  usage: IngredientUsageLedgerInput,
+): DailyStats {
+  const normalized = normalizeDailyStats(stats);
+  return {
+    ...normalized,
+    ingredientCosts: roundCurrency(normalized.ingredientCosts + usage.chargedCost),
+    grossIngredientCosts: roundCurrency(
+      normalized.grossIngredientCosts + usage.grossCost,
+    ),
+    gardenSavings: roundCurrency(normalized.gardenSavings + usage.savedCost),
+    gardenPortionsUsed:
+      normalized.gardenPortionsUsed + Math.max(0, Math.floor(usage.gardenUnitsUsed)),
   };
 }
 
@@ -142,34 +206,38 @@ export function getDayReceiptSummary(
   stats: DailyStats,
   currentBalance: number,
 ): DayReceiptSummary {
+  const normalized = normalizeDailyStats(stats);
   const netProfit = calculateNetProfit({
-    salesTotal: stats.salesTotal,
-    tipsTotal: stats.tipsTotal,
-    refundsTotal: stats.refundsTotal,
-    ingredientCosts: stats.ingredientCosts,
-    operatingExpenses: stats.operatingExpenses,
+    salesTotal: normalized.salesTotal,
+    tipsTotal: normalized.tipsTotal,
+    refundsTotal: normalized.refundsTotal,
+    ingredientCosts: normalized.ingredientCosts,
+    operatingExpenses: normalized.operatingExpenses,
   });
-  const totalInteractions = stats.completedOrders + stats.abandonedOrders;
+  const totalInteractions = normalized.completedOrders + normalized.abandonedOrders;
   const averageSatisfaction =
     totalInteractions > 0
-      ? Math.round(stats.satisfactionSum / totalInteractions)
+      ? Math.round(normalized.satisfactionSum / totalInteractions)
       : 100;
 
   return {
-    dayNumber: stats.dayNumber,
-    openingBalance: stats.openingBalance,
+    dayNumber: normalized.dayNumber,
+    openingBalance: normalized.openingBalance,
     closingBalance: roundCurrency(currentBalance),
-    customersServed: stats.customersServed,
-    completedOrders: stats.completedOrders,
-    successfulOrders: stats.perfectOrders + stats.goodOrders,
-    perfectOrders: stats.perfectOrders,
-    abandonedOrders: stats.abandonedOrders,
+    customersServed: normalized.customersServed,
+    completedOrders: normalized.completedOrders,
+    successfulOrders: normalized.perfectOrders + normalized.goodOrders,
+    perfectOrders: normalized.perfectOrders,
+    abandonedOrders: normalized.abandonedOrders,
     averageSatisfaction,
-    salesTotal: stats.salesTotal,
-    tipsTotal: stats.tipsTotal,
-    refundsTotal: stats.refundsTotal,
-    ingredientCosts: stats.ingredientCosts,
-    operatingExpenses: stats.operatingExpenses,
+    salesTotal: normalized.salesTotal,
+    tipsTotal: normalized.tipsTotal,
+    refundsTotal: normalized.refundsTotal,
+    ingredientCosts: normalized.ingredientCosts,
+    grossIngredientCosts: normalized.grossIngredientCosts,
+    gardenSavings: normalized.gardenSavings,
+    gardenPortionsUsed: normalized.gardenPortionsUsed,
+    operatingExpenses: normalized.operatingExpenses,
     netProfit,
   };
 }

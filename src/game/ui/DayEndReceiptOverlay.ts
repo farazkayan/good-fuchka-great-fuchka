@@ -55,6 +55,7 @@ export class DayEndReceiptOverlay {
   private readonly tipsValueText: Phaser.GameObjects.Text;
   private readonly refundsValueText: Phaser.GameObjects.Text;
   private readonly suppliesValueText: Phaser.GameObjects.Text;
+  private readonly gardenSavingsNoteText: Phaser.GameObjects.Text;
   private readonly rentValueText: Phaser.GameObjects.Text;
   private readonly netProfitLabelText: Phaser.GameObjects.Text;
   private readonly netProfitValueText: Phaser.GameObjects.Text;
@@ -276,17 +277,28 @@ export class DayEndReceiptOverlay {
       .setOrigin(1, 0.5);
 
     const suppliesLabel = scene.add
-      .text(leftX, row4Y, 'Ingredient Costs', rowStyleLabel)
+      .text(leftX, row4Y - 3, 'Ingredient Costs', rowStyleLabel)
       .setOrigin(0, 0.5);
     this.suppliesValueText = scene.add
-      .text(rightX, row4Y, '$0.00', { ...rowStyleValue, color: EXPENSE_RED })
+      .text(rightX, row4Y - 3, '$0.00', { ...rowStyleValue, color: EXPENSE_RED })
       .setOrigin(1, 0.5);
 
+    this.gardenSavingsNoteText = scene.add
+      .text(leftX, row4Y + 15, '', {
+        fontFamily: FONTS.UI,
+        fontSize: '12.5px',
+        fontStyle: 'bold',
+        color: INCOME_GREEN,
+        resolution: TEXT_RESOLUTION,
+      })
+      .setOrigin(0, 0.5)
+      .setVisible(false);
+
     const rentLabel = scene.add
-      .text(leftX, row5Y, 'Daily Rent', rowStyleLabel)
+      .text(leftX, row5Y + 4, 'Daily Rent', rowStyleLabel)
       .setOrigin(0, 0.5);
     this.rentValueText = scene.add
-      .text(rightX, row5Y, '-$5.00', { ...rowStyleValue, color: EXPENSE_RED })
+      .text(rightX, row5Y + 4, '-$5.00', { ...rowStyleValue, color: EXPENSE_RED })
       .setOrigin(1, 0.5);
 
     // Perforated dashed divider line matching GPGP receipt
@@ -351,6 +363,7 @@ export class DayEndReceiptOverlay {
       this.refundsValueText,
       suppliesLabel,
       this.suppliesValueText,
+      this.gardenSavingsNoteText,
       rentLabel,
       this.rentValueText,
       dashedLine,
@@ -448,6 +461,16 @@ export class DayEndReceiptOverlay {
     this.suppliesValueText.setColor(
       summary.ingredientCosts > 0 ? EXPENSE_RED : COLORS.PLUM_INK_HEX,
     );
+
+    if (summary.gardenSavings > 0) {
+      this.gardenSavingsNoteText
+        .setText(
+          `🌿 Regular ${formatTaka(summary.grossIngredientCosts)} · Garden Saved ${formatTaka(summary.gardenSavings, true)}`,
+        )
+        .setVisible(true);
+    } else {
+      this.gardenSavingsNoteText.setVisible(false);
+    }
 
     this.rentValueText.setText(formatExpenseCurrency(summary.operatingExpenses));
     this.rentValueText.setColor(

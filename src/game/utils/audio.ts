@@ -1145,6 +1145,148 @@ class UiSoundPlayer {
     });
   }
 
+  public playGardenPlant(): void {
+    if (!this.cooldowns.canPlay('garden_plant', 90)) return;
+    // Soft earthy soil pat + fresh sprout pluck
+    this.playFilteredNoise({
+      durationSec: 0.08,
+      filterType: 'lowpass',
+      frequency: 640,
+      q: 1.1,
+      volume: 0.095,
+    });
+    this.playShapedTone({
+      startFreq: 340,
+      endFreq: 480,
+      durationSec: 0.09,
+      type: 'triangle',
+      volume: 0.07,
+      delaySec: 0.04,
+    });
+  }
+
+  public playGardenHarvest(): void {
+    if (!this.cooldowns.canPlay('garden_harvest', 120)) return;
+    // Crisp leafy rustle + warm uplifting harvest chime
+    this.playFilteredNoise({
+      durationSec: 0.09,
+      filterType: 'bandpass',
+      frequency: 2700,
+      q: 2.0,
+      volume: 0.09,
+    });
+    this.playShapedTone({
+      startFreq: 587.33,
+      endFreq: 587.33,
+      durationSec: 0.1,
+      type: 'triangle',
+      volume: 0.08,
+      delaySec: 0.03,
+    });
+    this.playShapedTone({
+      startFreq: 783.99,
+      endFreq: 880,
+      durationSec: 0.16,
+      type: 'sine',
+      volume: 0.08,
+      delaySec: 0.1,
+    });
+  }
+
+  public playGardenEnter(): void {
+    if (!this.cooldowns.canPlay('garden_enter', 250)) return;
+    // Gentle breeze rustle + soft courtyard wind-chime interval
+    this.playFilteredNoise({
+      durationSec: 0.16,
+      filterType: 'bandpass',
+      frequency: 1650,
+      q: 1.4,
+      volume: 0.055,
+    });
+    this.playShapedTone({
+      startFreq: 523.25,
+      endFreq: 523.25,
+      durationSec: 0.15,
+      type: 'sine',
+      volume: 0.042,
+      delaySec: 0.04,
+    });
+    this.playShapedTone({
+      startFreq: 659.25,
+      endFreq: 659.25,
+      durationSec: 0.18,
+      type: 'sine',
+      volume: 0.038,
+      delaySec: 0.11,
+    });
+  }
+
+  public playGardenSeedPacket(): void {
+    if (!this.cooldowns.canPlay('garden_seed', 80)) return;
+    // Soft kraft paper seed-packet rustle + gentle coin clink
+    this.playFilteredNoise({
+      durationSec: 0.075,
+      filterType: 'bandpass',
+      frequency: 3100,
+      q: 2.2,
+      volume: 0.075,
+    });
+    this.playShapedTone({
+      startFreq: 660,
+      endFreq: 784,
+      durationSec: 0.085,
+      type: 'triangle',
+      volume: 0.055,
+      delaySec: 0.03,
+    });
+  }
+
+  public playGardenBuildBed(): void {
+    if (!this.cooldowns.canPlay('garden_build', 180)) return;
+    // Two warm timber knocks + uplifting wooden marimba chord
+    this.playFilteredNoise({
+      durationSec: 0.06,
+      filterType: 'lowpass',
+      frequency: 520,
+      q: 1.4,
+      volume: 0.12,
+    });
+    this.playShapedTone({
+      startFreq: 196,
+      endFreq: 148,
+      durationSec: 0.07,
+      type: 'triangle',
+      volume: 0.1,
+    });
+    this.playShapedTone({
+      startFreq: 240,
+      endFreq: 185,
+      durationSec: 0.075,
+      type: 'triangle',
+      volume: 0.095,
+      delaySec: 0.11,
+    });
+    this.playShapedTone({
+      startFreq: 440,
+      endFreq: 587.33,
+      durationSec: 0.16,
+      type: 'sine',
+      volume: 0.075,
+      delaySec: 0.21,
+    });
+  }
+
+  public playGardenRustle(): void {
+    if (!this.cooldowns.canPlay('garden_rustle', 100)) return;
+    this.playFilteredNoise({
+      durationSec: 0.08,
+      filterType: 'bandpass',
+      frequency: 2400,
+      q: 1.8,
+      volume: 0.06,
+    });
+  }
+
   // =========================================================================
   // LOW-LEVEL WEB AUDIO SYNTHESIS PRIMITIVES
   // =========================================================================

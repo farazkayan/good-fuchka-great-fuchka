@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import { ASSET_KEYS } from '../assets/assetManifest';
 import { COLORS, FONTS, GAME_WIDTH, TEXT_RESOLUTION } from '../constants';
 import { formatTaka } from '../day/economy';
+import { getReadyHarvestCount } from '../garden/gardenManager';
 import { getMyPadNotificationCounts } from '../mypad/mypadManager';
 import type { PatienceTier } from '../patience/patienceConfig';
 import type { RestaurantState } from '../types';
@@ -66,6 +67,9 @@ export class RestaurantHud {
   private readonly patienceMeterGraphics: Phaser.GameObjects.Graphics;
   private readonly mypadBadgeContainer: Phaser.GameObjects.Container;
   private readonly mypadBadgeText: Phaser.GameObjects.Text;
+  private readonly gardenContainer: Phaser.GameObjects.Container;
+  private readonly gardenBadgeContainer: Phaser.GameObjects.Container;
+  private readonly gardenBadgeText: Phaser.GameObjects.Text;
   private readonly moodX: number;
   private readonly moodW = 128;
   private readonly moodIconBaseX: number;
@@ -85,6 +89,7 @@ export class RestaurantHud {
     onPauseClick?: () => void,
     onMyPadClick?: () => void,
     onRecipeBookClick?: () => void,
+    onGardenClick?: () => void,
   ) {
     this.scene = scene;
     const ox = offsetX;
@@ -270,6 +275,74 @@ export class RestaurantHud {
       .setOrigin(0.5)
       .setDepth(52);
 
+    // 4b. Optional Kitchen Garden Plaque (shown left of Money plaque once unlocked on Day 10+)
+    const gardenW = 54;
+    const gardenX = moneyX - gardenW - 10;
+    this.gardenContainer = scene.add
+      .container(0, 0)
+      .setDepth(52)
+      .setVisible(false);
+
+    const gardenBg = scene.add.graphics();
+    gardenBg.fillStyle(COLORS.PLUM_INK, 0.24);
+    gardenBg.fillRoundedRect(gardenX, PLAQUE_Y + 4, gardenW, PLAQUE_HEIGHT, PLAQUE_RADIUS);
+    gardenBg.fillStyle(0x4a7745, 0.98);
+    gardenBg.fillRoundedRect(gardenX, PLAQUE_Y, gardenW, PLAQUE_HEIGHT, PLAQUE_RADIUS);
+    gardenBg.fillStyle(0x6ca063, 0.4);
+    gardenBg.fillRoundedRect(gardenX + 4, PLAQUE_Y + 4, gardenW - 8, 12, 6);
+    gardenBg.lineStyle(3.2, COLORS.PLUM_INK, 1);
+    gardenBg.strokeRoundedRect(gardenX, PLAQUE_Y, gardenW, PLAQUE_HEIGHT, PLAQUE_RADIUS);
+
+    // Hand-drawn terracotta pot & twin green sprout icon
+    const sproutG = scene.add.graphics();
+    const gx = gardenX + gardenW / 2;
+    const gy = PLAQUE_Y + PLAQUE_HEIGHT / 2;
+    sproutG.fillStyle(0xd2724b, 1);
+    sproutG.fillRoundedRect(gx - 9, gy + 3, 18, 12, 3);
+    sproutG.lineStyle(1.8, COLORS.PLUM_INK, 1);
+    sproutG.strokeRoundedRect(gx - 9, gy + 3, 18, 12, 3);
+    sproutG.lineStyle(2.4, 0xd8f5bd, 1);
+    sproutG.lineBetween(gx, gy + 3, gx, gy - 7);
+    sproutG.fillStyle(0x9be06b, 1);
+    sproutG.fillEllipse(gx - 7, gy - 6, 13, 8);
+    sproutG.fillEllipse(gx + 7, gy - 8, 13, 8);
+    sproutG.lineStyle(1.6, COLORS.PLUM_INK, 0.95);
+    sproutG.strokeEllipse(gx - 7, gy - 6, 13, 8);
+    sproutG.strokeEllipse(gx + 7, gy - 8, 13, 8);
+
+    const gBadgeBg = scene.add.graphics();
+    gBadgeBg.fillStyle(0xf2b53b, 1);
+    gBadgeBg.fillCircle(0, 0, 10);
+    gBadgeBg.lineStyle(2, COLORS.PLUM_INK, 1);
+    gBadgeBg.strokeCircle(0, 0, 10);
+    this.gardenBadgeText = scene.add
+      .text(0, 0, '', {
+        fontFamily: FONTS.TITLE,
+        fontSize: '11px',
+        fontStyle: 'bold',
+        color: COLORS.PLUM_INK_HEX,
+        resolution: TEXT_RESOLUTION,
+      })
+      .setOrigin(0.5);
+    this.gardenBadgeContainer = scene.add
+      .container(gardenX + gardenW - 4, PLAQUE_Y + 6, [gBadgeBg, this.gardenBadgeText])
+      .setVisible(false);
+
+    this.gardenContainer.add([gardenBg, sproutG, this.gardenBadgeContainer]);
+
+    if (onGardenClick) {
+      const gardenHit = scene.add
+        .zone(gardenX + gardenW / 2, PLAQUE_Y + PLAQUE_HEIGHT / 2, gardenW, PLAQUE_HEIGHT)
+        .setOrigin(0.5)
+        .setInteractive({ useHandCursor: true });
+      gardenHit.on('pointerup', () => {
+        if (this.gardenContainer.visible) {
+          onGardenClick();
+        }
+      });
+      this.gardenContainer.add(gardenHit);
+    }
+
     this.syncWithState(initialState);
   }
 
@@ -292,6 +365,16 @@ export class RestaurantHud {
     this.mypadBadgeContainer.setVisible(badgeTotal > 0);
     if (badgeTotal > 0) {
       this.mypadBadgeText.setText(String(badgeTotal));
+    }
+
+    const gardenUnlocked = state.gardenProgress.unlocked;
+    this.gardenContainer.setVisible(gardenUnlocked);
+    if (gardenUnlocked) {
+      const readyCount = getReadyHarvestCount(state.gardenProgress);
+      this.gardenBadgeContainer.setVisible(readyCount > 0);
+      if (readyCount > 0) {
+        this.gardenBadgeText.setText(String(readyCount));
+      }
     }
   }
 

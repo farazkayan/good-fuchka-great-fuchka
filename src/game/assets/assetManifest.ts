@@ -126,6 +126,9 @@ export const ASSET_KEYS = {
   SHOP_INGREDIENT_TAMARIND_CHUTNEY: 'shop_ingredient_tamarind_chutney',
   SHOP_INGREDIENT_SEV_BHUJIA: 'shop_ingredient_sev_bhujia',
   SHOP_INGREDIENT_CRISP_CUCUMBER: 'shop_ingredient_crisp_cucumber',
+
+  // Garden visual overhaul: sunlit Bengali courtyard environment
+  GARDEN_COURTYARD_BG: 'garden_courtyard_bg',
 } as const;
 
 export type LoadingAssetKey =
@@ -907,5 +910,12 @@ export const IMAGE_ASSET_MANIFEST: readonly ImageAssetEntry[] = [
     group: 'shop',
     essential: true,
     category: 'ingredients',
+  },
+  {
+    key: ASSET_KEYS.GARDEN_COURTYARD_BG,
+    path: '/assets/backgrounds/garden_courtyard_bg.jpg',
+    group: 'shop',
+    essential: false,
+    category: 'backgrounds',
   },
 ];

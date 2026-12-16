@@ -5,7 +5,11 @@ import type {
 } from './customers/customerPersonalities';
 import type { CustomerVisitRecord } from './customers/customerTypes';
 import type { DailyStats, DayReceiptSummary } from './day/dailyStats';
-import type { IngredientExpenseType } from './day/economy';
+import type {
+  IngredientExpenseType,
+  IngredientUsageContext,
+} from './day/economy';
+import type { GardenCropId, GardenProgressState } from './garden/gardenTypes';
 import type { CustomerPatienceState } from './patience/patienceTypes';
 import type { PlateState } from './prep/prepState';
 import type { FuchkaOrderSpec } from './prep/recipes';
@@ -95,6 +99,8 @@ export interface RestaurantState {
   readonly lastCompletedDayReceipt: DayReceiptSummary | null;
   readonly lastShopFeedback: string | null;
   readonly mypadProgress: MyPadProgressState;
+  readonly gardenProgress: GardenProgressState;
+  readonly recentPrepActionIds: readonly string[];
 }
 
 export type RestaurantAction =
@@ -114,6 +120,9 @@ export type RestaurantAction =
   | {
       readonly type: 'RECORD_INGREDIENT_COST';
       readonly ingredient: IngredientExpenseType;
+      readonly quantity?: number;
+      readonly usageContext?: IngredientUsageContext;
+      readonly actionId?: string;
     }
   | { readonly type: 'CLARIFY_ORDER' }
   | { readonly type: 'ACCEPT_ORDER' }
@@ -145,6 +154,15 @@ export type RestaurantAction =
   | { readonly type: 'CLAIM_DAILY_GOAL'; readonly goalId: string }
   | { readonly type: 'CLAIM_ACHIEVEMENT'; readonly achievementId: string }
   | { readonly type: 'MARK_MYPAD_APP_SEEN'; readonly app: MyPadAppId }
+  | { readonly type: 'MARK_GARDEN_INTRO_SEEN' }
+  | { readonly type: 'BUY_GARDEN_SEED_PACK'; readonly cropId: GardenCropId }
+  | {
+      readonly type: 'PLANT_GARDEN_CROP';
+      readonly bedIndex: number;
+      readonly cropId: GardenCropId;
+    }
+  | { readonly type: 'HARVEST_GARDEN_BED'; readonly bedIndex: number }
+  | { readonly type: 'EXPAND_GARDEN_BED' }
   | { readonly type: 'COMPLETE_TRANSITION' };
 
 export type AppDomState = 'boot' | 'preload' | 'title' | 'playing';

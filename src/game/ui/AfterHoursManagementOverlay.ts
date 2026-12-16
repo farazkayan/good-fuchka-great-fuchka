@@ -14,6 +14,7 @@ import {
 } from '../day/dayClock';
 import { getDayReceiptSummary, type DayReceiptSummary } from '../day/dailyStats';
 import { formatTaka } from '../day/economy';
+import { getReadyHarvestCount } from '../garden/gardenManager';
 import {
   DECORATION_CATEGORIES,
   DECORATION_COLLECTIONS,
@@ -59,6 +60,7 @@ export interface AfterHoursShopCallbacks {
   readonly onRepairEquipment: (equipmentId: EquipmentId) => void;
   readonly onStartNextDay: () => void;
   readonly onOpenRecipeBook?: () => void;
+  readonly onOpenGarden?: () => void;
 }
 
 // Cozy twilight & Bengali storybook palette aligned with Good Fuchka, Great Fuchka
@@ -120,6 +122,9 @@ export class AfterHoursManagementOverlay {
   private readonly nightTimeText: Phaser.GameObjects.Text;
   private readonly balancePlaqueGroup: Phaser.GameObjects.Container;
   private readonly balanceText: Phaser.GameObjects.Text;
+  private readonly gardenTopBtn: Phaser.GameObjects.Container;
+  private readonly gardenBadgeGroup: Phaser.GameObjects.Container;
+  private readonly gardenBadgeText: Phaser.GameObjects.Text;
   private readonly navContainer: Phaser.GameObjects.Container;
   private readonly contentContainer: Phaser.GameObjects.Container;
   private readonly feedbackContainer: Phaser.GameObjects.Container;
@@ -236,6 +241,69 @@ export class AfterHoursManagementOverlay {
       cashIcon,
       this.balanceText,
     ]);
+
+    // 4a. Optional Top-Bar Kitchen Garden Button (visible once Garden unlocks on Day 10+)
+    const gardenBtnX = balX - 68;
+    const gardenPlaque = scene.add.graphics();
+    gardenPlaque.fillStyle(0x160a21, 0.34);
+    gardenPlaque.fillRoundedRect(0, 4, 56, 56, 13);
+    gardenPlaque.fillStyle(0x467241, 0.98);
+    gardenPlaque.fillRoundedRect(0, 0, 56, 56, 13);
+    gardenPlaque.lineStyle(3, NIGHT_PLAQUE_BORDER, 1);
+    gardenPlaque.strokeRoundedRect(0, 0, 56, 56, 13);
+
+    const gArt = scene.add.graphics();
+    gArt.fillStyle(0xd2724b, 1);
+    gArt.fillRoundedRect(19, 31, 18, 12, 3);
+    gArt.lineStyle(1.8, COLORS.PLUM_INK, 1);
+    gArt.strokeRoundedRect(19, 31, 18, 12, 3);
+    gArt.lineStyle(2.4, 0xd8f5bd, 1);
+    gArt.lineBetween(28, 31, 28, 21);
+    gArt.fillStyle(0x9be06b, 1);
+    gArt.fillEllipse(21, 22, 13, 8);
+    gArt.fillEllipse(35, 20, 13, 8);
+    gArt.lineStyle(1.5, COLORS.PLUM_INK, 0.95);
+    gArt.strokeEllipse(21, 22, 13, 8);
+    gArt.strokeEllipse(35, 20, 13, 8);
+
+    const gBadgeBg = scene.add.graphics();
+    gBadgeBg.fillStyle(0xf2b53b, 1);
+    gBadgeBg.fillCircle(0, 0, 10);
+    gBadgeBg.lineStyle(2, COLORS.PLUM_INK, 1);
+    gBadgeBg.strokeCircle(0, 0, 10);
+    this.gardenBadgeText = scene.add
+      .text(0, 0, '', {
+        fontFamily: FONTS.TITLE,
+        fontSize: '11px',
+        fontStyle: 'bold',
+        color: COLORS.PLUM_INK_HEX,
+        resolution: TEXT_RESOLUTION,
+      })
+      .setOrigin(0.5);
+    this.gardenBadgeGroup = scene.add
+      .container(50, 6, [gBadgeBg, this.gardenBadgeText])
+      .setVisible(false);
+
+    const gardenHit = scene.add
+      .zone(28, 28, 56, 56)
+      .setOrigin(0.5)
+      .setInteractive({ useHandCursor: true });
+    this.gardenTopBtn = scene.add
+      .container(gardenBtnX, 14, [
+        gardenPlaque,
+        gArt,
+        this.gardenBadgeGroup,
+        gardenHit,
+      ])
+      .setVisible(false);
+    gardenHit.on('pointerover', () => this.gardenTopBtn.setScale(1.04));
+    gardenHit.on('pointerout', () => this.gardenTopBtn.setScale(1));
+    gardenHit.on('pointerup', () => {
+      if (this.gardenTopBtn.visible) {
+        uiSound.playTap();
+        this.callbacks.onOpenGarden?.();
+      }
+    });
 
     const bookBtnX = GAME_WIDTH - 80;
     const bookPlaque = this.drawNightPlaque(0, 0, 56, 56);
@@ -367,6 +435,7 @@ export class AfterHoursManagementOverlay {
       centerPlaque,
       miniEmblem,
       shopTitle,
+      this.gardenTopBtn,
       this.balancePlaqueGroup,
       recipeBookBtn,
       trayBg,
@@ -448,6 +517,17 @@ export class AfterHoursManagementOverlay {
       });
     }
     this.lastDisplayedMoney = state.money;
+
+    // Sync optional Kitchen Garden button in After-Hours top bar
+    const gardenUnlocked = state.gardenProgress.unlocked;
+    this.gardenTopBtn.setVisible(gardenUnlocked);
+    if (gardenUnlocked) {
+      const ready = getReadyHarvestCount(state.gardenProgress);
+      this.gardenBadgeGroup.setVisible(ready > 0);
+      if (ready > 0) {
+        this.gardenBadgeText.setText(String(ready));
+      }
+    }
 
     this.nextDayLabel.setText(`Next Day · ${state.dayNumber + 1} →`);
     this.redrawResultsButton();
@@ -729,10 +809,12 @@ export class AfterHoursManagementOverlay {
 
     this.contentContainer.add([card, ribbonTitle, hoursNote]);
 
+    const hasGardenSavings = receipt.gardenSavings > 0;
     const rows: readonly {
       label: string;
       value: string;
       color: string;
+      subtext?: string;
     }[] = [
       {
         label: 'Sales Revenue',
@@ -753,12 +835,15 @@ export class AfterHoursManagementOverlay {
         color: receipt.refundsTotal > 0 ? EXPENSE_RED : COLORS.PLUM_INK_HEX,
       },
       {
-        label: 'Ingredient Costs',
+        label: hasGardenSavings ? 'Net Ingredient Expense' : 'Ingredient Costs',
         value:
           receipt.ingredientCosts > 0
             ? formatTaka(-receipt.ingredientCosts)
             : formatTaka(0),
         color: receipt.ingredientCosts > 0 ? EXPENSE_RED : COLORS.PLUM_INK_HEX,
+        subtext: hasGardenSavings
+          ? `Regular ${formatTaka(receipt.grossIngredientCosts)} · 🌿 Garden Saved ${formatTaka(receipt.gardenSavings, true)}`
+          : undefined,
       },
       {
         label: 'Daily Shop Rent',
@@ -771,7 +856,7 @@ export class AfterHoursManagementOverlay {
     ];
 
     rows.forEach((row, idx) => {
-      const ry = cardY + 118 + idx * 45;
+      const ry = cardY + 114 + idx * 45 + (hasGardenSavings && idx === 4 ? 8 : 0);
       const lbl = this.scene.add
         .text(cardX + 30, ry, row.label, {
           fontFamily: FONTS.UI,
@@ -791,6 +876,18 @@ export class AfterHoursManagementOverlay {
         })
         .setOrigin(1, 0.5);
       this.contentContainer.add([lbl, val]);
+      if (row.subtext) {
+        const sub = this.scene.add
+          .text(cardX + 30, ry + 18, row.subtext, {
+            fontFamily: FONTS.UI,
+            fontSize: '12.5px',
+            fontStyle: 'bold',
+            color: INCOME_GREEN,
+            resolution: TEXT_RESOLUTION,
+          })
+          .setOrigin(0, 0.5);
+        this.contentContainer.add(sub);
+      }
     });
 
     // Dashed ledger divider

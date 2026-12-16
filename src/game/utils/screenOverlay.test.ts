@@ -246,6 +246,7 @@ test('every screen-pinned overlay in src/game/ui applies recursive scrollFactor 
     'DayOpeningOverlay.ts',
     'DayEndReceiptOverlay.ts',
     'AfterHoursManagementOverlay.ts',
+    'KitchenGardenOverlay.ts',
   ];
 
   for (const fileName of overlayFiles) {

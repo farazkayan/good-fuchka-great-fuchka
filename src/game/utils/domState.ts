@@ -48,6 +48,12 @@ export interface DomStatePatch {
   equippedInterior?: string;
   equippedCounter?: string;
   repairsNeeded?: number;
+  gardenUnlocked?: boolean;
+  gardenOpen?: boolean;
+  gardenReadyCount?: number;
+  gardenCreditsTotal?: number;
+  dailyIngredientCosts?: number;
+  dailyGardenSavings?: number;
 }
 
 export function syncDomGameState(patch: DomStatePatch): void {
@@ -178,6 +184,24 @@ export function syncDomGameState(patch: DomStatePatch): void {
   if (patch.repairsNeeded !== undefined) {
     dataset.repairsNeeded = String(patch.repairsNeeded);
   }
+  if (patch.gardenUnlocked !== undefined) {
+    dataset.gardenUnlocked = patch.gardenUnlocked ? 'true' : 'false';
+  }
+  if (patch.gardenOpen !== undefined) {
+    dataset.gardenOpen = patch.gardenOpen ? 'true' : 'false';
+  }
+  if (patch.gardenReadyCount !== undefined) {
+    dataset.gardenReadyCount = String(patch.gardenReadyCount);
+  }
+  if (patch.gardenCreditsTotal !== undefined) {
+    dataset.gardenCreditsTotal = String(patch.gardenCreditsTotal);
+  }
+  if (patch.dailyIngredientCosts !== undefined) {
+    dataset.dailyIngredientCosts = patch.dailyIngredientCosts.toFixed(2);
+  }
+  if (patch.dailyGardenSavings !== undefined) {
+    dataset.dailyGardenSavings = patch.dailyGardenSavings.toFixed(2);
+  }
 }
 
 export function dismissBootSplash(): void {
@@ -236,19 +260,31 @@ export function getPatienceSpeedFromQuery(): number {
 
 export interface ShopTestQueryParams {
   readonly openShop: boolean;
+  readonly openGarden: boolean;
+  readonly testDay: number | null;
   readonly bonusFunds: number;
   readonly testRepair: boolean;
 }
 
 export function getShopTestQueryParams(): ShopTestQueryParams {
   if (typeof window === 'undefined') {
-    return { openShop: false, bonusFunds: 0, testRepair: false };
+    return {
+      openShop: false,
+      openGarden: false,
+      testDay: null,
+      bonusFunds: 0,
+      testRepair: false,
+    };
   }
   const params = new URLSearchParams(window.location.search);
   const openShop = params.get('openShop') === '1';
+  const openGarden = params.get('openGarden') === '1';
+  const rawDay = Number(params.get('day') ?? '');
+  const testDay =
+    Number.isFinite(rawDay) && rawDay >= 1 ? Math.min(99, Math.floor(rawDay)) : null;
   const rawBonus = Number(params.get('bonusFunds') ?? '0');
   const bonusFunds =
     Number.isFinite(rawBonus) && rawBonus > 0 ? Math.min(500, rawBonus) : 0;
   const testRepair = params.get('testRepair') === '1';
-  return { openShop, bonusFunds, testRepair };
+  return { openShop, openGarden, testDay, bonusFunds, testRepair };
 }

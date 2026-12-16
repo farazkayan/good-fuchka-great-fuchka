@@ -71,7 +71,12 @@ import {
   getValidPrepTargets,
 } from '../prep/prepFeedbackLogic';
 import type { RestaurantState } from '../types';
-import type { IngredientExpenseType } from '../day/economy';
+import {
+  prepToolToExpenseType,
+  type IngredientExpenseType,
+  type IngredientUsageContext,
+} from '../day/economy';
+import { getGardenCreditsForExpense } from '../garden/gardenManager';
 import { getActiveShopModifiers } from '../state/restaurantState';
 import type { UserSettings } from '../state/userSettings';
 import { RestaurantHud } from '../ui/RestaurantHud';
@@ -81,10 +86,15 @@ import { syncDomGameState } from '../utils/domState';
 export interface PrepViewCallbacks {
   onReturnToCounter: () => void;
   onServeOrder: (plate: PlateState) => void;
-  onIngredientUsed?: (ingredient: IngredientExpenseType) => void;
+  onIngredientUsed?: (
+    ingredient: IngredientExpenseType,
+    usageContext?: IngredientUsageContext,
+    actionId?: string,
+  ) => void;
   onPauseAction?: () => void;
   onMyPadAction?: () => void;
   onRecipeBookAction?: () => void;
+  onGardenAction?: () => void;
 }
 
 type MatteButtonStyle = 'serve' | 'back';
@@ -328,6 +338,9 @@ interface IngredientBinNode {
   readonly image: Phaser.GameObjects.Image;
   readonly baseScale: number;
   readonly selectRing: Phaser.GameObjects.Graphics;
+  readonly gardenBadgeContainer: Phaser.GameObjects.Container;
+  readonly gardenBadgeBg: Phaser.GameObjects.Graphics;
+  readonly gardenBadgeText: Phaser.GameObjects.Text;
   baseY: number;
 }
 
@@ -392,6 +405,7 @@ export class PrepView {
   private reducedMotion = false;
   private tutorialHintsEnabled = true;
   private emptyMatPulseTween?: Phaser.Tweens.Tween;
+  private prepActionSeq = 0;
 
   // Active drag state
   private activeDrag: ActiveDragPayload | null = null;
@@ -430,6 +444,7 @@ export class PrepView {
       () => this.callbacks.onPauseAction?.(),
       () => this.callbacks.onMyPadAction?.(),
       () => this.callbacks.onRecipeBookAction?.(),
+      () => this.callbacks.onGardenAction?.(),
     );
 
     // 3. Feedback toast manager
@@ -965,6 +980,29 @@ export class PrepView {
             hasUpperTok = true;
           }
         }
+
+        // Show subtle emerald garden credit badge ONLY when harvested free portions > 0
+        const expenseType = prepToolToExpenseType(id);
+        const freeCredits = getGardenCreditsForExpense(
+          state.gardenProgress,
+          expenseType,
+        );
+        if (freeCredits > 0) {
+          const textStr = `🌿${freeCredits}`;
+          if (node.gardenBadgeText.text !== textStr) {
+            node.gardenBadgeText.setText(textStr);
+            const bw = Math.max(30, Math.ceil(node.gardenBadgeText.width) + 10);
+            const bh = 16;
+            node.gardenBadgeBg.clear();
+            node.gardenBadgeBg.fillStyle(0x3f8538, 0.96);
+            node.gardenBadgeBg.fillRoundedRect(-bw / 2, -bh / 2, bw, bh, 7);
+            node.gardenBadgeBg.lineStyle(1.6, COLORS.PLUM_INK, 0.95);
+            node.gardenBadgeBg.strokeRoundedRect(-bw / 2, -bh / 2, bw, bh, 7);
+          }
+          node.gardenBadgeContainer.setVisible(true);
+        } else {
+          node.gardenBadgeContainer.setVisible(false);
+        }
       } else {
         node.container.setVisible(false);
         if (this.activeTool === id) {
@@ -1060,12 +1098,39 @@ export class PrepView {
     labelBg.lineStyle(1.5, COLORS.PLUM_INK, 0.78);
     labelBg.strokeRoundedRect(-pillW / 2, labelY - pillH / 2, pillW, pillH, 6);
 
+    // Subtle free-use garden credit badge tucked at top-right of container (hidden when 0)
+    const gardenBadgeBg = this.scene.add.graphics();
+    const gardenBadgeText = this.scene.add
+      .text(0, 0, '', {
+        fontFamily: FONTS.TITLE,
+        fontSize: '9.5px',
+        fontStyle: 'bold',
+        color: '#FFFDF7',
+        resolution: TEXT_RESOLUTION,
+      })
+      .setOrigin(0.5);
+    const gardenBadgeContainer = this.scene.add
+      .container(
+        Math.round(binW / 2 - 14),
+        Math.round(-binH / 2 + (isUpperTier ? 8 : 11)),
+        [gardenBadgeBg, gardenBadgeText],
+      )
+      .setVisible(false);
+
     const hitZone = this.scene.add
       .zone(0, 0, binW, binH)
       .setOrigin(0.5)
       .setInteractive({ useHandCursor: true });
 
-    container.add([shadow, selectRing, image, labelBg, labelText, hitZone]);
+    container.add([
+      shadow,
+      selectRing,
+      image,
+      labelBg,
+      labelText,
+      gardenBadgeContainer,
+      hitZone,
+    ]);
 
     hitZone.on('pointerover', () => {
       if (!this.isViewInteractive || this.activeDrag) return;
@@ -1163,6 +1228,9 @@ export class PrepView {
       image,
       baseScale,
       selectRing,
+      gardenBadgeContainer,
+      gardenBadgeBg,
+      gardenBadgeText,
       baseY: worldY,
     };
   }
@@ -2069,7 +2137,7 @@ export class PrepView {
       const result = placeShellInNextEmptySlot(this.plateState);
       if (result.changed) {
         this.plateState = result.state;
-        this.callbacks.onIngredientUsed?.('shell');
+        this.emitIngredientUsed('shell', 'shell');
         uiSound.playShellPlace();
         if (nextEmpty) {
           this.triggerShellFlight(nextEmpty.index);
@@ -2166,7 +2234,7 @@ export class PrepView {
         const result = placeShellInNextEmptySlot(this.plateState);
         if (result.changed) {
           this.plateState = result.state;
-          this.callbacks.onIngredientUsed?.('shell');
+          this.emitIngredientUsed('shell', 'shell');
           uiSound.playShellPlace();
           if (fromTap && nextEmpty) {
             this.triggerShellFlight(nextEmpty.index);
@@ -2194,7 +2262,7 @@ export class PrepView {
       const result = applySweetDoi(this.plateState);
       if (result.changed) {
         this.plateState = result.state;
-        this.callbacks.onIngredientUsed?.('sweet_yogurt');
+        this.emitIngredientUsed('sweet_yogurt', 'platter');
         const isExtra = (this.plateState.doiLevel ?? 0) >= 2;
         uiSound.playDoiSpoon(isExtra);
         playDoiSpoonEffect(this.scene, cx, cy, isExtra, {
@@ -2212,7 +2280,7 @@ export class PrepView {
       const result = applyTamarindChutney(this.plateState);
       if (result.changed) {
         this.plateState = result.state;
-        this.callbacks.onIngredientUsed?.('tamarind_chutney');
+        this.emitIngredientUsed('tamarind_chutney', 'platter');
         const isExtra = (this.plateState.chutneyLevel ?? 0) >= 2;
         uiSound.playChutneyDrizzle(isExtra);
         playChutneyDrizzleEffect(this.scene, cx, cy, isExtra, {
@@ -2239,7 +2307,7 @@ export class PrepView {
       const result = applyPlatterTopping(this.plateState, topping);
       if (result.changed) {
         this.plateState = result.state;
-        this.callbacks.onIngredientUsed?.(topping);
+        this.emitIngredientUsed(topping, 'platter');
         if (topping === 'sev_bhujia') {
           uiSound.playSevSprinkle();
         } else if (topping === 'crisp_cucumber') {
@@ -2277,11 +2345,20 @@ export class PrepView {
     );
   }
 
+  private emitIngredientUsed(
+    ingredient: IngredientExpenseType,
+    usageContext: IngredientUsageContext,
+  ): void {
+    this.prepActionSeq += 1;
+    const actionId = `d${this.restaurantState.dayNumber}_o${this.restaurantState.activeOrder.id}_${this.prepActionSeq}`;
+    this.callbacks.onIngredientUsed?.(ingredient, usageContext, actionId);
+  }
+
   private applyShellPlacement(slotIndex: number, animateFlight: boolean): void {
     const result = placeShellInSlot(this.plateState, slotIndex);
     if (result.changed) {
       this.plateState = result.state;
-      this.callbacks.onIngredientUsed?.('shell');
+      this.emitIngredientUsed('shell', 'shell');
       uiSound.playShellPlace();
       if (animateFlight) {
         this.triggerShellFlight(slotIndex);
@@ -2304,7 +2381,7 @@ export class PrepView {
       const result = fillShellInSlot(this.plateState, slotIndex);
       if (result.changed) {
         this.plateState = result.state;
-        this.callbacks.onIngredientUsed?.('aloo_chola');
+        this.emitIngredientUsed('aloo_chola', 'shell');
         uiSound.playScoopFill();
         playScoopFillEffect(this.scene, worldX, worldY, {
           reducedMotion: this.reducedMotion,
@@ -2331,7 +2408,7 @@ export class PrepView {
       const result = applyGarnishToSlot(this.plateState, slotIndex, toolId);
       if (result.changed) {
         this.plateState = result.state;
-        this.callbacks.onIngredientUsed?.(toolId);
+        this.emitIngredientUsed(toolId, 'shell');
         const updatedSlot = this.plateState.slots[slotIndex];
         const isExtraSpicy =
           toolId === 'chili' && (updatedSlot?.chiliLevel ?? 0) >= 2;
@@ -2364,7 +2441,7 @@ export class PrepView {
     const result = pourTamarindTok(this.plateState);
     if (result.changed) {
       this.plateState = result.state;
-      this.callbacks.onIngredientUsed?.('tok_pour');
+      this.emitIngredientUsed('tok_pour', 'pour');
       const isExtra = this.plateState.tokLevel === 2;
       uiSound.playTokPour(isExtra);
       playTokPourEffect(this.scene, worldX, worldY, isExtra, {
@@ -2386,7 +2463,7 @@ export class PrepView {
     const result = applyTokAddition(this.plateState, addition);
     if (result.changed) {
       this.plateState = result.state;
-      this.callbacks.onIngredientUsed?.(addition);
+      this.emitIngredientUsed(addition, 'infusion');
       uiSound.playTokInfusion(addition);
       playTokInfusionEffect(this.scene, worldX, worldY, addition, {
         reducedMotion: this.reducedMotion,

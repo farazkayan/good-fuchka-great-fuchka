@@ -22,12 +22,30 @@ import {
 import {
   createInitialDailyStats,
   getDayReceiptSummary,
-  recordIngredientExpense,
+  normalizeDailyStats,
+  recordIngredientUsageBreakdown,
   recordOrderAbandonment,
   recordOrderOutcome,
   settleDayOperatingExpenses,
 } from '../day/dailyStats';
-import { STARTING_BALANCE, roundCurrency } from '../day/economy';
+import {
+  STARTING_BALANCE,
+  getIngredientUnitCost,
+  getIngredientUsageUnits,
+  roundCurrency,
+} from '../day/economy';
+import {
+  advanceGardenGrowthForNewDay,
+  consumeGardenCreditsForUsage,
+  createInitialGardenState,
+  harvestGardenBed,
+  markGardenIntroSeen,
+  plantSeedInBed,
+  purchaseGardenBedExpansion,
+  purchaseSeedPack,
+  syncGardenUnlockForDay,
+} from '../garden/gardenManager';
+import type { GardenProgressState } from '../garden/gardenTypes';
 import { PATIENCE_CONFIG } from '../patience/patienceConfig';
 import {
   applyClarificationPatiencePenalty,
@@ -142,6 +160,7 @@ export interface CreateStateOptions {
   readonly initialDayPhase?: DayPhase;
   readonly upgradePatienceDecayMultiplier?: number;
   readonly shopProgress?: ShopProgressState;
+  readonly gardenProgress?: GardenProgressState;
   readonly random?: () => number;
 }
 
@@ -234,6 +253,13 @@ export function createInitialRestaurantState(
         createInitialMyPadProgress(dayNumber, totalOrdersCompleted),
       dayNumber,
     ),
+    gardenProgress: syncGardenUnlockForDay(
+      opts.gardenProgress ??
+        saved?.gardenProgress ??
+        createInitialGardenState(dayNumber),
+      dayNumber,
+    ),
+    recentPrepActionIds: [],
   };
 }
 
@@ -319,7 +345,7 @@ export function restoreRestaurantStateFromSnapshot(
     evaluation: snap.evaluation,
     orderEvaluated: snap.orderEvaluated,
     lastPayout: snap.lastPayout,
-    dailyStats: snap.dailyStats,
+    dailyStats: normalizeDailyStats(snap.dailyStats),
     customerRecords: savedData.customerRecords,
     recentCustomerIds: snap.recentCustomerIds,
     unlocks: savedData.unlocks,
@@ -334,6 +360,11 @@ export function restoreRestaurantStateFromSnapshot(
         createInitialMyPadProgress(snap.dayNumber, savedData.totalOrdersCompleted),
       snap.dayNumber,
     ),
+    gardenProgress: syncGardenUnlockForDay(
+      savedData.gardenProgress ?? createInitialGardenState(snap.dayNumber),
+      snap.dayNumber,
+    ),
+    recentPrepActionIds: [],
   };
 }
 
@@ -525,19 +556,47 @@ export function transitionRestaurantState(
       if (state.dayPhase !== 'open' || state.isPaused) {
         return state;
       }
+      if (
+        action.actionId &&
+        state.recentPrepActionIds.includes(action.actionId)
+      ) {
+        return state;
+      }
       const modifiers = getActiveShopModifiers(state);
       const extraMult =
         action.ingredient === 'aloo_chola' ? modifiers.fillingCostMultiplier : 1;
       const totalMultiplier = modifiers.ingredientCostMultiplier * extraMult;
-      const { stats, cost } = recordIngredientExpense(
-        state.dailyStats,
+      const units = getIngredientUsageUnits(
+        action.ingredient,
+        action.usageContext ?? 'shell',
+        action.quantity,
+      );
+      const effectiveUnitCost = getIngredientUnitCost(
         action.ingredient,
         totalMultiplier,
       );
+      const consumption = consumeGardenCreditsForUsage(
+        state.gardenProgress,
+        action.ingredient,
+        units,
+        effectiveUnitCost,
+      );
+      const nextDailyStats = recordIngredientUsageBreakdown(state.dailyStats, {
+        grossCost: consumption.grossCost,
+        savedCost: consumption.savedCost,
+        chargedCost: consumption.chargedCost,
+        gardenUnitsUsed: consumption.gardenUnitsUsed,
+      });
+      const nextRecentActionIds = action.actionId
+        ? [...state.recentPrepActionIds.slice(-39), action.actionId]
+        : state.recentPrepActionIds;
+
       return {
         ...state,
-        money: roundCurrency(state.money - cost),
-        dailyStats: stats,
+        money: roundCurrency(state.money - consumption.chargedCost),
+        dailyStats: nextDailyStats,
+        gardenProgress: consumption.garden,
+        recentPrepActionIds: nextRecentActionIds,
       };
     }
 
@@ -1054,6 +1113,11 @@ export function transitionRestaurantState(
         lastPayout: null,
         dailyStats: createInitialDailyStats(nextDayNumber, state.money),
         mypadProgress: ensureDailyGoalsForDay(state.mypadProgress, nextDayNumber),
+        gardenProgress: advanceGardenGrowthForNewDay(
+          state.gardenProgress,
+          nextDayNumber,
+        ),
+        recentPrepActionIds: [],
       };
     }
 
@@ -1101,6 +1165,65 @@ export function transitionRestaurantState(
       return {
         ...state,
         mypadProgress: nextMyPad,
+      };
+    }
+
+    case 'MARK_GARDEN_INTRO_SEEN': {
+      const nextGarden = markGardenIntroSeen(state.gardenProgress);
+      if (nextGarden === state.gardenProgress) {
+        return state;
+      }
+      return {
+        ...state,
+        gardenProgress: nextGarden,
+      };
+    }
+
+    case 'BUY_GARDEN_SEED_PACK': {
+      const outcome = purchaseSeedPack(
+        state.money,
+        state.gardenProgress,
+        action.cropId,
+        state.shopProgress.unlockedIngredients,
+      );
+      return {
+        ...state,
+        money: outcome.money,
+        gardenProgress: outcome.garden,
+      };
+    }
+
+    case 'PLANT_GARDEN_CROP': {
+      const outcome = plantSeedInBed(
+        state.gardenProgress,
+        action.bedIndex,
+        action.cropId,
+        state.shopProgress.unlockedIngredients,
+        state.dayNumber,
+      );
+      return {
+        ...state,
+        gardenProgress: outcome.garden,
+      };
+    }
+
+    case 'HARVEST_GARDEN_BED': {
+      const outcome = harvestGardenBed(state.gardenProgress, action.bedIndex);
+      return {
+        ...state,
+        gardenProgress: outcome.garden,
+      };
+    }
+
+    case 'EXPAND_GARDEN_BED': {
+      const outcome = purchaseGardenBedExpansion(
+        state.money,
+        state.gardenProgress,
+      );
+      return {
+        ...state,
+        money: outcome.money,
+        gardenProgress: outcome.garden,
       };
     }
 

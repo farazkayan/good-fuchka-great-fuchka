@@ -18,6 +18,7 @@ export interface DayOpeningOptions {
   readonly dayNumber: number;
   readonly openingBalance: number;
   readonly extraShiftMinutes?: number;
+  readonly gardenNotice?: string;
   readonly onComplete: () => void;
 }
 
@@ -35,6 +36,7 @@ export class DayOpeningOverlay {
   private readonly dayRibbonText: Phaser.GameObjects.Text;
   private readonly subtitleText: Phaser.GameObjects.Text;
   private readonly fundsText: Phaser.GameObjects.Text;
+  private readonly gardenNoticeText: Phaser.GameObjects.Text;
 
   private dismissTimer?: Phaser.Time.TimerEvent;
   private onCompleteCallback?: () => void;
@@ -123,7 +125,7 @@ export class DayOpeningOverlay {
       .setOrigin(0.5);
 
     this.fundsText = scene.add
-      .text(0, 82, 'Opening Balance: $25.00', {
+      .text(0, 74, 'Opening Balance: $25.00', {
         fontFamily: FONTS.TITLE,
         fontSize: '21px',
         fontStyle: 'bold',
@@ -132,6 +134,17 @@ export class DayOpeningOverlay {
       })
       .setOrigin(0.5);
 
+    this.gardenNoticeText = scene.add
+      .text(0, 103, '', {
+        fontFamily: FONTS.UI,
+        fontSize: '12.5px',
+        fontStyle: 'bold',
+        color: '#3D7A36',
+        resolution: TEXT_RESOLUTION,
+      })
+      .setOrigin(0.5)
+      .setVisible(false);
+
     this.card.add([
       cardBg,
       ribbon,
@@ -139,6 +152,7 @@ export class DayOpeningOverlay {
       emblem,
       this.subtitleText,
       this.fundsText,
+      this.gardenNoticeText,
     ]);
 
     this.root.add([this.scrim, this.card]);
@@ -156,6 +170,11 @@ export class DayOpeningOverlay {
       `Opening the doors · ${getShiftHoursLabel(options.extraShiftMinutes ?? 0)}`,
     );
     this.fundsText.setText(`Opening Balance: ${formatTaka(options.openingBalance)}`);
+    if (options.gardenNotice) {
+      this.gardenNoticeText.setText(options.gardenNotice).setVisible(true);
+    } else {
+      this.gardenNoticeText.setVisible(false);
+    }
 
     this.root.setVisible(true);
     this.scrim.setAlpha(0);
