@@ -7,6 +7,8 @@ import {
   applyScreenPinnedScrollFactor,
   computePhaserHitTestPoint,
   computeSliderRatioFromLocalX,
+  computeSliderRatioFromScreenX,
+  getScreenPinnedPointerX,
   type ScrollFactorNode,
 } from './screenOverlay';
 
@@ -150,6 +152,89 @@ test('computeSliderRatioFromLocalX computes zoom- and scroll-invariant Settings 
 
   // Snaps to 5% increments (20 steps)
   assert.equal(computeSliderRatioFromLocalX(padding + trackW * 0.74, padding, trackW), 0.75);
+});
+
+test('getScreenPinnedPointerX and computeSliderRatioFromScreenX stay accurate across HiDPI zoom and camera scroll', () => {
+  const trackX = 620;
+  const trackW = 280;
+
+  // Simulate both software WebGL (zoom=1) and HiDPI backing canvas (zoom=2),
+  // in both Counter (scrollX=0) and Kitchen (scrollX=1280)
+  for (const zoom of [1, 2]) {
+    for (const scrollX of [0, GAME_WIDTH]) {
+      const mockCamera = {
+        zoom,
+        scrollX,
+        getWorldPoint: (px: number, py: number) => ({
+          x: px / zoom + scrollX,
+          y: py / zoom,
+        }),
+      } as unknown as Parameters<typeof getScreenPinnedPointerX>[0];
+
+      // Start of track -> 0%
+      const startX = getScreenPinnedPointerX(mockCamera, { x: trackX * zoom, y: 244 * zoom });
+      assert.equal(startX, trackX);
+      assert.equal(computeSliderRatioFromScreenX(startX, trackX, trackW), 0);
+
+      // Midpoint of track -> 50%
+      const midX = getScreenPinnedPointerX(mockCamera, {
+        x: (trackX + trackW / 2) * zoom,
+        y: 244 * zoom,
+      });
+      assert.equal(midX, trackX + trackW / 2);
+      assert.equal(computeSliderRatioFromScreenX(midX, trackX, trackW), 0.5);
+
+      // End of track -> 100%
+      const endX = getScreenPinnedPointerX(mockCamera, {
+        x: (trackX + trackW) * zoom,
+        y: 244 * zoom,
+      });
+      assert.equal(endX, trackX + trackW);
+      assert.equal(computeSliderRatioFromScreenX(endX, trackX, trackW), 1);
+
+      // Dragging past left/right ends clamps smoothly to 0% and 100%
+      const farLeftX = getScreenPinnedPointerX(mockCamera, { x: 100 * zoom, y: 244 * zoom });
+      const farRightX = getScreenPinnedPointerX(mockCamera, { x: 1200 * zoom, y: 244 * zoom });
+      assert.equal(computeSliderRatioFromScreenX(farLeftX, trackX, trackW), 0);
+      assert.equal(computeSliderRatioFromScreenX(farRightX, trackX, trackW), 1);
+    }
+  }
+
+  // Fallback when camera lacks getWorldPoint
+  const fallbackCamera = { zoom: 2, scrollX: 0 } as unknown as Parameters<
+    typeof getScreenPinnedPointerX
+  >[0];
+  assert.equal(getScreenPinnedPointerX(fallbackCamera, { x: 1520, y: 488 }), 760);
+  assert.equal(computeSliderRatioFromScreenX(760, trackX, trackW), 0.5);
+  assert.equal(computeSliderRatioFromScreenX(Number.NaN, trackX, trackW), 0);
+});
+
+test('SettingsOverlay supports live pointer dragging and listener cleanup for audio sliders', () => {
+  const source = readFileSync(
+    resolve(process.cwd(), 'src/game/ui/SettingsOverlay.ts'),
+    'utf8',
+  );
+  assert.ok(source.includes('getScreenPinnedPointerX'));
+  assert.ok(source.includes('computeSliderRatioFromScreenX'));
+  assert.ok(source.includes("this.scene.input.on('pointermove'"));
+  assert.ok(source.includes("this.scene.input.on('pointerup'"));
+  assert.ok(source.includes("this.scene.input.on('pointerupoutside'"));
+  assert.ok(source.includes('cleanupActiveSlider'));
+});
+
+test('MyPadOverlay paginates Achievements and Daily Goals so cards stay inside tablet screen bounds', () => {
+  const source = readFileSync(
+    resolve(process.cwd(), 'src/game/ui/MyPadOverlay.ts'),
+    'utf8',
+  );
+  assert.ok(source.includes('achievementsPage'));
+  assert.ok(source.includes('dailyGoalsPage'));
+  // Confirm both Daily Goals and Achievements render the compact pager when > 1 page
+  const pagerCalls = source.match(/this\.renderCompactPager\(/g) ?? [];
+  assert.ok(
+    pagerCalls.length >= 5,
+    `Expected renderCompactPager across all 5 list/grid apps, found ${pagerCalls.length}`,
+  );
 });
 
 test('every screen-pinned overlay in src/game/ui applies recursive scrollFactor pinning', () => {

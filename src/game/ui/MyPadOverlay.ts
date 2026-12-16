@@ -81,6 +81,8 @@ export class MyPadOverlay {
   private isOpen = false;
   private activeView: MyPadViewId = 'home';
   private achievementCategory: AchievementCategoryId = 'journey';
+  private dailyGoalsPage = 0;
+  private achievementsPage = 0;
   private reviewsPage = 0;
   private neighbourhoodPage = 0;
   private recipesPage = 0;
@@ -274,6 +276,8 @@ export class MyPadOverlay {
     this.isOpen = true;
     this.currentState = state;
     this.activeView = initialView;
+    this.dailyGoalsPage = 0;
+    this.achievementsPage = 0;
     this.reviewsPage = 0;
     this.neighbourhoodPage = 0;
     this.recipesPage = 0;
@@ -635,11 +639,19 @@ export class MyPadOverlay {
     this.screenContent.add(header);
 
     const goals = state.mypadProgress.dailyGoals;
-    goals.forEach((goal, idx) => {
+    const perPage = 3;
+    const totalPages = Math.max(1, Math.ceil(goals.length / perPage));
+    this.dailyGoalsPage = Math.max(0, Math.min(totalPages - 1, this.dailyGoalsPage));
+    const slice = goals.slice(
+      this.dailyGoalsPage * perPage,
+      this.dailyGoalsPage * perPage + perPage,
+    );
+
+    slice.forEach((goal, idx) => {
       const x = SCREEN_X + 24;
-      const y = SCREEN_Y + STATUS_H + 46 + idx * 134;
+      const y = SCREEN_Y + STATUS_H + 46 + idx * 124;
       const w = SCREEN_W - 48;
-      const h = 118;
+      const h = 112;
 
       const isCurrency =
         goal.metric === 'tips_earned' || goal.metric === 'sales_revenue';
@@ -665,22 +677,22 @@ export class MyPadOverlay {
 
       // Progress bar
       const barX = x + 22;
-      const barY = y + 76;
+      const barY = y + 74;
       const barW = 430;
-      const barH = 18;
+      const barH = 17;
       g.fillStyle(0xe8dac7, 1);
-      g.fillRoundedRect(barX, barY, barW, barH, 9);
+      g.fillRoundedRect(barX, barY, barW, barH, 8.5);
       if (ratio > 0) {
         g.fillStyle(goal.completed ? 0x7cb25a : 0xe8a73e, 1);
-        g.fillRoundedRect(barX, barY, Math.max(12, barW * ratio), barH, 9);
+        g.fillRoundedRect(barX, barY, Math.max(12, barW * ratio), barH, 8.5);
       }
       g.lineStyle(1.8, COLORS.PLUM_INK, 0.9);
-      g.strokeRoundedRect(barX, barY, barW, barH, 9);
+      g.strokeRoundedRect(barX, barY, barW, barH, 8.5);
 
       const title = this.scene.add
-        .text(x + 22, y + 24, goal.title, {
+        .text(x + 22, y + 23, goal.title, {
           fontFamily: FONTS.TITLE,
-          fontSize: '19px',
+          fontSize: '18.5px',
           fontStyle: 'bold',
           color: COLORS.PLUM_INK_HEX,
           resolution: TEXT_RESOLUTION,
@@ -688,7 +700,7 @@ export class MyPadOverlay {
         .setOrigin(0, 0.5);
 
       const desc = this.scene.add
-        .text(x + 22, y + 50, goal.description, {
+        .text(x + 22, y + 48, goal.description, {
           fontFamily: FONTS.UI,
           fontSize: '13.5px',
           fontStyle: '600',
@@ -734,6 +746,19 @@ export class MyPadOverlay {
       );
       this.screenContent.add(btn);
     });
+
+    if (totalPages > 1) {
+      this.renderCompactPager(
+        SCREEN_X + SCREEN_W / 2,
+        SCREEN_Y + SCREEN_H - 26,
+        this.dailyGoalsPage,
+        totalPages,
+        (next) => {
+          this.dailyGoalsPage = next;
+          this.render(state);
+        },
+      );
+    }
   }
 
   // =========================================================================
@@ -770,6 +795,7 @@ export class MyPadOverlay {
         if (!isActive) {
           uiSound.playTap();
           this.achievementCategory = cat.id;
+          this.achievementsPage = 0;
           this.render(state);
         }
       });
@@ -779,17 +805,28 @@ export class MyPadOverlay {
     const items = ACHIEVEMENT_CATALOG.filter(
       (a) => a.category === this.achievementCategory,
     );
+    const perPage = 3;
+    const totalPages = Math.max(1, Math.ceil(items.length / perPage));
+    this.achievementsPage = Math.max(
+      0,
+      Math.min(totalPages - 1, this.achievementsPage),
+    );
+    const slice = items.slice(
+      this.achievementsPage * perPage,
+      this.achievementsPage * perPage + perPage,
+    );
+
     const ctx = {
       lifetimeStats: state.mypadProgress.lifetimeStats,
       customerRecords: state.customerRecords,
       shopProgress: state.shopProgress,
     };
 
-    items.forEach((def, idx) => {
+    slice.forEach((def, idx) => {
       const x = SCREEN_X + 24;
-      const y = SCREEN_Y + STATUS_H + 58 + idx * 130;
+      const y = SCREEN_Y + STATUS_H + 54 + idx * 120;
       const w = SCREEN_W - 48;
-      const h = 114;
+      const h = 110;
 
       const current = readAchievementMetric(def.metric, ctx);
       const completedDay = state.mypadProgress.completedAchievementDays[def.id];
@@ -812,13 +849,13 @@ export class MyPadOverlay {
 
       // Illustrated medal circle
       g.fillStyle(isCompleted ? def.badgeColor : 0xdccfc1, 1);
-      g.fillCircle(x + 44, y + h / 2, 26);
+      g.fillCircle(x + 44, y + h / 2, 25);
       g.lineStyle(2.4, COLORS.PLUM_INK, 1);
-      g.strokeCircle(x + 44, y + h / 2, 26);
+      g.strokeCircle(x + 44, y + h / 2, 25);
 
       // Progress bar
       const barX = x + 86;
-      const barY = y + 76;
+      const barY = y + 73;
       const barW = 360;
       const barH = 16;
       g.fillStyle(0xe8dac7, 1);
@@ -841,7 +878,7 @@ export class MyPadOverlay {
         .setOrigin(0.5);
 
       const title = this.scene.add
-        .text(x + 86, y + 24, def.title, {
+        .text(x + 86, y + 23, def.title, {
           fontFamily: FONTS.TITLE,
           fontSize: '18px',
           fontStyle: 'bold',
@@ -853,7 +890,7 @@ export class MyPadOverlay {
       const dayTag =
         completedDay !== undefined
           ? this.scene.add
-              .text(x + 86 + title.width + 12, y + 24, `· Day ${completedDay}`, {
+              .text(x + 86 + title.width + 12, y + 23, `· Day ${completedDay}`, {
                 fontFamily: FONTS.UI,
                 fontSize: '12.5px',
                 fontStyle: '700',
@@ -864,7 +901,7 @@ export class MyPadOverlay {
           : null;
 
       const desc = this.scene.add
-        .text(x + 86, y + 49, def.description, {
+        .text(x + 86, y + 47, def.description, {
           fontFamily: FONTS.UI,
           fontSize: '13px',
           fontStyle: '600',
@@ -914,6 +951,19 @@ export class MyPadOverlay {
       );
       this.screenContent.add(btn);
     });
+
+    if (totalPages > 1) {
+      this.renderCompactPager(
+        SCREEN_X + SCREEN_W / 2,
+        SCREEN_Y + SCREEN_H - 26,
+        this.achievementsPage,
+        totalPages,
+        (next) => {
+          this.achievementsPage = next;
+          this.render(state);
+        },
+      );
+    }
   }
 
   // =========================================================================

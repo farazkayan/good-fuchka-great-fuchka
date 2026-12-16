@@ -132,3 +132,44 @@ export function computeSliderRatioFromLocalX(
   }
   return Math.round(raw * steps) / steps;
 }
+
+/**
+ * Converts a Phaser Pointer into logical screen-space X (`0..GAME_WIDTH`) for
+ * screen-pinned overlays (`scrollFactor = 0`), invariant to both camera scroll
+ * (`scrollX = 0` vs `1280`) and HiDPI backing-canvas zoom (`RENDER_SCALE = 1` vs `2`).
+ */
+export function getScreenPinnedPointerX(
+  camera: Phaser.Cameras.Scene2D.Camera | null | undefined,
+  pointer: Pick<Phaser.Input.Pointer, 'x' | 'y'>,
+): number {
+  if (!camera) {
+    return pointer.x;
+  }
+  if (typeof camera.getWorldPoint === 'function') {
+    const worldPoint = camera.getWorldPoint(pointer.x, pointer.y);
+    return worldPoint.x - camera.scrollX;
+  }
+  const zoom = camera.zoom > 0 ? camera.zoom : 1;
+  return pointer.x / zoom;
+}
+
+/**
+ * Computes a clamped, optionally stepped [0..1] slider value from a logical screen-space X
+ * coordinate against a track starting at `trackX` with width `trackWidth`.
+ */
+export function computeSliderRatioFromScreenX(
+  screenX: number,
+  trackX: number,
+  trackWidth: number,
+  steps = 100,
+): number {
+  if (trackWidth <= 0 || !Number.isFinite(screenX)) {
+    return 0;
+  }
+  const raw = Math.max(0, Math.min(1, (screenX - trackX) / trackWidth));
+  if (steps <= 0) {
+    return raw;
+  }
+  return Math.round(raw * steps) / steps;
+}
+

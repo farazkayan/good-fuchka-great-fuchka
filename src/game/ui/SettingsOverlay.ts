@@ -19,8 +19,9 @@ import {
 import { uiSound } from '../utils/audio';
 import {
   applyScreenPinnedScrollFactor,
-  computeSliderRatioFromLocalX,
+  computeSliderRatioFromScreenX,
   createScreenPinnedContainer,
+  getScreenPinnedPointerX,
 } from '../utils/screenOverlay';
 
 export type SettingsTabId = 'audio' | 'gameplay' | 'controls' | 'data' | 'about';
@@ -60,6 +61,7 @@ export class SettingsOverlay {
   private settings: UserSettings;
   private statusMessage = '';
   private confirmingReset = false;
+  private activeSliderCleanup?: () => void;
 
   public constructor(
     scene: Phaser.Scene,
@@ -165,6 +167,7 @@ export class SettingsOverlay {
   }
 
   public hide(): void {
+    this.cleanupActiveSlider();
     this.isOpen = false;
     this.confirmingReset = false;
     this.root.setVisible(false);
@@ -175,10 +178,23 @@ export class SettingsOverlay {
   }
 
   public destroy(): void {
+    this.cleanupActiveSlider();
     this.root.destroy(true);
   }
 
-  private updateSettings(patch: Partial<UserSettings>, feedback?: string): void {
+  private cleanupActiveSlider(): void {
+    if (this.activeSliderCleanup) {
+      const cleanup = this.activeSliderCleanup;
+      this.activeSliderCleanup = undefined;
+      cleanup();
+    }
+  }
+
+  private applySettingsPatch(
+    patch: Partial<UserSettings>,
+    feedback?: string,
+    rerender = true,
+  ): void {
     this.settings = {
       ...this.settings,
       ...patch,
@@ -187,13 +203,21 @@ export class SettingsOverlay {
     saveStandaloneSettings(this.settings);
     uiSound.applySettings(this.settings);
     this.callbacks.onSettingsChanged(this.settings);
-    if (feedback) {
+    if (feedback !== undefined) {
       this.statusMessage = feedback;
+      this.statusBannerText.setText(this.statusMessage);
     }
-    this.render();
+    if (rerender) {
+      this.render();
+    }
+  }
+
+  private updateSettings(patch: Partial<UserSettings>, feedback?: string): void {
+    this.applySettingsPatch(patch, feedback, true);
   }
 
   private render(): void {
+    this.cleanupActiveSlider();
     this.statusBannerText.setText(this.statusMessage);
     this.renderTabs();
     this.bodyContainer.removeAll(true);
@@ -269,13 +293,21 @@ export class SettingsOverlay {
   // =========================================================================
   private renderAudioTab(): void {
     const leftX = 310;
+    const mutedSuffix = this.settings.muted ? ' (Muted)' : '';
+
     this.renderVolumeSlider(
       leftX,
       244,
       'Master Volume',
       'Scales all game audio channels together',
       this.settings.masterVolume,
-      (val) => this.updateSettings({ masterVolume: val }, `Master: ${Math.round(val * 100)}%`),
+      (val) =>
+        this.applySettingsPatch(
+          { masterVolume: val },
+          `Master: ${Math.round(val * 100)}%${mutedSuffix}`,
+          false,
+        ),
+      false,
     );
 
     this.renderVolumeSlider(
@@ -284,7 +316,13 @@ export class SettingsOverlay {
       'Music Volume',
       'Cozy ambient cafe music (multiplied by Master)',
       this.settings.musicVolume,
-      (val) => this.updateSettings({ musicVolume: val }, `Music: ${Math.round(val * 100)}%`),
+      (val) =>
+        this.applySettingsPatch(
+          { musicVolume: val },
+          `Music: ${Math.round(val * 100)}%${mutedSuffix}`,
+          false,
+        ),
+      false,
     );
 
     this.renderVolumeSlider(
@@ -293,10 +331,13 @@ export class SettingsOverlay {
       'Sound Effects Volume',
       'Cooking, pouring, chimes & UI interactions',
       this.settings.sfxVolume,
-      (val) => {
-        this.updateSettings({ sfxVolume: val }, `SFX: ${Math.round(val * 100)}%`);
-        uiSound.playTap();
-      },
+      (val) =>
+        this.applySettingsPatch(
+          { sfxVolume: val },
+          `SFX: ${Math.round(val * 100)}%${mutedSuffix}`,
+          false,
+        ),
+      true,
     );
 
     const muteBtn = this.createActionButton(
@@ -327,7 +368,9 @@ export class SettingsOverlay {
       COLORS.PLUM_INK_HEX,
       () => {
         uiSound.playOrderAccepted();
-        this.statusMessage = 'Played test chime at current SFX × Master level';
+        this.statusMessage = this.settings.muted
+          ? 'Audio is currently muted — click Unmute All Audio to hear chimes'
+          : 'Played test chime at current SFX × Master level';
         this.statusBannerText.setText(this.statusMessage);
       },
     );
@@ -340,8 +383,9 @@ export class SettingsOverlay {
     y: number,
     label: string,
     hint: string,
-    value: number,
+    initialValue: number,
     onChange: (nextVal: number) => void,
+    playReleaseSample: boolean,
   ): void {
     const title = this.scene.add
       .text(x, y - 10, label, {
@@ -367,22 +411,10 @@ export class SettingsOverlay {
     const trackW = 280;
     const trackH = 14;
     const trackG = this.scene.add.graphics();
-    trackG.fillStyle(0xe5d6c5, 1);
-    trackG.fillRoundedRect(trackX, y - trackH / 2, trackW, trackH, 7);
-    const fillW = Math.max(10, trackW * value);
-    trackG.fillStyle(this.settings.muted ? 0xb5a59b : 0x7cb25a, 1);
-    trackG.fillRoundedRect(trackX, y - trackH / 2, fillW, trackH, 7);
-    trackG.lineStyle(2, COLORS.PLUM_INK, 1);
-    trackG.strokeRoundedRect(trackX, y - trackH / 2, trackW, trackH, 7);
-
-    const knobX = trackX + trackW * value;
-    trackG.fillStyle(0xfffaf0, 1);
-    trackG.fillCircle(knobX, y, 13);
-    trackG.lineStyle(2.6, COLORS.PLUM_INK, 1);
-    trackG.strokeCircle(knobX, y, 13);
+    let currentValue = initialValue;
 
     const pct = this.scene.add
-      .text(trackX + trackW + 18, y, `${Math.round(value * 100)}%`, {
+      .text(trackX + trackW + 18, y, `${Math.round(currentValue * 100)}%`, {
         fontFamily: FONTS.TITLE,
         fontSize: '17px',
         fontStyle: 'bold',
@@ -391,15 +423,92 @@ export class SettingsOverlay {
       })
       .setOrigin(0, 0.5);
 
-    const hitPaddingX = 12;
+    const drawSlider = (val: number, active: boolean): void => {
+      trackG.clear();
+      trackG.fillStyle(0xe5d6c5, 1);
+      trackG.fillRoundedRect(trackX, y - trackH / 2, trackW, trackH, 7);
+
+      const fillW = val > 0 ? Math.max(10, trackW * val) : 0;
+      if (fillW > 0) {
+        trackG.fillStyle(this.settings.muted ? 0xb5a59b : 0x7cb25a, 1);
+        trackG.fillRoundedRect(trackX, y - trackH / 2, fillW, trackH, 7);
+      }
+
+      trackG.lineStyle(2, COLORS.PLUM_INK, 1);
+      trackG.strokeRoundedRect(trackX, y - trackH / 2, trackW, trackH, 7);
+
+      const knobX = trackX + trackW * val;
+      if (active) {
+        trackG.fillStyle(0xf5ca69, 0.45);
+        trackG.fillCircle(knobX, y, 18);
+      }
+      trackG.fillStyle(active ? 0xfff3d4 : 0xfffaf0, 1);
+      trackG.fillCircle(knobX, y, active ? 14 : 13);
+      trackG.lineStyle(2.6, COLORS.PLUM_INK, 1);
+      trackG.strokeCircle(knobX, y, active ? 14 : 13);
+
+      pct.setText(`${Math.round(val * 100)}%`);
+    };
+
+    drawSlider(currentValue, false);
+
+    const hitPaddingX = 18;
     const hit = this.scene.add
-      .zone(trackX + trackW / 2, y, trackW + hitPaddingX * 2, 36)
+      .zone(trackX + trackW / 2, y, trackW + hitPaddingX * 2, 44)
       .setOrigin(0.5)
       .setInteractive({ useHandCursor: true });
 
-    hit.on('pointerdown', (_pointer: Phaser.Input.Pointer, localX: number) => {
-      const snapped = computeSliderRatioFromLocalX(localX, hitPaddingX, trackW, 20);
-      onChange(snapped);
+    const updateFromPointer = (pointer: Phaser.Input.Pointer, active: boolean): void => {
+      const screenX = getScreenPinnedPointerX(this.scene.cameras.main, pointer);
+      const nextVal = computeSliderRatioFromScreenX(screenX, trackX, trackW, 100);
+      if (nextVal !== currentValue) {
+        currentValue = nextVal;
+        onChange(nextVal);
+      }
+      drawSlider(currentValue, active);
+    };
+
+    hit.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
+      this.cleanupActiveSlider();
+      updateFromPointer(pointer, true);
+
+      const onMove = (movePtr: Phaser.Input.Pointer): void => {
+        if (!this.isOpen) {
+          this.cleanupActiveSlider();
+          return;
+        }
+        if (!movePtr.isDown) {
+          finishDrag();
+          return;
+        }
+        updateFromPointer(movePtr, true);
+      };
+
+      const finishDrag = (): void => {
+        if (this.activeSliderCleanup) {
+          const fn = this.activeSliderCleanup;
+          this.activeSliderCleanup = undefined;
+          fn();
+        }
+        if (trackG.scene) {
+          drawSlider(currentValue, false);
+        }
+        if (playReleaseSample && !this.settings.muted) {
+          uiSound.playTap();
+        }
+      };
+
+      this.activeSliderCleanup = () => {
+        this.scene.input.off('pointermove', onMove);
+        this.scene.input.off('pointerup', finishDrag);
+        this.scene.input.off('pointerupoutside', finishDrag);
+        this.scene.input.off('gameout', finishDrag);
+      };
+
+      this.scene.input.on('pointermove', onMove);
+      this.scene.input.on('pointerup', finishDrag);
+      this.scene.input.on('pointerupoutside', finishDrag);
+      this.scene.input.on('gameout', finishDrag);
     });
 
     this.bodyContainer.add([title, sub, trackG, pct, hit]);
