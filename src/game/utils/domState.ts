@@ -284,7 +284,7 @@ export function getShopTestQueryParams(): ShopTestQueryParams {
     Number.isFinite(rawDay) && rawDay >= 1 ? Math.min(99, Math.floor(rawDay)) : null;
   const rawBonus = Number(params.get('bonusFunds') ?? '0');
   const bonusFunds =
-    Number.isFinite(rawBonus) && rawBonus > 0 ? Math.min(500, rawBonus) : 0;
+    Number.isFinite(rawBonus) && rawBonus > 0 ? Math.min(1000, rawBonus) : 0;
   const testRepair = params.get('testRepair') === '1';
   return { openShop, openGarden, testDay, bonusFunds, testRepair };
 }
