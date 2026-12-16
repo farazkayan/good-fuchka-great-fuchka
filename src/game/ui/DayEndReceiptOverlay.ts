@@ -14,6 +14,10 @@ import {
 } from '../day/dayClock';
 import type { DayReceiptSummary } from '../day/dailyStats';
 import { formatTaka } from '../day/economy';
+import {
+  applyScreenPinnedScrollFactor,
+  createScreenPinnedContainer,
+} from '../utils/screenOverlay';
 
 const INCOME_GREEN = '#4E8946';
 const EXPENSE_RED = '#BA4B43';
@@ -69,8 +73,7 @@ export class DayEndReceiptOverlay {
   public constructor(scene: Phaser.Scene) {
     this.scene = scene;
 
-    this.root = scene.add.container(0, 0).setDepth(160).setVisible(false);
-    this.root.setScrollFactor(0);
+    this.root = createScreenPinnedContainer(scene, 160, false);
 
     // 1. Cozy twilight exterior street backdrop + gentle indigo depth scrim
     this.backdropImage = scene.add
@@ -395,6 +398,7 @@ export class DayEndReceiptOverlay {
       this.receiptGroup,
       this.nextDayButton,
     ]);
+    applyScreenPinnedScrollFactor(this.root);
   }
 
   public show(

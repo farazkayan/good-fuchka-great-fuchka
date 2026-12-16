@@ -17,8 +17,11 @@ import {
   type PrepToolId,
 } from '../prep/ingredients';
 import {
+  KITCHEN_ZONE_BOUNDS,
   PREP_TABLE_BOUNDS,
+  UPPER_ZONE_SHELF_BOUNDS,
   computePrepGridPlacements,
+  getFixedIngredientPlacement,
 } from '../prep/prepGridLayout';
 import {
   applyGarnishToSlot,
@@ -335,20 +338,18 @@ type ActiveDragPayload =
 
 const PLATE_CENTER_X = PREP_TABLE_BOUNDS.matCenterX;
 const PLATE_CENTER_Y = PREP_TABLE_BOUNDS.matCenterY;
-const PLATE_STACK_X = 94;
-const PLATE_STACK_Y = 396;
-const TRASH_BIN_X = 94;
-const TRASH_BIN_Y = 204;
-const RECIPE_BOOK_SHORTCUT_X = 94;
-const RECIPE_BOOK_SHORTCUT_Y = 556;
-const ORDER_TICKET_X = 1148;
-const ORDER_TICKET_Y = 224;
+const PLATE_STACK_X = 132;
+const PLATE_STACK_Y = 382;
+const TRASH_BIN_X = 132;
+const TRASH_BIN_Y = 532;
+const TRASH_BASE_SCALE = 0.56;
+const ORDER_TICKET_X = 1142;
+const ORDER_TICKET_Y = 276;
 
 /**
  * Interactive close-up Fuchka Preparation Station (world x = 1280..2560).
- * Modeled after Good Pizza, Great Pizza's unified top-down stainless-steel prep table:
- * all unlocked ingredients live together in crisp multi-row stainless-steel bins above
- * an open dashed assembly mat, with zero hidden tabs.
+ * Organizes ingredients into four distinct physical kitchen zones along the back of the
+ * counter above a spacious, open golden-oak preparation workspace.
  */
 export class PrepView {
   private readonly scene: Phaser.Scene;
@@ -364,6 +365,9 @@ export class PrepView {
   private readonly emptyMatHighlight: Phaser.GameObjects.Graphics;
   private readonly feedbackToast: PrepFeedbackToast;
   private readonly ingredientBins = new Map<PrepToolId, IngredientBinNode>();
+  private readonly upperSpicesShelf: Phaser.GameObjects.Container;
+  private readonly upperSolidsShelf: Phaser.GameObjects.Container;
+  private readonly upperTokShelf: Phaser.GameObjects.Container;
   private readonly plateStackContainer: Phaser.GameObjects.Container;
   private readonly plateStackImage: Phaser.GameObjects.Image;
   private readonly plateStackLabelText: Phaser.GameObjects.Text;
@@ -431,10 +435,31 @@ export class PrepView {
     // 3. Feedback toast manager
     this.feedbackToast = new PrepFeedbackToast(scene);
 
-    // 3a. Unified GPGP-style top-down stainless-steel prep table & dashed assembly mat
-    this.drawUnifiedPrepTable();
+    // 3a. Physical back-of-counter culinary zone architecture (mats, dividers, teak shelves)
+    this.drawKitchenPhysicalZones();
+    this.upperSpicesShelf = this.createUpperZoneShelf(
+      KITCHEN_ZONE_BOUNDS.spices_seasonings.x,
+      KITCHEN_ZONE_BOUNDS.spices_seasonings.width,
+      KITCHEN_ZONE_BOUNDS.spices_seasonings.label,
+      0x6b3e28,
+      0x8b563a,
+    );
+    this.upperSolidsShelf = this.createUpperZoneShelf(
+      UPPER_ZONE_SHELF_BOUNDS.solids_upper.x,
+      UPPER_ZONE_SHELF_BOUNDS.solids_upper.width,
+      UPPER_ZONE_SHELF_BOUNDS.solids_upper.label,
+      0x8e5c38,
+      0xb58052,
+    );
+    this.upperTokShelf = this.createUpperZoneShelf(
+      UPPER_ZONE_SHELF_BOUNDS.tok_upper.x,
+      UPPER_ZONE_SHELF_BOUNDS.tok_upper.width,
+      UPPER_ZONE_SHELF_BOUNDS.tok_upper.label,
+      0x7c4432,
+      0xa86047,
+    );
 
-    // 3b. Dynamic Kitchen Decorations (Terracotta/Forest/Slate Craft Mats + Heirloom Brass Tok Halo)
+    // 3b. Dynamic Kitchen Decorations (Terracotta/Forest/Slate Craft Mats + Heirloom Brass Tok Trivet)
     const matW = PREP_TABLE_BOUNDS.matW;
     const matH = PREP_TABLE_BOUNDS.matH;
     const matX = this.offsetX + PLATE_CENTER_X - matW / 2;
@@ -470,21 +495,26 @@ export class PrepView {
     this.kitchenSlateMat.lineStyle(2, 0xdce6e0, 0.86);
     this.kitchenSlateMat.strokeRoundedRect(matX + 9, matY + 9, matW - 18, matH - 18, 14);
 
+    // Ornate hammered-brass trivet halo seated right beneath the prominent Tamarind Tok clay pot
+    const tokSlot = getFixedIngredientPlacement('tamarind_tok');
+    const tokX = this.offsetX + tokSlot.localX;
+    const tokY = tokSlot.localY + 8;
     this.kitchenBrassTokHalo = scene.add.graphics().setDepth(21).setVisible(false);
-    const tokX = this.offsetX + 258;
-    const tokY = 305;
     this.kitchenBrassTokHalo.fillStyle(0xf5c556, 0.34);
-    this.kitchenBrassTokHalo.fillRoundedRect(tokX - 66, tokY - 44, 132, 88, 12);
+    this.kitchenBrassTokHalo.fillEllipse(tokX, tokY, 152, 66);
     this.kitchenBrassTokHalo.lineStyle(3.2, 0xd69a2c, 0.98);
-    this.kitchenBrassTokHalo.strokeRoundedRect(tokX - 66, tokY - 44, 132, 88, 12);
+    this.kitchenBrassTokHalo.strokeEllipse(tokX, tokY, 152, 66);
+    this.kitchenBrassTokHalo.lineStyle(1.6, 0xfff0ba, 0.85);
+    this.kitchenBrassTokHalo.strokeEllipse(tokX, tokY, 134, 54);
 
-    // 4. Unified stainless-steel ingredient bins (all unlocked items visible simultaneously in clean rows)
+    // 4. Individual physical kitchen containers arranged across the four culinary zones
     for (const def of ALL_PREP_INGREDIENTS) {
       const bin = this.createIngredientBin(def);
       this.ingredientBins.set(def.id, bin);
     }
 
-    // 5. Left workspace utility rail: Trash Bin, Plate/Platter Stack, and Recipe Book shortcut
+    // 5. Left workspace utility station: Plate/Platter Stack and Trash Bin
+    //    (Upper HUD Recipe Book plaque serves as the single kitchen recipe entry point)
     const plateStackParts = this.createPlateStack();
     this.plateStackContainer = plateStackParts.container;
     this.plateStackImage = plateStackParts.image;
@@ -494,19 +524,18 @@ export class PrepView {
     this.trashContainer = trashParts.container;
     this.trashImage = trashParts.image;
     this.trashHighlight = trashParts.highlight;
-    this.createRecipeBookShortcut();
 
-    // 6. Center dashed assembly mat prompt (shown until serving plate is placed)
+    // 6. Center open-counter assembly prompt (shown until serving plate is placed)
     const emptyMatParts = this.createEmptyMatPrompt();
     this.emptyMatPrompt = emptyMatParts.container;
     this.emptyMatPromptText = emptyMatParts.promptText;
     this.emptyMatHighlight = emptyMatParts.highlight;
 
-    // 7. Interactive banana-leaf plate & 6 radial fuchka slots (scaled cleanly inside assembly mat)
+    // 7. Generous interactive banana-leaf plate & 6 radial fuchka slots over the golden-oak counter
     this.plateView = new FuchkaPlateView(scene, {
       x: this.offsetX + PLATE_CENTER_X,
       y: PLATE_CENTER_Y,
-      scale: 0.82,
+      scale: 0.92,
       depth: 28,
       interactive: true,
       onSlotTap: (slotIndex, wx, wy) => this.handleSlotTap(slotIndex, wx, wy),
@@ -516,12 +545,15 @@ export class PrepView {
       onPlateTap: (wx, wy) => this.handlePlateBackdropTap(wx, wy),
     });
 
-    // 8. Pinned paper order ticket cleanly perched on the unobstructed right oak bench
+    // 8. Collapsible order ticket anchored neatly in the upper-right kitchen area
     this.orderTicket = new OrderTicketCard(
       scene,
       this.offsetX + ORDER_TICKET_X,
       ORDER_TICKET_Y,
       initialState.activeOrder,
+      (expanded) => {
+        syncDomGameState({ orderTicketExpanded: expanded });
+      },
     );
 
     // 9. Clean matte action buttons on the lower wooden apron
@@ -629,6 +661,7 @@ export class PrepView {
       this.cancelActiveDrag();
     }
 
+    this.orderTicket.setInteractiveEnabled(this.isViewInteractive);
     const ticketStatus = this.orderTicket.syncPlateProgress(this.plateState, false);
     this.backButton.setEnabled(this.isViewInteractive);
     this.serveButton.setEnabled(
@@ -638,6 +671,9 @@ export class PrepView {
     );
     this.serveButton.setReadyHighlight(ticketStatus.allRequirementsMet);
     this.refreshActiveToolBadge();
+    syncDomGameState({
+      orderTicketExpanded: this.orderTicket.isExpanded(),
+    });
   }
 
   public getPlateState(): PlateState {
@@ -662,121 +698,206 @@ export class PrepView {
   }
 
   /**
-   * Renders the unified Good Pizza, Great Pizza-inspired top-down stainless-steel prep table
-   * with a crisp upper bin deck and dashed lower assembly mat.
+   * Renders subtle, physical counter-surface architecture along the back stone ledge
+   * dividing the Bengali prep counter into distinct culinary zones (Zone A Shells,
+   * Zone B Solids & Garnishes, Zone C Tok & Liquids) without enclosing the open oak workspace.
    */
-  private drawUnifiedPrepTable(): void {
+  private drawKitchenPhysicalZones(): void {
     const g = this.scene.add.graphics().setDepth(10);
-    const tx = this.offsetX + PREP_TABLE_BOUNDS.tableX;
-    const ty = PREP_TABLE_BOUNDS.tableY;
-    const tw = PREP_TABLE_BOUNDS.tableW;
-    const th = PREP_TABLE_BOUNDS.tableH;
+    const ox = this.offsetX;
 
-    // Grounded contact shadow over the sunlit kitchen bench backdrop
-    g.fillStyle(COLORS.PLUM_INK, 0.22);
-    g.fillRoundedRect(tx + 5, ty + 8, tw, th, 14);
+    // Zone A — Main Fuchka Station: warm hand-woven jute/bamboo pedestal mat on the left ledge
+    const zoneA = KITCHEN_ZONE_BOUNDS.shells_station;
+    const ax = ox + zoneA.x;
+    const ay = 166;
+    const aw = zoneA.width;
+    const ah = 92;
+    g.fillStyle(COLORS.PLUM_INK, 0.14);
+    g.fillRoundedRect(ax + 2, ay + 4, aw, ah, 12);
+    g.fillStyle(0xd9b078, 0.94);
+    g.fillRoundedRect(ax, ay, aw, ah, 12);
+    g.fillStyle(0xe5c18d, 0.92);
+    g.fillRoundedRect(ax + 4, ay + 3, aw - 8, ah - 9, 9);
+    // Subtle woven bamboo texture lines
+    g.lineStyle(1.1, 0xb68a52, 0.48);
+    for (let wy = ay + 14; wy < ay + ah - 12; wy += 12) {
+      g.lineBetween(ax + 12, wy, ax + aw - 12, wy);
+    }
+    for (let wx = ax + 24; wx < ax + aw - 16; wx += 26) {
+      g.lineBetween(wx, ay + 8, wx, ay + ah - 12);
+    }
+    g.lineStyle(2.2, COLORS.PLUM_INK, 0.85);
+    g.strokeRoundedRect(ax, ay, aw, ah, 12);
 
-    // Lower front stainless steel apron edge
-    g.fillStyle(0xb9b8c2, 1);
-    g.fillRoundedRect(tx, ty + 6, tw, th, 12);
+    // Physical teak divider bar separating Zone A (Shells) from Zone B (Solids & Garnishes)
+    this.drawTeakDivider(g, ox + 247, 166, 92);
 
-    // Main matte cream-parchment prep table surface
-    g.fillStyle(0xf8f0e4, 1);
-    g.fillRoundedRect(tx, ty, tw, th - 6, 12);
+    // Zone B — Solid Ingredients & Garnishes: low-profile honey-oak prep runner on the stone ledge
+    const zoneB = KITCHEN_ZONE_BOUNDS.solids_garnishes;
+    const bx = ox + zoneB.x;
+    const by = 172;
+    const bw = zoneB.width;
+    const bh = 86;
+    g.fillStyle(COLORS.PLUM_INK, 0.12);
+    g.fillRoundedRect(bx + 2, by + 4, bw, bh, 10);
+    g.fillStyle(0xd9ba8e, 0.88);
+    g.fillRoundedRect(bx, by, bw, bh, 10);
+    g.fillStyle(0xe8cfa8, 0.88);
+    g.fillRoundedRect(bx + 3, by + 3, bw - 6, bh - 8, 8);
+    g.lineStyle(1.8, 0x9b7650, 0.72);
+    g.strokeRoundedRect(bx, by, bw, bh, 10);
 
-    // Subtle recessed upper stainless-steel bin well deck (holds rows 0..2)
-    g.fillStyle(0xede2d4, 0.92);
-    g.fillRoundedRect(tx + 8, ty + 6, tw - 16, 272, 8);
-    g.lineStyle(1.6, 0xd4c3b0, 0.9);
-    g.strokeRoundedRect(tx + 8, ty + 6, tw - 16, 272, 8);
+    // Physical teak divider bar separating Zone B (Solids) from Zone C (Tok & Liquids)
+    this.drawTeakDivider(g, ox + 875, 162, 96);
 
-    // Vertical divider separating left Base Column from right Topping Grid
-    g.lineStyle(2, 0xcab8a4, 0.85);
-    g.lineBetween(this.offsetX + 328, ty + 10, this.offsetX + 328, ty + 272);
+    // Zone C — Tok & Liquid Ingredients: warm terracotta-stoneware moisture drip mat on the right
+    const zoneC = KITCHEN_ZONE_BOUNDS.tok_liquids;
+    const cx = ox + zoneC.x;
+    const cy = 166;
+    const cw = zoneC.width;
+    const ch = 92;
+    g.fillStyle(COLORS.PLUM_INK, 0.14);
+    g.fillRoundedRect(cx + 2, cy + 4, cw, ch, 12);
+    g.fillStyle(0xb96c50, 0.88);
+    g.fillRoundedRect(cx, cy, cw, ch, 12);
+    g.fillStyle(0xd48d6f, 0.88);
+    g.fillRoundedRect(cx + 4, cy + 3, cw - 8, ch - 9, 9);
+    // Subtle glazed tile seam accent inside the liquid drip tray
+    g.lineStyle(1.3, 0x99533b, 0.45);
+    g.strokeRoundedRect(cx + 9, cy + 8, cw - 18, ch - 19, 6);
+    g.lineStyle(2.2, COLORS.PLUM_INK, 0.85);
+    g.strokeRoundedRect(cx, cy, cw, ch, 12);
 
-    // Dashed rectangular assembly mat on the lower half (GPGP signature look)
-    const matX = this.offsetX + PLATE_CENTER_X - PREP_TABLE_BOUNDS.matW / 2;
-    const matY = PLATE_CENTER_Y - PREP_TABLE_BOUNDS.matH / 2;
-    const matW = PREP_TABLE_BOUNDS.matW;
-    const matH = PREP_TABLE_BOUNDS.matH;
-    g.fillStyle(0xf2e7d8, 0.72);
-    g.fillRoundedRect(matX, matY, matW, matH, 16);
-    this.drawDashedRect(g, matX, matY, matW, matH, 0xbfa992, 11, 7);
-
-    // Crisp hand-drawn plum-ink outer border around the prep table
-    g.lineStyle(3.2, COLORS.PLUM_INK, 0.96);
-    g.strokeRoundedRect(tx, ty, tw, th, 12);
-    g.lineStyle(2.2, COLORS.PLUM_INK, 0.78);
-    g.lineBetween(tx + 2, ty + th - 8, tx + tw - 2, ty + th - 8);
+    // Subtle engraved wooden shelf-edge zone markers along the front lip of the back ledge
+    this.createZoneEdgeMarker(
+      ox + zoneA.labelX,
+      zoneA.labelY,
+      zoneA.label,
+      0x7a4a2a,
+    );
+    this.createZoneEdgeMarker(
+      ox + zoneB.labelX,
+      zoneB.labelY,
+      zoneB.label,
+      0x765136,
+    );
+    this.createZoneEdgeMarker(
+      ox + zoneC.labelX,
+      zoneC.labelY,
+      zoneC.label,
+      0x863f2c,
+    );
   }
 
-  private drawDashedRect(
+  private drawTeakDivider(
     g: Phaser.GameObjects.Graphics,
     x: number,
     y: number,
-    w: number,
-    h: number,
-    color: number,
-    dash: number,
-    gap: number,
+    height: number,
   ): void {
-    g.lineStyle(2.2, color, 0.92);
-    const step = dash + gap;
-    for (let px = x + 12; px < x + w - 12; px += step) {
-      g.lineBetween(px, y, Math.min(px + dash, x + w - 12), y);
-      g.lineBetween(px, y + h, Math.min(px + dash, x + w - 12), y + h);
-    }
-    for (let py = y + 12; py < y + h - 12; py += step) {
-      g.lineBetween(x, py, x, Math.min(py + dash, y + h - 12));
-      g.lineBetween(x + w, py, x + w, Math.min(py + dash, y + h - 12));
-    }
+    g.fillStyle(COLORS.PLUM_INK, 0.16);
+    g.fillRoundedRect(x - 1, y + 3, 8, height, 3);
+    g.fillStyle(0x7c4c2f, 0.96);
+    g.fillRoundedRect(x - 3, y, 8, height, 3);
+    g.fillStyle(0xa46c47, 0.9);
+    g.fillRect(x - 1, y + 2, 3, height - 4);
+    g.lineStyle(1.5, COLORS.PLUM_INK, 0.82);
+    g.strokeRoundedRect(x - 3, y, 8, height, 3);
   }
 
-  private createRecipeBookShortcut(): void {
-    const x = this.offsetX + RECIPE_BOOK_SHORTCUT_X;
-    const y = RECIPE_BOOK_SHORTCUT_Y;
-    const container = this.scene.add.container(x, y).setDepth(24);
+  private createZoneEdgeMarker(
+    x: number,
+    y: number,
+    text: string,
+    fillHex: number,
+  ): void {
+    const label = this.scene.add
+      .text(0, 0, text, {
+        fontFamily: FONTS.TITLE,
+        fontSize: '9.5px',
+        fontStyle: 'bold',
+        color: '#FFF6E6',
+        letterSpacing: 0.7,
+        resolution: TEXT_RESOLUTION,
+      })
+      .setOrigin(0.5);
+
+    const w = Math.ceil(label.width) + 16;
+    const h = 15;
+    const bg = this.scene.add.graphics();
+    bg.fillStyle(fillHex, 0.94);
+    bg.fillRoundedRect(-w / 2, -h / 2, w, h, 5);
+    bg.lineStyle(1.4, COLORS.PLUM_INK, 0.85);
+    bg.strokeRoundedRect(-w / 2, -h / 2, w, h, 5);
+
+    this.scene.add.container(x, y, [bg, label]).setDepth(16);
+  }
+
+  /**
+   * Builds a compact wall-mounted teak wooden shelf plank with twin corbel brackets
+   * and an engraved edge nameplate (shown dynamically when its culinary section has
+   * unlocked ingredients, keeping Day 1 airy and late-game distinctly zoned).
+   */
+  private createUpperZoneShelf(
+    localX: number,
+    width: number,
+    labelText: string,
+    plankDarkHex: number,
+    plankTopHex: number,
+  ): Phaser.GameObjects.Container {
+    const container = this.scene.add
+      .container(this.offsetX + localX, 141)
+      .setDepth(12)
+      .setVisible(false);
 
     const g = this.scene.add.graphics();
-    // Cast shadow
-    g.fillStyle(COLORS.PLUM_INK, 0.22);
-    g.fillRoundedRect(-44, -36, 92, 80, 12);
-    // Warm burgundy leather cover
-    g.fillStyle(0x9a4f4c, 1);
-    g.fillRoundedRect(-46, -40, 92, 78, 12);
-    // Cream open page edge
-    g.fillStyle(0xfffaf0, 1);
-    g.fillRoundedRect(-38, -32, 76, 56, 7);
-    g.lineStyle(2.2, COLORS.PLUM_INK, 0.9);
-    g.lineBetween(0, -30, 0, 22);
-    // Tiny coral recipe banner & plate sketch inside
-    g.fillStyle(0xe85a50, 1);
-    g.fillRoundedRect(-30, -24, 22, 8, 2);
-    g.fillStyle(0xe6b566, 1);
-    g.fillCircle(18, -8, 11);
-    g.lineStyle(1.6, COLORS.PLUM_INK, 0.85);
-    g.strokeCircle(18, -8, 11);
-    g.lineStyle(3, COLORS.PLUM_INK, 1);
-    g.strokeRoundedRect(-46, -40, 92, 78, 12);
+    // Cast backsplash shadow beneath wooden plank
+    g.fillStyle(COLORS.PLUM_INK, 0.18);
+    g.fillRoundedRect(3, 7, width, 11, 4);
 
-    const label = this.createEquipmentTag('Recipes', 0, 44);
-    const hit = this.scene.add
-      .zone(0, 4, 108, 104)
-      .setOrigin(0.5)
-      .setInteractive({ useHandCursor: true });
+    // Twin wooden corbel support brackets underneath the shelf
+    const leftBracketX = 22;
+    const rightBracketX = width - 32;
+    for (const bx of [leftBracketX, rightBracketX]) {
+      g.fillStyle(plankDarkHex, 0.96);
+      g.fillRoundedRect(bx, 11, 10, 12, 3);
+      g.lineStyle(1.5, COLORS.PLUM_INK, 0.85);
+      g.strokeRoundedRect(bx, 11, 10, 12, 3);
+    }
 
-    hit.on('pointerover', () => {
-      if (!this.isViewInteractive || this.activeDrag) return;
-      container.setScale(1.05);
-    });
-    hit.on('pointerout', () => container.setScale(1));
-    hit.on('pointerup', () => {
-      if (!this.isViewInteractive || this.activeDrag) return;
-      uiSound.playTap();
-      this.callbacks.onRecipeBookAction?.();
-    });
+    // Thick wooden plank front & warm top bevel
+    g.fillStyle(plankDarkHex, 1);
+    g.fillRoundedRect(0, 2, width, 12, 4);
+    g.fillStyle(plankTopHex, 1);
+    g.fillRoundedRect(2, 0, width - 4, 7, 3);
+    g.lineStyle(2, COLORS.PLUM_INK, 0.9);
+    g.strokeRoundedRect(0, 0, width, 14, 4);
 
-    container.add([g, label, hit]);
+    const plaqueText = this.scene.add
+      .text(width / 2, 10, labelText, {
+        fontFamily: FONTS.TITLE,
+        fontSize: '8.5px',
+        fontStyle: 'bold',
+        color: '#FFF4DE',
+        letterSpacing: 0.7,
+        resolution: TEXT_RESOLUTION,
+      })
+      .setOrigin(0.5);
+
+    const plaqueW = Math.ceil(plaqueText.width) + 12;
+    const plaqueH = 12;
+    const plaqueBg = this.scene.add.graphics();
+    plaqueBg.fillStyle(COLORS.PLUM_INK, 0.84);
+    plaqueBg.fillRoundedRect(
+      width / 2 - plaqueW / 2,
+      10 - plaqueH / 2,
+      plaqueW,
+      plaqueH,
+      4,
+    );
+
+    container.add([g, plaqueBg, plaqueText]);
+    return container;
   }
 
   private syncDishModeVisuals(): void {
@@ -811,8 +932,8 @@ export class PrepView {
   }
 
   /**
-   * Positions every unlocked, dish-appropriate stainless-steel ingredient bin in crisp
-   * multi-row top-down columns simultaneously (zero hidden tabs).
+   * Positions every unlocked, dish-appropriate physical kitchen container inside its
+   * designated culinary zone and toggles upper wooden shelves cleanly as items unlock.
    */
   private syncPrepBinGrid(state: RestaurantState): void {
     const placements = computePrepGridPlacements(
@@ -820,6 +941,10 @@ export class PrepView {
       state.shopProgress.unlockedIngredients,
     );
     const placementById = new Map(placements.map((p) => [p.id, p]));
+
+    let hasUpperSpices = false;
+    let hasUpperSolids = false;
+    let hasUpperTok = false;
 
     for (const [id, node] of this.ingredientBins.entries()) {
       const slot = placementById.get(id);
@@ -830,6 +955,16 @@ export class PrepView {
           this.activeTool === id ? slot.localY - 5 : slot.localY,
         );
         node.container.setVisible(true);
+
+        if (slot.shelfTier === 'upper_spice') {
+          if (slot.zone === 'spices_seasonings') {
+            hasUpperSpices = true;
+          } else if (slot.zone === 'solids_garnishes') {
+            hasUpperSolids = true;
+          } else if (slot.zone === 'tok_liquids') {
+            hasUpperTok = true;
+          }
+        }
       } else {
         node.container.setVisible(false);
         if (this.activeTool === id) {
@@ -838,7 +973,11 @@ export class PrepView {
       }
     }
 
-    // Show Brass Tok halo only when Tamarind Tok bin is visible in Classic mode
+    this.upperSpicesShelf.setVisible(hasUpperSpices);
+    this.upperSolidsShelf.setVisible(hasUpperSolids);
+    this.upperTokShelf.setVisible(hasUpperTok);
+
+    // Show Brass Tok trivet halo only when Tamarind Tok pot is visible in Classic mode
     if (!placementById.has('tamarind_tok')) {
       this.kitchenBrassTokHalo.setVisible(false);
     }
@@ -847,82 +986,86 @@ export class PrepView {
   }
 
   private createIngredientBin(def: PrepIngredientDefinition): IngredientBinNode {
-    const worldX = this.offsetX + def.railX;
-    const worldY = def.railY;
+    const fixed = getFixedIngredientPlacement(def.id);
+    const worldX = this.offsetX + fixed.localX;
+    const worldY = fixed.localY;
     const container = this.scene.add.container(worldX, worldY).setDepth(22);
 
-    const isBaseBin =
-      def.id === 'shells' ||
-      def.id === 'aloo_chola' ||
-      def.id === 'tamarind_tok' ||
-      def.id === 'sweet_yogurt';
-    const binW = isBaseBin ? 124 : 122;
-    const binH = 80;
-    const hw = binW / 2;
-    const hh = binH / 2;
+    const isHeroShells = def.id === 'shells';
+    const isHeroTok = def.id === 'tamarind_tok' || def.id === 'sweet_yogurt';
+    const isUpperTier = fixed.shelfTier === 'upper_spice';
+    const binW = fixed.width;
+    const binH = fixed.height;
 
-    // GPGP-style top-down bevelled stainless-steel rectangular prep pan
-    const panBg = this.scene.add.graphics();
-    // Subtle drop shadow
-    panBg.fillStyle(COLORS.PLUM_INK, 0.16);
-    panBg.fillRoundedRect(-hw + 2, -hh + 3, binW, binH, 8);
-    // Outer brushed stainless flange
-    panBg.fillStyle(0xb9c0cb, 1);
-    panBg.fillRoundedRect(-hw, -hh, binW, binH, 7);
-    // Top stainless highlight rim
-    panBg.fillStyle(0xdce1e9, 1);
-    panBg.fillRoundedRect(-hw + 2, -hh + 2, binW - 4, binH - 6, 6);
-    // Recessed steel pan interior well
-    panBg.fillStyle(isBaseBin ? 0xf6eedf : 0xedf1f6, 1);
-    panBg.fillRoundedRect(-hw + 7, -hh + 7, binW - 14, binH - 22, 4);
-    // Subtle inner top-lip shadow inside the stainless well
-    panBg.fillStyle(0xc5ccd7, 0.55);
-    panBg.fillRect(-hw + 7, -hh + 7, binW - 14, 5);
-    panBg.lineStyle(1.4, 0x8690a0, 0.85);
-    panBg.strokeRoundedRect(-hw + 7, -hh + 7, binW - 14, binH - 22, 4);
-    // Crisp dark plum-ink outer outline
-    panBg.lineStyle(2.4, COLORS.PLUM_INK, 0.95);
-    panBg.strokeRoundedRect(-hw, -hh, binW, binH, 7);
+    // Grounded elliptical contact shadow resting directly on the wooden/stone shelf
+    const shadowW = isHeroShells ? 148 : isHeroTok ? 124 : isUpperTier ? 74 : 104;
+    const shadowH = isHeroShells ? 32 : isHeroTok ? 28 : isUpperTier ? 16 : 22;
+    const shadowY = isHeroShells ? 26 : isHeroTok ? 24 : isUpperTier ? 17 : 20;
+    const shadow = this.scene.add.ellipse(
+      1,
+      shadowY,
+      shadowW,
+      shadowH,
+      COLORS.PLUM_INK,
+      0.22,
+    );
 
-    // Warm marigold active-tool highlight ring wrapping the stainless pan
+    // Subtle warm marigold halo ring shown ONLY when this physical container is selected
     const selectRing = this.scene.add.graphics();
-    selectRing.fillStyle(0xffe184, 0.42);
-    selectRing.fillRoundedRect(-hw - 3, -hh - 3, binW + 6, binH + 6, 10);
+    const ringW = shadowW + 24;
+    const ringH = shadowH + 22;
+    selectRing.fillStyle(0xffe184, 0.44);
+    selectRing.fillEllipse(0, shadowY - 4, ringW, ringH);
     selectRing.lineStyle(3.2, 0xd47d1e, 1);
-    selectRing.strokeRoundedRect(-hw - 3, -hh - 3, binW + 6, binH + 6, 10);
+    selectRing.strokeEllipse(0, shadowY - 4, ringW, ringH);
     selectRing.setVisible(false);
 
-    // Scale each ingredient's hand-drawn artwork cleanly to fill the stainless bin well
-    const image = this.scene.add.image(0, -6, def.binTextureKey);
-    const maxArtW = binW - 14;
-    const maxArtH = binH - 21;
+    // Physical hand-drawn container artwork scaled naturally to reflect culinary hierarchy
+    const artOffsetY = isHeroShells ? -10 : isHeroTok ? -9 : isUpperTier ? -7 : -8;
+    const maxArtW = isHeroShells
+      ? 174
+      : isHeroTok
+        ? 148
+        : isUpperTier
+          ? 86
+          : 118;
+    const maxArtH = isHeroShells
+      ? 98
+      : isHeroTok
+        ? 88
+        : isUpperTier
+          ? 56
+          : 74;
+    const image = this.scene.add.image(0, artOffsetY, def.binTextureKey);
     const baseScale = Math.min(maxArtW / image.width, maxArtH / image.height);
     image.setScale(baseScale);
 
-    // Clean integrated name strip along the lower stainless lip
-    const labelY = hh - 9;
-    const labelBg = this.scene.add.graphics();
-    labelBg.fillStyle(0xfffaf0, 0.96);
-    labelBg.fillRoundedRect(-hw + 5, labelY - 8, binW - 10, 16, 4);
-    labelBg.lineStyle(1.3, COLORS.PLUM_INK, 0.72);
-    labelBg.strokeRoundedRect(-hw + 5, labelY - 8, binW - 10, 16, 4);
-
+    // Compact warm parchment tag tucked neatly at the foot of the physical vessel
+    const labelY = Math.round(binH / 2 - (isUpperTier ? 9 : 11));
     const labelText = this.scene.add
       .text(0, labelY, def.label, {
         fontFamily: FONTS.UI,
-        fontSize: '10.5px',
+        fontSize: isHeroShells ? '11.5px' : isUpperTier ? '9.8px' : '10.5px',
         fontStyle: '800',
         color: COLORS.PLUM_INK_HEX,
         resolution: TEXT_RESOLUTION,
       })
       .setOrigin(0.5);
 
+    const pillW = Math.min(binW - 6, Math.max(66, Math.ceil(labelText.width) + 14));
+    const pillH = isHeroShells ? 18 : 16;
+    const labelBg = this.scene.add.graphics();
+    labelBg.fillStyle(0xfff9ee, 0.94);
+    labelBg.fillRoundedRect(-pillW / 2, labelY - pillH / 2, pillW, pillH, 6);
+    labelBg.lineStyle(1.5, COLORS.PLUM_INK, 0.78);
+    labelBg.strokeRoundedRect(-pillW / 2, labelY - pillH / 2, pillW, pillH, 6);
+
     const hitZone = this.scene.add
-      .zone(0, 0, binW + 2, binH + 2)
+      .zone(0, 0, binW, binH)
       .setOrigin(0.5)
       .setInteractive({ useHandCursor: true });
 
-    container.add([selectRing, panBg, image, labelBg, labelText, hitZone]);
+    container.add([shadow, selectRing, image, labelBg, labelText, hitZone]);
 
     hitZone.on('pointerover', () => {
       if (!this.isViewInteractive || this.activeDrag) return;
@@ -977,6 +1120,11 @@ export class PrepView {
       };
 
       const onMove = (movePtr: Phaser.Input.Pointer): void => {
+        if (!this.isViewInteractive) {
+          cleanupListeners();
+          restoreScale();
+          return;
+        }
         if (dragStarted) return;
         if (
           Math.hypot(movePtr.worldX - startX, movePtr.worldY - startY) >=
@@ -993,7 +1141,7 @@ export class PrepView {
       const onUp = (): void => {
         cleanupListeners();
         restoreScale();
-        if (!dragStarted) {
+        if (!dragStarted && this.isViewInteractive) {
           this.toggleToolSelection(def.id);
         }
       };
@@ -1118,6 +1266,11 @@ export class PrepView {
       };
 
       const onMove = (movePtr: Phaser.Input.Pointer): void => {
+        if (!this.isViewInteractive) {
+          cleanupListeners();
+          restoreScale();
+          return;
+        }
         if (dragStarted) return;
         if (
           Math.hypot(movePtr.worldX - startX, movePtr.worldY - startY) >=
@@ -1134,7 +1287,7 @@ export class PrepView {
       const onUp = (): void => {
         cleanupListeners();
         restoreScale();
-        if (!dragStarted) {
+        if (!dragStarted && this.isViewInteractive) {
           this.handlePlacePlate(true);
         }
       };
@@ -1596,7 +1749,7 @@ export class PrepView {
     this.trashHighlight.setVisible(false);
     this.emptyMatHighlight.setVisible(false);
     this.scene.tweens.killTweensOf(this.trashImage);
-    this.trashImage.setScale(0.66).setAngle(0);
+    this.trashImage.setScale(TRASH_BASE_SCALE).setAngle(0);
 
     this.refreshPlateTargetHighlights();
   }

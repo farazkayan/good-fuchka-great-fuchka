@@ -723,6 +723,14 @@ export class RestaurantScene extends Phaser.Scene {
     }
     if (this.mypadOverlay?.isVisible()) {
       this.closeMyPad();
+    } else if (this.recipeBookOverlay?.isVisible()) {
+      const inheritPause = this.pausedByRecipeBook;
+      this.pausedByRecipeBook = false;
+      this.recipeBookOverlay.hide();
+      this.pausedByMyPad = inheritPause;
+      uiSound.playTap();
+      this.mypadOverlay?.show(this.state, 'home');
+      this.syncViewsAndDom();
     } else {
       this.openMyPad();
     }
@@ -906,6 +914,10 @@ export class RestaurantScene extends Phaser.Scene {
     this.state = nextState;
     this.time.paused = paused;
     if (paused && showOverlay) {
+      this.pausedByMyPad = false;
+      this.pausedByRecipeBook = false;
+      this.mypadOverlay?.hide();
+      this.recipeBookOverlay?.hide();
       this.pauseMenuOverlay?.show(this.state, autoPaused);
     } else {
       this.settingsOverlay?.hide();

@@ -28,6 +28,7 @@ export interface DomStatePatch {
   plateTok?: number;
   plateDoi?: number;
   plateChutney?: number;
+  orderTicketExpanded?: boolean;
   evaluationTier?: string;
   customerId?: number;
   customerKey?: string;
@@ -116,6 +117,9 @@ export function syncDomGameState(patch: DomStatePatch): void {
   }
   if (patch.plateChutney !== undefined) {
     dataset.plateChutney = String(patch.plateChutney);
+  }
+  if (patch.orderTicketExpanded !== undefined) {
+    dataset.orderTicketExpanded = patch.orderTicketExpanded ? 'true' : 'false';
   }
   if (patch.evaluationTier !== undefined) {
     dataset.evaluationTier = patch.evaluationTier;

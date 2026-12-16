@@ -32,6 +32,10 @@ import { INGREDIENT_CATALOG_BY_ID } from '../shop/ingredientCatalog';
 import { isDoiFuchkaUnlocked } from '../shop/shopManager';
 import type { RestaurantState } from '../types';
 import { uiSound } from '../utils/audio';
+import {
+  applyScreenPinnedScrollFactor,
+  createScreenPinnedContainer,
+} from '../utils/screenOverlay';
 
 export interface MyPadOverlayCallbacks {
   readonly onClose: () => void;
@@ -87,8 +91,7 @@ export class MyPadOverlay {
     this.scene = scene;
     this.callbacks = callbacks;
 
-    this.root = scene.add.container(0, 0).setDepth(175).setVisible(false);
-    this.root.setScrollFactor(0);
+    this.root = createScreenPinnedContainer(scene, 175, false);
 
     // Dimmed interactive veil behind the tablet
     const veil = scene.add
@@ -264,6 +267,7 @@ export class MyPadOverlay {
       closeBtn,
       this.screenContent,
     ]);
+    applyScreenPinnedScrollFactor(this.root);
   }
 
   public show(state: RestaurantState, initialView: MyPadViewId = 'home'): void {
@@ -347,6 +351,8 @@ export class MyPadOverlay {
         this.renderRecipesApp(state);
         break;
     }
+
+    applyScreenPinnedScrollFactor(this.root);
   }
 
   // =========================================================================

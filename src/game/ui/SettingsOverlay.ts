@@ -17,6 +17,11 @@ import {
   type UserSettings,
 } from '../state/userSettings';
 import { uiSound } from '../utils/audio';
+import {
+  applyScreenPinnedScrollFactor,
+  computeSliderRatioFromLocalX,
+  createScreenPinnedContainer,
+} from '../utils/screenOverlay';
 
 export type SettingsTabId = 'audio' | 'gameplay' | 'controls' | 'data' | 'about';
 
@@ -66,8 +71,7 @@ export class SettingsOverlay {
     this.settings = initialSettings;
     this.callbacks = callbacks;
 
-    this.root = scene.add.container(0, 0).setDepth(190).setVisible(false);
-    this.root.setScrollFactor(0);
+    this.root = createScreenPinnedContainer(scene, 190, false);
 
     const veil = scene.add
       .rectangle(
@@ -147,6 +151,7 @@ export class SettingsOverlay {
       this.statusBannerText,
       backBtn,
     ]);
+    applyScreenPinnedScrollFactor(this.root);
   }
 
   public show(currentSettings: UserSettings, initialTab: SettingsTabId = 'audio'): void {
@@ -210,6 +215,8 @@ export class SettingsOverlay {
         this.renderAboutTab();
         break;
     }
+
+    applyScreenPinnedScrollFactor(this.root);
   }
 
   private renderTabs(): void {
@@ -384,19 +391,15 @@ export class SettingsOverlay {
       })
       .setOrigin(0, 0.5);
 
+    const hitPaddingX = 12;
     const hit = this.scene.add
-      .zone(trackX + trackW / 2, y, trackW + 24, 36)
+      .zone(trackX + trackW / 2, y, trackW + hitPaddingX * 2, 36)
       .setOrigin(0.5)
       .setInteractive({ useHandCursor: true });
 
-    const applyFromPointer = (pointer: Phaser.Input.Pointer): void => {
-      const ratio = Math.max(0, Math.min(1, (pointer.x - trackX) / trackW));
-      const snapped = Math.round(ratio * 20) / 20;
+    hit.on('pointerdown', (_pointer: Phaser.Input.Pointer, localX: number) => {
+      const snapped = computeSliderRatioFromLocalX(localX, hitPaddingX, trackW, 20);
       onChange(snapped);
-    };
-
-    hit.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
-      applyFromPointer(pointer);
     });
 
     this.bodyContainer.add([title, sub, trackG, pct, hit]);

@@ -9,6 +9,10 @@ import {
 } from '../constants';
 import { getShiftHoursLabel } from '../day/dayClock';
 import { formatTaka } from '../day/economy';
+import {
+  applyScreenPinnedScrollFactor,
+  createScreenPinnedContainer,
+} from '../utils/screenOverlay';
 
 export interface DayOpeningOptions {
   readonly dayNumber: number;
@@ -40,8 +44,7 @@ export class DayOpeningOverlay {
   public constructor(scene: Phaser.Scene) {
     this.scene = scene;
 
-    this.root = scene.add.container(0, 0).setDepth(140).setVisible(false);
-    this.root.setScrollFactor(0);
+    this.root = createScreenPinnedContainer(scene, 140, false);
 
     this.scrim = scene.add
       .rectangle(GAME_WIDTH / 2, GAME_HEIGHT / 2, GAME_WIDTH, GAME_HEIGHT, 0x3b2226, 0.44)
@@ -139,6 +142,7 @@ export class DayOpeningOverlay {
     ]);
 
     this.root.add([this.scrim, this.card]);
+    applyScreenPinnedScrollFactor(this.root);
   }
 
   public show(options: DayOpeningOptions): void {

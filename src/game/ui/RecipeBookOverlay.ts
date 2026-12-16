@@ -22,6 +22,10 @@ import type { DishType } from '../prep/recipes';
 import { INGREDIENT_CATALOG_BY_ID } from '../shop/ingredientCatalog';
 import type { RestaurantState } from '../types';
 import { uiSound } from '../utils/audio';
+import {
+  applyScreenPinnedScrollFactor,
+  createScreenPinnedContainer,
+} from '../utils/screenOverlay';
 
 export interface RecipeBookOverlayCallbacks {
   readonly onClose: () => void;
@@ -73,8 +77,7 @@ export class RecipeBookOverlay {
     this.scene = scene;
     this.callbacks = callbacks;
 
-    this.root = scene.add.container(0, 0).setDepth(182).setVisible(false);
-    this.root.setScrollFactor(0);
+    this.root = createScreenPinnedContainer(scene, 182, false);
 
     // Dimmed veil behind the open book (mirrors GPGP's dimmed shop/kitchen backdrop)
     const veil = scene.add
@@ -126,6 +129,7 @@ export class RecipeBookOverlay {
       this.leftArrowBtn,
       this.rightArrowBtn,
     ]);
+    applyScreenPinnedScrollFactor(this.root);
   }
 
   public show(state: RestaurantState, initialDish?: DishType): void {
@@ -334,6 +338,8 @@ export class RecipeBookOverlay {
 
     // 3. Right Book-Edge Bookmark Ribbons (Classic tab, Doi tab, Close X tab)
     this.renderBookmarkRibbons(state);
+
+    applyScreenPinnedScrollFactor(this.root);
   }
 
   private renderLeftPage(

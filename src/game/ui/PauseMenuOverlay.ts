@@ -9,6 +9,10 @@ import {
 } from '../constants';
 import type { RestaurantState } from '../types';
 import { uiSound } from '../utils/audio';
+import {
+  applyScreenPinnedScrollFactor,
+  createScreenPinnedContainer,
+} from '../utils/screenOverlay';
 
 export interface PauseMenuCallbacks {
   readonly onResume: () => void;
@@ -45,8 +49,7 @@ export class PauseMenuOverlay {
     this.scene = scene;
     this.callbacks = callbacks;
 
-    this.root = scene.add.container(0, 0).setDepth(180).setVisible(false);
-    this.root.setScrollFactor(0);
+    this.root = createScreenPinnedContainer(scene, 180, false);
 
     // Dimmed interactive veil blocking all restaurant / kitchen interactions
     const veil = scene.add
@@ -277,6 +280,7 @@ export class PauseMenuOverlay {
       .setVisible(false);
 
     this.root.add([veil, this.mainPanel, this.confirmPanel]);
+    applyScreenPinnedScrollFactor(this.root);
   }
 
   public show(state: RestaurantState, autoPaused = false): void {
@@ -288,6 +292,7 @@ export class PauseMenuOverlay {
     this.autoPauseNote.setVisible(autoPaused);
     this.mainPanel.setVisible(true);
     this.confirmPanel.setVisible(false);
+    applyScreenPinnedScrollFactor(this.root);
     this.root.setVisible(true);
   }
 

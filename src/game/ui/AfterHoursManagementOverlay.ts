@@ -43,6 +43,10 @@ import {
   getUpgradeMaxLevel,
 } from '../shop/upgradeCatalog';
 import { getActiveShopModifiers } from '../state/restaurantState';
+import {
+  applyScreenPinnedScrollFactor,
+  createScreenPinnedContainer,
+} from '../utils/screenOverlay';
 import type { RestaurantState } from '../types';
 import { uiSound } from '../utils/audio';
 
@@ -153,8 +157,7 @@ export class AfterHoursManagementOverlay {
     this.scene = scene;
     this.callbacks = callbacks;
 
-    this.root = scene.add.container(0, 0).setDepth(170).setVisible(false);
-    this.root.setScrollFactor(0);
+    this.root = createScreenPinnedContainer(scene, 170, false);
 
     // 1. Cozy twilight Dhaka street backdrop peeking cleanly above and below the shop tray
     const bg = scene.add
@@ -373,6 +376,7 @@ export class AfterHoursManagementOverlay {
       this.feedbackContainer,
       this.nextDayButton,
     ]);
+    applyScreenPinnedScrollFactor(this.root);
   }
 
   public show(state: RestaurantState): void {
@@ -451,6 +455,7 @@ export class AfterHoursManagementOverlay {
     this.renderFeedbackStrip(state.lastShopFeedback);
     this.renderNavigationTabs(state);
     this.renderActiveSection(state);
+    applyScreenPinnedScrollFactor(this.root);
   }
 
   private renderFeedbackStrip(feedback: string | null): void {
