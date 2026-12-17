@@ -13,9 +13,15 @@ import {
   INGREDIENT_CATALOG_BY_ID,
   createInitialUnlockedIngredients,
 } from './ingredientCatalog';
+import {
+  KITCHEN_EQUIPMENT_BY_ID,
+  createInitialKitchenEquipmentLevels,
+  getNextKitchenEquipmentTier,
+} from './kitchenEquipmentCatalog';
 import type {
   DecorationId,
   EquipmentId,
+  KitchenEquipmentId,
   PlayableIngredientId,
   ShopActionOutcome,
   ShopIngredientId,
@@ -64,6 +70,7 @@ import {
 export function createInitialShopProgress(): ShopProgressState {
   return {
     upgradeLevels: createInitialUpgradeLevels(),
+    kitchenEquipmentLevels: createInitialKitchenEquipmentLevels(),
     unlockedIngredients: createInitialUnlockedIngredients(),
     ownedDecorations: createInitialOwnedDecorations(),
     equippedDecorations: createInitialEquippedDecorations(),
@@ -149,6 +156,91 @@ export function purchaseUpgrade(
   return {
     ok: true,
     message: `Upgraded ${def.name} to Lv.${nextTier.level}!`,
+    money: nextMoney,
+    shopProgress: nextProgress,
+  };
+}
+
+export function purchaseKitchenEquipment(
+  money: number,
+  shopProgress: ShopProgressState,
+  equipmentId: KitchenEquipmentId,
+  dayNumber: number,
+): ShopActionOutcome {
+  const def = KITCHEN_EQUIPMENT_BY_ID[equipmentId];
+  if (!def) {
+    return {
+      ok: false,
+      reason: 'unknown_item',
+      message: 'Kitchen equipment not found.',
+      money,
+      shopProgress,
+    };
+  }
+
+  if (
+    !isUnlockRequirementMet(
+      def.unlockRequirement,
+      dayNumber,
+      shopProgress.unlockedIngredients,
+    )
+  ) {
+    return {
+      ok: false,
+      reason: 'locked',
+      message: def.unlockRequirement?.label ?? `${def.name} is currently locked.`,
+      money,
+      shopProgress,
+    };
+  }
+
+  const currentLevels =
+    shopProgress.kitchenEquipmentLevels ?? createInitialKitchenEquipmentLevels();
+  const currentLevel = currentLevels[equipmentId] ?? 0;
+  const nextTier = getNextKitchenEquipmentTier(equipmentId, currentLevel);
+  if (!nextTier) {
+    return {
+      ok: false,
+      reason: 'max_level',
+      message: `${def.name} is already at maximum level.`,
+      money,
+      shopProgress,
+    };
+  }
+
+  if (roundCurrency(money) < nextTier.cost) {
+    return {
+      ok: false,
+      reason: 'insufficient_funds',
+      message: `Need ${formatTaka(nextTier.cost)} to upgrade ${def.name}.`,
+      money,
+      shopProgress,
+    };
+  }
+
+  const nextMoney = roundCurrency(money - nextTier.cost);
+  const nextProgress: ShopProgressState = {
+    ...shopProgress,
+    kitchenEquipmentLevels: {
+      ...currentLevels,
+      [equipmentId]: nextTier.level,
+    },
+    transactions: appendTransaction(shopProgress.transactions, {
+      id: `keq_${equipmentId}_lv${nextTier.level}_d${dayNumber}`,
+      dayNumber,
+      category: 'kitchen_equipment',
+      itemId: equipmentId,
+      label: `${def.name} Lv.${nextTier.level}`,
+      amount: nextTier.cost,
+    }),
+  };
+
+  return {
+    ok: true,
+    message:
+      nextTier.level === 1
+        ? `Installed ${nextTier.name} (Lv.1) in your kitchen!`
+        : `Upgraded ${def.name} to Lv.${nextTier.level} — ${nextTier.name}!`,
     money: nextMoney,
     shopProgress: nextProgress,
   };

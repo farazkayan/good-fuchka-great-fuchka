@@ -115,32 +115,33 @@ export function getBedPlantSpots(slot: CourtyardBedSlot): BedPlantSpot[] {
     scaleMul: number;
     lean: number;
   }[] = [
-    { u: -0.32, v: 0.28, scaleMul: 0.9, lean: -5 },
-    { u: 0.02, v: 0.24, scaleMul: 0.96, lean: 3 },
-    { u: 0.33, v: 0.31, scaleMul: 0.92, lean: 6 },
-    { u: -0.28, v: 0.72, scaleMul: 1.06, lean: -4 },
-    { u: 0.04, v: 0.76, scaleMul: 1.12, lean: 2 },
-    { u: 0.34, v: 0.7, scaleMul: 1.04, lean: 5 },
+    { u: -0.34, v: 0.25, scaleMul: 0.86, lean: -8 },
+    { u: 0.01, v: 0.21, scaleMul: 0.98, lean: 4 },
+    { u: 0.35, v: 0.3, scaleMul: 0.9, lean: 9 },
+    { u: -0.3, v: 0.72, scaleMul: 1.08, lean: -6 },
+    { u: 0.03, v: 0.78, scaleMul: 1.15, lean: 3 },
+    { u: 0.33, v: 0.68, scaleMul: 1.0, lean: 7 },
   ];
 
   const bedShift = ((slot.bedIndex * 37) % 11) - 5;
   return layout.map((spot, idx) => {
-    const jitterU = (((slot.bedIndex * 19 + idx * 29) % 9) - 4) * 0.011;
-    const jitterV = (((slot.bedIndex * 13 + idx * 17) % 7) - 3) * 0.015;
-    const v = Math.max(0.18, Math.min(0.82, spot.v + jitterV));
+    const jitterU = (((slot.bedIndex * 19 + idx * 31) % 11) - 5) * 0.016;
+    const jitterV = (((slot.bedIndex * 13 + idx * 23) % 9) - 4) * 0.022;
+    const v = Math.max(0.16, Math.min(0.84, spot.v + jitterV));
     const widthAtV = slot.topW + (slot.bottomW - slot.topW) * v;
     const usableW = widthAtV - 44 * slot.plantScale;
     const x = slot.centerX + (spot.u + jitterU) * usableW;
     const soilTop = slot.topY + 12 * slot.plantScale;
     const soilBottom = slot.bottomY - 12 * slot.plantScale;
     const y = soilTop + (soilBottom - soilTop) * v;
-    const scaleJitter = 1 + ((((slot.bedIndex + idx * 3) % 5) - 2) * 0.035);
+    const scaleJitter = 1 + ((((slot.bedIndex * 5 + idx * 7) % 7) - 3) * 0.045);
+    const leanJitter = (((slot.bedIndex * 11 + idx * 17) % 9) - 4) * 1.4;
     return {
       x,
       y,
       scale: slot.plantScale * spot.scaleMul * scaleJitter,
-      leanDeg: spot.lean + bedShift * 0.45,
-      variant: (slot.bedIndex * 7 + idx * 5) % 4,
+      leanDeg: spot.lean + bedShift * 0.45 + leanJitter,
+      variant: (slot.bedIndex * 5 + idx) % 6,
     };
   });
 }
@@ -439,7 +440,8 @@ export function drawExpansionPlot(
 
 /**
  * Draws an individual hand-crafted botanical plant into a Container's local (0, 0) soil anchor.
- * Every crop has a distinct silhouette across seeded, seedling, growing, and mature stages.
+ * Every crop has a distinct silhouette across seeded, seedling, growing, and mature stages,
+ * and every individual planting spot carries organic variation in height, tilt, and foliage.
  */
 export function drawBotanicalPlant(
   g: Phaser.GameObjects.Graphics,
@@ -452,73 +454,503 @@ export function drawBotanicalPlant(
   const flip = variant % 2 === 0 ? 1 : -1;
 
   // Soft soil tuck & shadow right at the plant's root base
+  const shadowW = (20 + (variant % 3) * 3) * s;
   g.fillStyle(0x3a2017, 0.42);
-  g.fillEllipse(0, 2 * s, 22 * s, 7 * s);
+  g.fillEllipse(0, 2 * s, shadowW, 7 * s);
 
   if (stage === 'seeded') {
-    // Freshly planted soil mound + tiny tucked seeds & green micro-tip
-    g.fillStyle(0x523023, 1);
-    g.fillEllipse(0, 0, 18 * s, 8 * s);
-    g.lineStyle(1.6, COLORS.PLUM_INK, 0.72);
-    g.strokeEllipse(0, 0, 18 * s, 8 * s);
-    g.fillStyle(0xd9be8c, 1);
-    g.fillEllipse(-4 * s * flip, -1 * s, 4.2 * s, 2.8 * s);
-    g.fillEllipse(3 * s * flip, 0.5 * s, 3.8 * s, 2.6 * s);
-    // Tiny emerging sprout tip
-    g.fillStyle(0x7ac953, 1);
-    g.fillEllipse(0, -5 * s, 4.5 * s, 6.5 * s);
-    g.lineStyle(1.3, COLORS.PLUM_INK, 0.8);
-    g.strokeEllipse(0, -5 * s, 4.5 * s, 6.5 * s);
+    drawSeededSprout(g, cropId, s, variant, flip);
     return;
   }
 
   if (stage === 'seedling') {
-    // Delicate young stem with paired cotyledon leaves (subtle crop tint)
-    g.lineStyle(2.2 * s, 0x457c35, 1);
-    g.lineBetween(0, 1 * s, 0, -14 * s);
-    const leafCol =
-      cropId === 'fresh_mint'
-        ? 0x47b485
-        : cropId === 'onion'
-          ? 0x67b54c
-          : 0x72c24e;
-    if (cropId === 'onion') {
-      // Young onion shoots are upright slender green blades
-      g.lineStyle(3 * s, leafCol, 1);
-      g.lineBetween(-2 * s, 0, -6 * s * flip, -19 * s);
-      g.lineBetween(2 * s, 0, 5 * s * flip, -16 * s);
-      g.lineStyle(1.4, COLORS.PLUM_INK, 0.78);
-      g.lineBetween(-2 * s, 0, -6 * s * flip, -19 * s);
-      g.lineBetween(2 * s, 0, 5 * s * flip, -16 * s);
-    } else {
-      drawLeaf(g, -6 * s * flip, -13 * s, 11 * s, 6 * s, -28 * flip, leafCol);
-      drawLeaf(g, 6 * s * flip, -12 * s, 11 * s, 6 * s, 28 * flip, leafCol);
-    }
+    drawSeedlingPlant(g, cropId, s, variant, flip);
     return;
   }
 
   const isMature = stage === 'mature';
-  const hMul = isMature ? 1.0 : 0.68;
+  const heightVar = 0.93 + (variant % 4) * 0.045;
+  const hMul = (isMature ? 1.0 : 0.68) * heightVar;
 
   switch (cropId) {
     case 'cilantro':
-      drawCilantroPlant(g, s * hMul, flip, isMature);
+      drawCilantroPlant(g, s * hMul, flip, isMature, variant);
       break;
     case 'chili':
-      drawChiliPlant(g, s * hMul, flip, isMature);
+      drawChiliPlant(g, s * hMul, flip, isMature, variant);
       break;
     case 'onion':
-      drawRedOnionPlant(g, s * hMul, flip, isMature);
+      drawRedOnionPlant(g, s * hMul, flip, isMature, variant);
       break;
     case 'fresh_mint':
-      drawMintPlant(g, s * hMul, flip, isMature);
+      drawMintPlant(g, s * hMul, flip, isMature, variant);
       break;
     case 'lime':
-      drawLimePlant(g, s * hMul, flip, isMature);
+      drawLimePlant(g, s * hMul, flip, isMature, variant);
       break;
     case 'crisp_cucumber':
-      drawCucumberPlant(g, s * hMul, flip, isMature);
+      drawCucumberPlant(g, s * hMul, flip, isMature, variant);
       break;
+  }
+}
+
+function drawSoilMound(
+  g: Phaser.GameObjects.Graphics,
+  s: number,
+  variant: number,
+  flip: number,
+  seedColor?: number,
+): void {
+  const moundW = (18 + (variant % 3) * 3.5) * s;
+  const moundH = (7.2 + ((variant + 1) % 2) * 1.6) * s;
+  g.fillStyle(variant % 2 === 0 ? 0x523023 : 0x5b3627, 1);
+  g.fillEllipse(0, 0.5 * s, moundW, moundH);
+  // Secondary tiny dirt clod so mounds don't look stamp-copied
+  if (variant % 3 !== 0) {
+    g.fillStyle(0x633c2c, 0.95);
+    g.fillEllipse(7 * s * flip, 2.2 * s, 6.5 * s, 3.6 * s);
+  }
+  g.lineStyle(1.5, COLORS.PLUM_INK, 0.72);
+  g.strokeEllipse(0, 0.5 * s, moundW, moundH);
+
+  if (seedColor !== undefined) {
+    g.fillStyle(seedColor, 1);
+    const seedCount = variant % 3 === 0 ? 2 : 3;
+    const offsets: readonly [number, number][] = [
+      [-5.2 * flip, 0.2],
+      [4.5 * flip, 1.4],
+      [-0.8 * flip, 2.2],
+    ];
+    for (let i = 0; i < seedCount; i += 1) {
+      const pair = offsets[i];
+      if (!pair) continue;
+      g.fillEllipse(pair[0] * s, pair[1] * s, 3.8 * s, 2.5 * s);
+      g.lineStyle(1, COLORS.PLUM_INK, 0.6);
+      g.strokeEllipse(pair[0] * s, pair[1] * s, 3.8 * s, 2.5 * s);
+    }
+  }
+}
+
+/**
+ * Draws freshly planted sprouts that are unmistakably distinct per crop species
+ * AND organically varied across spots within the same bed (never mature or harvestable).
+ */
+function drawSeededSprout(
+  g: Phaser.GameObjects.Graphics,
+  cropId: GardenCropId,
+  s: number,
+  variant: number,
+  flip: number,
+): void {
+  const v = variant % 6;
+  const tall = 0.85 + (v % 3) * 0.16;
+
+  switch (cropId) {
+    case 'cilantro': {
+      // Golden coriander seeds + delicate feathery chartreuse micro-sprigs
+      drawSoilMound(g, s, v, flip, 0xd8b26a);
+      const stems: readonly [number, number, number][] =
+        v % 3 === 0
+          ? [
+              [-5 * flip, -12 * tall, 3.8],
+              [4 * flip, -15 * tall, 4.3],
+            ]
+          : v % 3 === 1
+            ? [
+                [-8 * flip, -11 * tall, 3.6],
+                [0, -16 * tall, 4.4],
+                [7 * flip, -10 * tall, 3.4],
+              ]
+            : [
+                [-6 * flip, -14 * tall, 4.1],
+                [2 * flip, -12 * tall, 3.7],
+                [8 * flip, -9 * tall, 3.2],
+              ];
+      for (const [tx, ty, rad] of stems) {
+        g.lineStyle(1.8 * s, 0x458b3c, 1);
+        g.lineBetween(0, 0, tx * s, ty * s);
+        // Tiny 3-lobe feathery dhonepata baby leaflet
+        g.fillStyle(0x74cb57, 1);
+        g.fillCircle((tx - 2.3) * s, (ty + 1.2) * s, rad * 0.72 * s);
+        g.fillCircle((tx + 2.3) * s, (ty + 1.2) * s, rad * 0.72 * s);
+        g.fillStyle(0x95df6c, 1);
+        g.fillCircle(tx * s, (ty - 1.5) * s, rad * 0.78 * s);
+        g.lineStyle(1.2, COLORS.PLUM_INK, 0.82);
+        g.strokeCircle(tx * s, (ty - 0.6) * s, rad * 0.92 * s);
+      }
+      break;
+    }
+
+    case 'chili': {
+      // Pale chili seeds + slender upright stem with sharp pointed baby pepper leaves
+      drawSoilMound(g, s, v, flip, 0xefe0b1);
+      const stemH = (13 + (v % 3) * 3.5) * s;
+      const leanX = (v % 3 === 2 ? 3.5 : v % 3 === 1 ? -2.5 : 1) * s * flip;
+      g.lineStyle(2.1 * s, 0x356d2c, 1);
+      g.lineBetween(0, 0, leanX, -stemH);
+
+      if (v === 2) {
+        // Playful newly emerging hooked hypocotyl arch!
+        g.lineStyle(2.1 * s, 0x4ea13b, 1);
+        g.lineBetween(leanX, -stemH, leanX + 5 * s * flip, -stemH + 3.5 * s);
+        drawLeaf(
+          g,
+          leanX + 5 * s * flip,
+          -stemH + 3 * s,
+          9 * s,
+          4.2 * s,
+          38 * flip,
+          0x489a38,
+          0x78cb5b,
+        );
+      } else {
+        // Pointed, narrow deep-green lance cotyledons
+        const leafW = (10.5 + (v % 2) * 2) * s;
+        drawLeaf(
+          g,
+          leanX - 5.2 * s * flip,
+          -stemH + 1 * s,
+          leafW,
+          4.4 * s,
+          (-22 - (v % 3) * 6) * flip,
+          0x3f8c33,
+          0x6ac051,
+        );
+        drawLeaf(
+          g,
+          leanX + 5.2 * s * flip,
+          -stemH,
+          leafW * 0.92,
+          4.2 * s,
+          (24 + (v % 2) * 8) * flip,
+          0x4b9e3d,
+          0x7cd162,
+        );
+        if (v % 2 === 0) {
+          // Tiny central pointed true-leaf bud emerging
+          drawLeaf(
+            g,
+            leanX,
+            -stemH - 3.5 * s,
+            6.5 * s,
+            3.2 * s,
+            -84 + flip * 6,
+            0x71c754,
+          );
+        }
+      }
+      break;
+    }
+
+    case 'onion': {
+      // Plump rosy-purple baby onion set bulb tucked in the soil + spiky tubular shoots!
+      drawSoilMound(g, s, v, flip);
+      const bulbW = (11.5 + (v % 3) * 1.8) * s;
+      const bulbH = (8.8 + (v % 2) * 1.6) * s;
+      g.fillStyle(0xa74569, 1);
+      g.fillEllipse(0, -1.8 * s, bulbW, bulbH);
+      g.fillStyle(0xd27095, 0.78);
+      g.fillEllipse(-2.2 * s * flip, -3.2 * s, bulbW * 0.36, bulbH * 0.45);
+      g.lineStyle(1.6, COLORS.PLUM_INK, 0.9);
+      g.strokeEllipse(0, -1.8 * s, bulbW, bulbH);
+
+      // Spiky bright-green tubular shoots (1 to 3 per bulb, some with a bent onion hook!)
+      const bladeCount = v % 3 === 0 ? 1 : v % 3 === 1 ? 2 : 3;
+      const blades: readonly [number, number, boolean][] = [
+        [-2.5 * flip, -17 * tall, v % 2 === 1],
+        [4.5 * flip, -14 * tall, false],
+        [-7 * flip, -11 * tall, false],
+      ];
+      for (let i = 0; i < bladeCount; i += 1) {
+        const b = blades[i];
+        if (!b) continue;
+        const [bx, by, hooked] = b;
+        g.lineStyle(3.1 * s, 0x62b448, 1);
+        g.lineBetween(0, -5 * s, bx * s, by * s);
+        g.lineStyle(1.2, COLORS.PLUM_INK, 0.8);
+        g.lineBetween(0, -5 * s, bx * s, by * s);
+        if (hooked) {
+          g.lineStyle(2.4 * s, 0x7acc5c, 1);
+          g.lineBetween(bx * s, by * s, (bx + 4.5 * flip) * s, (by + 4) * s);
+          g.lineStyle(1.1, COLORS.PLUM_INK, 0.78);
+          g.lineBetween(bx * s, by * s, (bx + 4.5 * flip) * s, (by + 4) * s);
+        }
+      }
+      break;
+    }
+
+    case 'fresh_mint': {
+      // Signature plum-tinted low pudina stem with rounded emerald-teal opposite leaf buds
+      drawSoilMound(g, s, v, flip, 0x82675a);
+      const stemH = (9 + (v % 3) * 2.5) * s;
+      g.lineStyle(2.3 * s, 0x704557, 1);
+      g.lineBetween(0, 0, 1.2 * s * flip, -stemH);
+      if (v % 2 === 1) {
+        // Low spreading baby runner shoot
+        g.lineBetween(0, -2 * s, -9 * s * flip, -6.5 * s);
+        drawLeaf(
+          g,
+          -11 * s * flip,
+          -7.5 * s,
+          9 * s,
+          6.2 * s,
+          -26 * flip,
+          0x2f9970,
+          0x6cdcb0,
+        );
+      }
+      // Plush rounded emerald-teal opposite leaves
+      drawLeaf(
+        g,
+        -5.5 * s * flip,
+        -stemH + 1 * s,
+        10.5 * s,
+        7.2 * s,
+        -24 * flip,
+        0x2e986e,
+        0x72e0b4,
+      );
+      drawLeaf(
+        g,
+        6 * s * flip,
+        -stemH + 0.5 * s,
+        10.5 * s,
+        7.2 * s,
+        24 * flip,
+        0x36a77b,
+        0x7ce6bc,
+      );
+      if (v % 3 !== 2) {
+        drawLeaf(
+          g,
+          1 * s * flip,
+          -stemH - 3.8 * s,
+          7.6 * s,
+          5.6 * s,
+          -8 * flip,
+          0x48be8f,
+          0x8fedc6,
+        );
+      }
+      break;
+    }
+
+    case 'lime': {
+      // Miniature woody citrus cutting anchored in soil with glossy lime-green teardrop buds
+      drawSoilMound(g, s, v, flip);
+      const twigH = (16 + (v % 3) * 3.5) * s;
+      const tipX = ((v % 3) - 1) * 3 * s * flip;
+      // Woody cinnamon-brown stem
+      g.lineStyle(3.2 * s, 0x7d502d, 1);
+      g.lineBetween(0, 1 * s, tipX, -twigH);
+      g.lineStyle(1.3, COLORS.PLUM_INK, 0.85);
+      g.lineBetween(-1.2 * s, 1 * s, tipX - 1.1 * s, -twigH);
+      g.lineBetween(1.2 * s, 1 * s, tipX + 1.1 * s, -twigH);
+
+      if (v % 2 === 0) {
+        // Tiny side twig fork
+        g.lineStyle(2.1 * s, 0x7d502d, 1);
+        g.lineBetween(tipX * 0.5, -twigH * 0.55, tipX - 7 * s * flip, -twigH * 0.85);
+        drawLeaf(
+          g,
+          tipX - 9.5 * s * flip,
+          -twigH * 0.9,
+          9.5 * s,
+          5.8 * s,
+          -34 * flip,
+          0x4c9e35,
+          0x9be04e,
+        );
+      }
+      // Glossy citrus teardrop leaves at twig tip
+      drawLeaf(
+        g,
+        tipX + 6 * s * flip,
+        -twigH + 1 * s,
+        10.5 * s,
+        6.2 * s,
+        28 * flip,
+        0x3c8c2e,
+        0x8ed646,
+      );
+      drawLeaf(
+        g,
+        tipX - 3.5 * s * flip,
+        -twigH - 3 * s,
+        9.5 * s,
+        5.8 * s,
+        -52 * flip,
+        0x79c736,
+        0xc7f067,
+      );
+      break;
+    }
+
+    case 'crisp_cucumber': {
+      // Broad plump heart-rounded vine cotyledons + flat cream seed + curly baby tendril!
+      drawSoilMound(g, s, v, flip, 0xf2e4bc);
+      const stemH = (10 + (v % 3) * 2.4) * s;
+      g.lineStyle(2.4 * s, 0x438738, 1);
+      g.lineBetween(0, 0, 0, -stemH);
+
+      // Broad, lush rounded cucumber cotyledons (distinctly wide & cozy)
+      const spread = (7.2 + (v % 2) * 1.4) * s;
+      drawLeaf(
+        g,
+        -spread * flip,
+        -stemH,
+        13.5 * s,
+        9.2 * s,
+        -16 * flip,
+        0x489a3f,
+        0x7ed168,
+      );
+      drawLeaf(
+        g,
+        spread * flip,
+        -stemH + 0.8 * s,
+        13 * s,
+        8.8 * s,
+        18 * flip,
+        0x52a647,
+        0x88d971,
+      );
+
+      // Playful tiny spiral green vine tendril uncurling on varied spots
+      if (v % 3 !== 1) {
+        const tx = (9 + (v % 2) * 3) * s * flip;
+        const ty = (-stemH - 4) * s;
+        g.lineStyle(1.7 * s, 0x62ba4e, 1);
+        g.lineBetween(2 * s * flip, -stemH, tx, ty + 2 * s);
+        g.strokeCircle(tx + 2 * s * flip, ty, 3.2 * s);
+      }
+      break;
+    }
+  }
+}
+
+/**
+ * Draws the intermediate Day 1-2 seedling stage with unmistakable species character
+ * and natural per-spot variety (bigger than seeded sprouts, still no mature fruit/blooms).
+ */
+function drawSeedlingPlant(
+  g: Phaser.GameObjects.Graphics,
+  cropId: GardenCropId,
+  s: number,
+  variant: number,
+  flip: number,
+): void {
+  const v = variant % 6;
+  const tall = 0.9 + (v % 3) * 0.12;
+
+  switch (cropId) {
+    case 'cilantro': {
+      const fronds: readonly [number, number][] = [
+        [-11 * flip, -17 * tall],
+        [-3 * flip, -23 * tall],
+        [5 * flip, -21 * tall],
+        [12 * flip, -15 * tall],
+      ];
+      const count = v % 3 === 0 ? 3 : 4;
+      g.lineStyle(2 * s, 0x3f8437, 1);
+      for (let i = 0; i < count; i += 1) {
+        const fr = fronds[i];
+        if (!fr) continue;
+        g.lineBetween(0, 0, fr[0] * s, fr[1] * s);
+      }
+      for (let i = 0; i < count; i += 1) {
+        const fr = fronds[i];
+        if (!fr) continue;
+        const cx = fr[0] * s;
+        const cy = fr[1] * s;
+        g.fillStyle(0x52a244, 1);
+        g.fillCircle(cx - 3.8 * s, cy + 1.5 * s, 4.4 * s);
+        g.fillCircle(cx + 3.8 * s, cy + 1.5 * s, 4.4 * s);
+        g.fillStyle(0x7dcf5e, 1);
+        g.fillCircle(cx, cy - 2 * s, 4.8 * s);
+        g.lineStyle(1.4, COLORS.PLUM_INK, 0.84);
+        g.strokeCircle(cx, cy - 1 * s, 5.2 * s);
+      }
+      break;
+    }
+
+    case 'chili': {
+      const h = 26 * tall * s;
+      g.lineStyle(2.5 * s, 0x386a2c, 1);
+      g.lineBetween(0, 1 * s, 0, -h);
+      g.lineBetween(0, -h * 0.45, -10 * s * flip, -h * 0.72);
+      g.lineBetween(0, -h * 0.55, 9 * s * flip, -h * 0.8);
+      drawLeaf(g, -11 * s * flip, -h * 0.74, 13 * s, 6.2 * s, -28 * flip, 0x3b8632, 0x62b44e);
+      drawLeaf(g, 10 * s * flip, -h * 0.82, 13 * s, 6.2 * s, 26 * flip, 0x45943a, 0x70c459);
+      drawLeaf(g, -3 * s * flip, -h - 2 * s, 11 * s, 5.4 * s, -55 * flip, 0x55a846);
+      if (v % 2 === 0) {
+        drawLeaf(g, 5 * s * flip, -h - 1 * s, 10 * s, 5 * s, 42 * flip, 0x5fb34e);
+      }
+      break;
+    }
+
+    case 'onion': {
+      // Young purple bulb + lively tubular onion greens
+      const stalks: readonly [number, number][] = [
+        [-10 * flip, -24 * tall],
+        [-2 * flip, -31 * tall],
+        [6 * flip, -28 * tall],
+        [11 * flip, -20 * tall],
+      ];
+      const count = v % 3 === 0 ? 3 : 4;
+      for (let i = 0; i < count; i += 1) {
+        const st = stalks[i];
+        if (!st) continue;
+        g.lineStyle(3.4 * s, 0x5ca846, 1);
+        g.lineBetween(0, -3 * s, st[0] * s, st[1] * s);
+        g.lineStyle(1.3, COLORS.PLUM_INK, 0.8);
+        g.lineBetween(0, -3 * s, st[0] * s, st[1] * s);
+      }
+      g.fillStyle(0xa74569, 1);
+      g.fillEllipse(0, -2.5 * s, 14 * s, 10.5 * s);
+      g.fillStyle(0xcf6d92, 0.75);
+      g.fillEllipse(-2.5 * s * flip, -4 * s, 5 * s, 5 * s);
+      g.lineStyle(1.6, COLORS.PLUM_INK, 0.9);
+      g.strokeEllipse(0, -2.5 * s, 14 * s, 10.5 * s);
+      break;
+    }
+
+    case 'fresh_mint': {
+      g.lineStyle(2.4 * s, 0x6b4754, 1);
+      g.lineBetween(0, 0, -9 * s * flip, -20 * tall * s);
+      g.lineBetween(0, 0, 8 * s * flip, -22 * tall * s);
+      drawLeaf(g, -11 * s * flip, -12 * s, 12.5 * s, 8 * s, -24 * flip, 0x2f9970, 0x6fd9ae);
+      drawLeaf(g, 10 * s * flip, -13 * s, 12.5 * s, 8 * s, 24 * flip, 0x2f9970, 0x6fd9ae);
+      drawLeaf(g, -8 * s * flip, -21 * tall * s, 11.5 * s, 7.5 * s, -30 * flip, 0x39ab7f, 0x7ee3bb);
+      drawLeaf(g, 8 * s * flip, -23 * tall * s, 11.5 * s, 7.5 * s, 28 * flip, 0x39ab7f, 0x7ee3bb);
+      break;
+    }
+
+    case 'lime': {
+      const h = 25 * tall * s;
+      g.lineStyle(3.4 * s, 0x7a4f2d, 1);
+      g.lineBetween(0, 1 * s, 0, -h * 0.85);
+      g.lineStyle(2.2 * s, 0x7a4f2d, 1);
+      g.lineBetween(0, -h * 0.5, -10 * s * flip, -h * 0.85);
+      g.lineBetween(0, -h * 0.58, 10 * s * flip, -h * 0.92);
+      drawLeaf(g, -12 * s * flip, -h * 0.88, 13 * s, 7.5 * s, -24 * flip, 0x38822e, 0x6dc252);
+      drawLeaf(g, 12 * s * flip, -h * 0.94, 13 * s, 7.5 * s, 24 * flip, 0x38822e, 0x6dc252);
+      drawLeaf(g, 0, -h - 2 * s, 12 * s, 7 * s, -8 * flip, 0x65b839, 0xb2e65d);
+      break;
+    }
+
+    case 'crisp_cucumber': {
+      g.lineStyle(2.4 * s, 0x3f8236, 1);
+      g.lineBetween(-14 * s * flip, -3 * s, 14 * s * flip, -9 * s);
+      g.lineBetween(0, -5 * s, 2 * s * flip, -19 * tall * s);
+      drawLeaf(g, -11 * s * flip, -12 * s, 16 * s, 11 * s, -18 * flip, 0x428f3d, 0x74c766);
+      drawLeaf(g, 11 * s * flip, -14 * s, 15.5 * s, 10.5 * s, 20 * flip, 0x489a42, 0x7dcf6f);
+      drawLeaf(g, 1 * s * flip, -21 * tall * s, 14 * s, 9.5 * s, 6 * flip, 0x52a84a, 0x8ad97a);
+      // Curling vine tendril
+      g.lineStyle(1.7 * s, 0x62ba4e, 1);
+      g.strokeCircle(16 * s * flip, -18 * s, 3.8 * s);
+      break;
+    }
   }
 }
 
@@ -574,14 +1006,16 @@ function drawCilantroPlant(
   s: number,
   flip: number,
   mature: boolean,
+  variant = 0,
 ): void {
+  const spread = 1 + ((variant % 3) - 1) * 0.09;
   // Multi-stem feathery dhonepata tuft
   const stems: readonly [number, number][] = [
-    [-16 * flip, -26],
-    [-7 * flip, -36],
-    [2 * flip, -40],
-    [12 * flip, -33],
-    [19 * flip, -24],
+    [-16 * flip * spread, -26],
+    [-7 * flip * spread, -36 - (variant % 2) * 3],
+    [2 * flip, -40 - ((variant + 1) % 3) * 2],
+    [12 * flip * spread, -33],
+    [19 * flip * spread, -24],
   ];
   g.lineStyle(2.2 * s, 0x3b7a34, 1);
   for (const [sx, sy] of stems) {
@@ -604,7 +1038,7 @@ function drawCilantroPlant(
   // Delicate white cilantro umbel blossoms on mature herbs
   if (mature) {
     const blossoms: readonly [number, number][] = [
-      [-6 * flip, -44],
+      [-6 * flip, -44 - (variant % 2) * 3],
       [8 * flip, -42],
     ];
     for (const [bx, by] of blossoms) {
@@ -623,35 +1057,37 @@ function drawChiliPlant(
   s: number,
   flip: number,
   mature: boolean,
+  variant = 0,
 ): void {
+  const crownLift = (variant % 3) * 2.5;
   // Upright branching woody pepper plant
   g.lineStyle(3 * s, 0x3c6b2d, 1);
-  g.lineBetween(0, 1 * s, 0, -44 * s);
+  g.lineBetween(0, 1 * s, 0, (-44 - crownLift) * s);
   g.lineBetween(0, -18 * s, -17 * s * flip, -31 * s);
   g.lineBetween(0, -24 * s, 16 * s * flip, -36 * s);
 
   // Pointed green pepper leaves
   drawLeaf(g, -18 * s * flip, -32 * s, 18 * s, 9 * s, -25 * flip, 0x3b8532, 0x62b44e);
   drawLeaf(g, 17 * s * flip, -36 * s, 18 * s, 9 * s, 22 * flip, 0x3b8532, 0x62b44e);
-  drawLeaf(g, -11 * s * flip, -44 * s, 16 * s, 8 * s, -40 * flip, 0x4b993e);
-  drawLeaf(g, 10 * s * flip, -47 * s, 16 * s, 8 * s, 38 * flip, 0x4b993e);
-  drawLeaf(g, 0, -52 * s, 15 * s, 8 * s, -85, 0x56a847);
+  drawLeaf(g, -11 * s * flip, (-44 - crownLift * 0.5) * s, 16 * s, 8 * s, -40 * flip, 0x4b993e);
+  drawLeaf(g, 10 * s * flip, (-47 - crownLift * 0.5) * s, 16 * s, 8 * s, 38 * flip, 0x4b993e);
+  drawLeaf(g, 0, (-52 - crownLift) * s, 15 * s, 8 * s, -85 + (variant % 3) * 5, 0x56a847);
 
   if (mature) {
     // Glossy slender curved kacha morich (green chillies) dangling from branches
     const pods: readonly [number, number, number][] = [
       [-13 * flip, -24, 24 * flip],
       [11 * flip, -26, -20 * flip],
-      [-2 * flip, -34, 10 * flip],
+      [-2 * flip, -34 - crownLift * 0.5, 10 * flip],
     ];
     for (const [px, py, rot] of pods) {
       drawChiliPod(g, px * s, py * s, 16 * s, rot);
     }
     // Tiny white pepper blossom
     g.fillStyle(0xfffef5, 1);
-    g.fillCircle(5 * s * flip, -42 * s, 3 * s);
+    g.fillCircle(5 * s * flip, (-42 - crownLift * 0.6) * s, 3 * s);
     g.fillStyle(0xf5cd4a, 1);
-    g.fillCircle(5 * s * flip, -42 * s, 1.3 * s);
+    g.fillCircle(5 * s * flip, (-42 - crownLift * 0.6) * s, 1.3 * s);
   }
 }
 
@@ -704,12 +1140,14 @@ function drawRedOnionPlant(
   s: number,
   flip: number,
   mature: boolean,
+  variant = 0,
 ): void {
+  const lift = (variant % 3) * 3;
   // Tall tubular green onion stalks fanning upward
   const stalks: readonly [number, number][] = [
-    [-14 * flip, -42],
-    [-5 * flip, -54],
-    [4 * flip, -56],
+    [-14 * flip, -42 - (variant % 2) * 4],
+    [-5 * flip, -54 - lift],
+    [4 * flip, -56 - ((variant + 1) % 3) * 2],
     [13 * flip, -44],
   ];
   for (const [tx, ty] of stalks) {
@@ -728,12 +1166,15 @@ function drawRedOnionPlant(
   g.lineStyle(1.8, COLORS.PLUM_INK, 0.92);
   g.strokeEllipse(0, -3 * s, bulbR * 2.1, bulbR * 1.55);
 
-  // Signature lavender-purple allium blooms on mature stalks (echoing classic garden beauty)
+  // Signature lavender-purple allium blooms on mature stalks
   if (mature) {
-    const blooms: readonly [number, number][] = [
-      [-5 * flip, -56],
-      [6 * flip, -58],
-    ];
+    const blooms: readonly [number, number][] =
+      variant % 3 === 2
+        ? [[-5 * flip, -56 - lift]]
+        : [
+            [-5 * flip, -56 - lift],
+            [6 * flip, -58 - ((variant + 1) % 3) * 2],
+          ];
     for (const [bx, by] of blooms) {
       const cx = bx * s;
       const cy = by * s;
@@ -753,11 +1194,13 @@ function drawMintPlant(
   s: number,
   flip: number,
   mature: boolean,
+  variant = 0,
 ): void {
+  const tipLift = (variant % 3) * 2.5;
   // Arching reddish-green pudina stems with opposite pairs of rich emerald leaves
   g.lineStyle(2.6 * s, 0x6b4754, 1);
   g.lineBetween(0, 0, -14 * s * flip, -34 * s);
-  g.lineBetween(0, 0, 2 * s * flip, -42 * s);
+  g.lineBetween(0, 0, 2 * s * flip, (-42 - tipLift) * s);
   g.lineBetween(0, 0, 16 * s * flip, -30 * s);
 
   const leafPairs: readonly [number, number, number][] = [
@@ -765,9 +1208,9 @@ function drawMintPlant(
     [10 * flip, -16, 24 * flip],
     [-15 * flip, -28, -32 * flip],
     [15 * flip, -26, 30 * flip],
-    [-6 * flip, -36, -18 * flip],
-    [8 * flip, -36, 18 * flip],
-    [1 * flip, -44, 0],
+    [-6 * flip, -36 - tipLift * 0.5, -18 * flip],
+    [8 * flip, -36 - tipLift * 0.5, 18 * flip],
+    [1 * flip, -44 - tipLift, 0],
   ];
   for (const [lx, ly, ang] of leafPairs) {
     drawLeaf(g, lx * s, ly * s, 16 * s, 10 * s, ang, 0x2f9970, 0x6fd9ae);
@@ -775,9 +1218,9 @@ function drawMintPlant(
   if (mature) {
     // Soft pale-lilac mint tips
     g.fillStyle(0xd8c6f2, 0.96);
-    g.fillEllipse(2 * s * flip, -50 * s, 6 * s, 9 * s);
+    g.fillEllipse(2 * s * flip, (-50 - tipLift) * s, 6 * s, 9 * s);
     g.lineStyle(1.4, COLORS.PLUM_INK, 0.78);
-    g.strokeEllipse(2 * s * flip, -50 * s, 6 * s, 9 * s);
+    g.strokeEllipse(2 * s * flip, (-50 - tipLift) * s, 6 * s, 9 * s);
   }
 }
 
@@ -786,10 +1229,12 @@ function drawLimePlant(
   s: number,
   flip: number,
   mature: boolean,
+  variant = 0,
 ): void {
+  const crownLift = (variant % 3) * 2.5;
   // Compact woody kagzi lime sapling bush
   g.lineStyle(4 * s, 0x7a4f2d, 1);
-  g.lineBetween(0, 1 * s, 0, -34 * s);
+  g.lineBetween(0, 1 * s, 0, (-34 - crownLift) * s);
   g.lineStyle(2.6 * s, 0x7a4f2d, 1);
   g.lineBetween(0, -22 * s, -15 * s * flip, -34 * s);
   g.lineBetween(0, -24 * s, 15 * s * flip, -36 * s);
@@ -797,16 +1242,16 @@ function drawLimePlant(
   // Glossy dark citrus canopy leaves
   drawLeaf(g, -16 * s * flip, -36 * s, 18 * s, 10 * s, -22 * flip, 0x357c2d, 0x5ab049);
   drawLeaf(g, 16 * s * flip, -38 * s, 18 * s, 10 * s, 22 * flip, 0x357c2d, 0x5ab049);
-  drawLeaf(g, -8 * s * flip, -46 * s, 17 * s, 9.5 * s, -35 * flip, 0x439137);
-  drawLeaf(g, 9 * s * flip, -47 * s, 17 * s, 9.5 * s, 35 * flip, 0x439137);
-  drawLeaf(g, 0, -51 * s, 16 * s, 9 * s, 0, 0x4ea33e);
+  drawLeaf(g, -8 * s * flip, (-46 - crownLift * 0.5) * s, 17 * s, 9.5 * s, -35 * flip, 0x439137);
+  drawLeaf(g, 9 * s * flip, (-47 - crownLift * 0.5) * s, 17 * s, 9.5 * s, 35 * flip, 0x439137);
+  drawLeaf(g, 0, (-51 - crownLift) * s, 16 * s, 9 * s, 0, 0x4ea33e);
 
   if (mature) {
     // Bright kagzi lebu fruits hanging in the canopy
     const fruits: readonly [number, number][] = [
       [-11 * flip, -29],
       [11 * flip, -31],
-      [0, -39],
+      [0, -39 - crownLift * 0.6],
     ];
     for (const [fx, fy] of fruits) {
       g.fillStyle(0xa7d930, 1);
@@ -824,17 +1269,19 @@ function drawCucumberPlant(
   s: number,
   flip: number,
   mature: boolean,
+  variant = 0,
 ): void {
+  const vineShift = ((variant % 3) - 1) * 3;
   // Sprawling vine stem with curly tendril
   g.lineStyle(2.8 * s, 0x3d7d34, 1);
-  g.lineBetween(-22 * s * flip, -4 * s, 20 * s * flip, -12 * s);
-  g.lineBetween(-4 * s * flip, -8 * s, 4 * s * flip, -30 * s);
+  g.lineBetween(-22 * s * flip, -4 * s, 20 * s * flip, (-12 + vineShift * 0.5) * s);
+  g.lineBetween(-4 * s * flip, -8 * s, (4 + vineShift) * s * flip, -30 * s);
 
   // Broad palmate cucumber leaves
   const leaves: readonly [number, number, number][] = [
     [-16 * flip, -18, -20 * flip],
     [14 * flip, -20, 20 * flip],
-    [0, -28, 4 * flip],
+    [vineShift * 0.4, -28, 4 * flip],
   ];
   for (const [lx, ly, ang] of leaves) {
     drawLeaf(g, lx * s, ly * s, 22 * s, 15 * s, ang, 0x418d3d, 0x6ec062);
@@ -849,11 +1296,11 @@ function drawCucumberPlant(
   if (mature) {
     // Plump ribbed green Deshi Shosha resting right on the loamy soil!
     g.fillStyle(0x3b8435, 1);
-    g.fillRoundedRect(-17 * s, -9 * s, 28 * s, 11 * s, 5.5 * s);
+    g.fillRoundedRect((-17 + vineShift * 0.6) * s, -9 * s, 28 * s, 11 * s, 5.5 * s);
     g.fillStyle(0x82cf65, 0.72);
-    g.fillRoundedRect(-13 * s, -7 * s, 19 * s, 3.5 * s, 2 * s);
+    g.fillRoundedRect((-13 + vineShift * 0.6) * s, -7 * s, 19 * s, 3.5 * s, 2 * s);
     g.lineStyle(1.8, COLORS.PLUM_INK, 0.92);
-    g.strokeRoundedRect(-17 * s, -9 * s, 28 * s, 11 * s, 5.5 * s);
+    g.strokeRoundedRect((-17 + vineShift * 0.6) * s, -9 * s, 28 * s, 11 * s, 5.5 * s);
   }
 }
 

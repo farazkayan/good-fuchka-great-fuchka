@@ -129,6 +129,13 @@ export const ASSET_KEYS = {
 
   // Garden visual overhaul: sunlit Bengali courtyard environment
   GARDEN_COURTYARD_BG: 'garden_courtyard_bg',
+
+  // Task 015: Hand-painted physical kitchen equipment sprites
+  PREP_EQUIP_SHELL_RACK: 'prep_equip_shell_rack',
+  PREP_EQUIP_FILLING_PRESS: 'prep_equip_filling_press',
+  PREP_EQUIP_TOK_DISPENSER: 'prep_equip_tok_dispenser',
+  PREP_EQUIP_GARNISH_BOARD: 'prep_equip_garnish_board',
+  PREP_EQUIP_DOI_CHILLER: 'prep_equip_doi_chiller',
 } as const;
 
 export type LoadingAssetKey =
@@ -917,5 +924,40 @@ export const IMAGE_ASSET_MANIFEST: readonly ImageAssetEntry[] = [
     group: 'shop',
     essential: false,
     category: 'backgrounds',
+  },
+  {
+    key: ASSET_KEYS.PREP_EQUIP_SHELL_RACK,
+    path: '/assets/prep/equip_shell_rack.png',
+    group: 'prep',
+    essential: true,
+    category: 'equipment',
+  },
+  {
+    key: ASSET_KEYS.PREP_EQUIP_FILLING_PRESS,
+    path: '/assets/prep/equip_filling_press.png',
+    group: 'prep',
+    essential: true,
+    category: 'equipment',
+  },
+  {
+    key: ASSET_KEYS.PREP_EQUIP_TOK_DISPENSER,
+    path: '/assets/prep/equip_tok_dispenser.png',
+    group: 'prep',
+    essential: true,
+    category: 'equipment',
+  },
+  {
+    key: ASSET_KEYS.PREP_EQUIP_GARNISH_BOARD,
+    path: '/assets/prep/equip_garnish_board.png',
+    group: 'prep',
+    essential: true,
+    category: 'equipment',
+  },
+  {
+    key: ASSET_KEYS.PREP_EQUIP_DOI_CHILLER,
+    path: '/assets/prep/equip_doi_chiller.png',
+    group: 'prep',
+    essential: true,
+    category: 'equipment',
   },
 ];

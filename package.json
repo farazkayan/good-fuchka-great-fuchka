@@ -8,7 +8,7 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --port=3000 --host=0.0.0.0",
     "lint": "tsc --noEmit",
-    "test": "tsx --test src/game/state/restaurantState.test.ts src/game/state/loadingState.test.ts src/game/state/sessionManagement.test.ts src/game/mypad/mypadSystem.test.ts src/game/prep/prepSystem.test.ts src/game/prep/prepFeedbackLogic.test.ts src/game/prep/ingredientProgression.test.ts src/game/prep/doiFuchka.test.ts src/game/prep/prepGridAndBook.test.ts src/game/customers/customerSystem.test.ts src/game/day/dayEconomy.test.ts src/game/patience/patienceSystem.test.ts src/game/shop/shopSystem.test.ts src/game/utils/screenOverlay.test.ts src/game/garden/gardenEconomics.test.ts"
+    "test": "tsx --test src/game/state/restaurantState.test.ts src/game/state/loadingState.test.ts src/game/state/sessionManagement.test.ts src/game/mypad/mypadSystem.test.ts src/game/prep/prepSystem.test.ts src/game/prep/prepFeedbackLogic.test.ts src/game/prep/ingredientProgression.test.ts src/game/prep/doiFuchka.test.ts src/game/prep/prepGridAndBook.test.ts src/game/customers/customerSystem.test.ts src/game/day/dayEconomy.test.ts src/game/patience/patienceSystem.test.ts src/game/shop/shopSystem.test.ts src/game/shop/kitchenEquipment.test.ts src/game/utils/screenOverlay.test.ts src/game/garden/gardenEconomics.test.ts"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",

@@ -1288,6 +1288,134 @@ class UiSoundPlayer {
   }
 
   // =========================================================================
+  // KITCHEN EQUIPMENT & CONTROLLED AUTOMATION SOUNDS (Task 015)
+  // =========================================================================
+
+  public playEquipmentPurchase(): void {
+    if (!this.cooldowns.canPlay('equip_purchase', 180)) return;
+    // Warm brass latch click + ascending artisan installation chord
+    this.playShapedTone({
+      startFreq: 392,
+      endFreq: 440,
+      durationSec: 0.075,
+      type: 'triangle',
+      volume: 0.085,
+    });
+    this.playShapedTone({
+      startFreq: 523.25,
+      endFreq: 523.25,
+      durationSec: 0.11,
+      type: 'triangle',
+      volume: 0.085,
+      delaySec: 0.065,
+    });
+    this.playShapedTone({
+      startFreq: 659.25,
+      endFreq: 783.99,
+      durationSec: 0.18,
+      type: 'sine',
+      volume: 0.08,
+      delaySec: 0.13,
+    });
+  }
+
+  public playShellRackStage(count = 2): void {
+    if (!this.cooldowns.canPlay('shell_rack_stage', 100)) return;
+    const taps = Math.max(1, Math.min(4, count));
+    for (let i = 0; i < taps; i += 1) {
+      const delay = i * 0.038;
+      const pitch = 0.94 + i * 0.05;
+      this.playFilteredNoise({
+        durationSec: 0.04,
+        filterType: 'bandpass',
+        frequency: 2650 * pitch,
+        q: 2.3,
+        volume: 0.085,
+        delaySec: delay,
+      });
+      this.playShapedTone({
+        startFreq: 640 * pitch,
+        endFreq: 480 * pitch,
+        durationSec: 0.05,
+        type: 'triangle',
+        volume: 0.065,
+        delaySec: delay,
+      });
+    }
+  }
+
+  public playFillingMachineDispense(count = 2): void {
+    if (!this.cooldowns.canPlay('fill_machine', 110)) return;
+    // Brass hopper lever press + crisp rhythmic portioning puffs
+    this.playShapedTone({
+      startFreq: 240,
+      endFreq: 340,
+      durationSec: 0.08,
+      type: 'triangle',
+      volume: 0.09,
+    });
+    const puffs = Math.max(1, Math.min(3, count));
+    for (let i = 0; i < puffs; i += 1) {
+      const delay = 0.045 + i * 0.05;
+      this.playFilteredNoise({
+        durationSec: 0.055,
+        filterType: 'bandpass',
+        frequency: 980 + i * 110,
+        q: 1.9,
+        volume: 0.085,
+        delaySec: delay,
+      });
+      this.playShapedTone({
+        startFreq: 330 + i * 45,
+        endFreq: 460 + i * 45,
+        durationSec: 0.06,
+        type: 'sine',
+        volume: 0.07,
+        delaySec: delay,
+      });
+    }
+  }
+
+  public playTokDispenserPour(isExtra = false): void {
+    if (!this.cooldowns.canPlay('tok_dispenser', 120)) return;
+    // Crisp brass valve click followed by metered tamarind tok stream
+    this.playShapedTone({
+      startFreq: 860,
+      endFreq: 640,
+      durationSec: 0.04,
+      type: 'triangle',
+      volume: 0.065,
+    });
+    this.playTokPour(isExtra);
+  }
+
+  public playDoiChillerDispense(isExtra = false): void {
+    if (!this.cooldowns.canPlay('doi_chiller', 120)) return;
+    // Cool ceramic-brass lever click + velvety chilled yogurt dispense
+    this.playShapedTone({
+      startFreq: 720,
+      endFreq: 540,
+      durationSec: 0.045,
+      type: 'sine',
+      volume: 0.06,
+    });
+    this.playDoiSpoon(isExtra);
+  }
+
+  public playGarnishBoardBatch(garnish?: GarnishType): void {
+    if (!this.cooldowns.canPlay('garnish_board', 100)) return;
+    // Wooden prep-board tap + brisk sprinkle burst
+    this.playShapedTone({
+      startFreq: 360,
+      endFreq: 280,
+      durationSec: 0.045,
+      type: 'triangle',
+      volume: 0.065,
+    });
+    this.playGarnishSprinkle(garnish, false);
+  }
+
+  // =========================================================================
   // LOW-LEVEL WEB AUDIO SYNTHESIS PRIMITIVES
   // =========================================================================
 

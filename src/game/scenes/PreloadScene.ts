@@ -34,6 +34,8 @@ const BAR_WIDTH = 500;
 const BAR_HEIGHT = 32;
 const BAR_CENTER_X = GAME_WIDTH / 2 - 42;
 const BAR_CENTER_Y = 656;
+const LOADER_MAX_PARALLEL_DOWNLOADS = 6;
+const MAX_AUTO_RETRIES = 2;
 
 export class PreloadScene extends Phaser.Scene {
   private session: LoadingSessionState = createLoadingSession(0);
@@ -44,6 +46,7 @@ export class PreloadScene extends Phaser.Scene {
   private percentText?: Phaser.GameObjects.Text;
   private messageText?: Phaser.GameObjects.Text;
   private messageTimer?: Phaser.Time.TimerEvent;
+  private retryTimer?: Phaser.Time.TimerEvent;
   private errorOverlay?: Phaser.GameObjects.Container;
   private errorDetailText?: Phaser.GameObjects.Text;
   private dropletTimers: Phaser.Time.TimerEvent[] = [];
@@ -603,7 +606,9 @@ export class PreloadScene extends Phaser.Scene {
     });
   }
 
-  private startAssetLoadPass(attempt: number): void {
+  private startAssetLoadPass(attempt: number, autoRetriesRemaining = MAX_AUTO_RETRIES): void {
+    this.retryTimer?.remove(false);
+    this.retryTimer = undefined;
     this.errorOverlay?.setVisible(false);
 
     // Filter out textures already in Phaser's cache so refreshes/retries never duplicate downloads
@@ -611,8 +616,16 @@ export class PreloadScene extends Phaser.Scene {
       IMAGE_ASSET_MANIFEST,
       (key) => this.textures.exists(key),
     );
+    const totalManifestCount = Math.max(1, IMAGE_ASSET_MANIFEST.length);
+    const alreadyLoadedCount = totalManifestCount - missingAssets.length;
 
     this.session = createLoadingSession(missingAssets.length, attempt);
+    if (alreadyLoadedCount > 0 && missingAssets.length > 0) {
+      this.session = recordLoaderProgress(
+        this.session,
+        alreadyLoadedCount / totalManifestCount,
+      );
+    }
     this.syncLoadingUi();
 
     if (missingAssets.length === 0) {
@@ -620,10 +633,14 @@ export class PreloadScene extends Phaser.Scene {
       return;
     }
 
+    // Throttle concurrent XHR downloads so 100+ sprites never saturate proxy/browser pools
+    this.load.maxParallelDownloads = LOADER_MAX_PARALLEL_DOWNLOADS;
     this.load.removeAllListeners();
 
     this.load.on('progress', (value: number) => {
-      this.session = recordLoaderProgress(this.session, value);
+      const combinedProgress =
+        (alreadyLoadedCount + value * missingAssets.length) / totalManifestCount;
+      this.session = recordLoaderProgress(this.session, combinedProgress);
       this.syncLoadingUi();
     });
 
@@ -637,14 +654,33 @@ export class PreloadScene extends Phaser.Scene {
         path: String(file.url),
         fileType: file.type,
       };
-      console.error(
-        `[PreloadScene] Failed to load essential asset "${record.key}" (${record.fileType}) from ${record.path} [attempt ${attempt}]`,
-      );
+      if (autoRetriesRemaining > 0) {
+        console.warn(
+          `[PreloadScene] Transient load hiccup for "${record.key}" (${record.fileType}) [attempt ${attempt}], will retry automatically.`,
+        );
+      } else {
+        console.error(
+          `[PreloadScene] Failed to load essential asset "${record.key}" (${record.fileType}) from ${record.path} [attempt ${attempt}]`,
+        );
+      }
       this.session = recordAssetFailed(this.session, record);
     });
 
     this.load.once('complete', () => {
-      this.session = finalizeLoadBatch(this.session);
+      const resolved = finalizeLoadBatch(this.session);
+
+      if (resolved.phase === 'error' && autoRetriesRemaining > 0) {
+        const retryDelayMs = attempt === 1 ? 350 : 700;
+        this.retryTimer = this.time.delayedCall(retryDelayMs, () => {
+          if (!this.scene.isActive(SCENE_KEYS.PRELOAD)) {
+            return;
+          }
+          this.startAssetLoadPass(attempt + 1, autoRetriesRemaining - 1);
+        });
+        return;
+      }
+
+      this.session = resolved;
       this.syncLoadingUi();
 
       if (this.session.phase === 'error') {
@@ -656,7 +692,8 @@ export class PreloadScene extends Phaser.Scene {
     });
 
     for (const asset of missingAssets) {
-      this.load.image(asset.key, asset.path);
+      const url = attempt > 1 ? `${asset.path}?retry=${attempt}` : asset.path;
+      this.load.image(asset.key, url);
     }
 
     this.load.start();
@@ -666,7 +703,7 @@ export class PreloadScene extends Phaser.Scene {
     if (this.session.phase !== 'error') {
       return;
     }
-    this.startAssetLoadPass(this.session.attempt + 1);
+    this.startAssetLoadPass(this.session.attempt + 1, 1);
   }
 
   private showLoadErrorState(): void {
@@ -782,6 +819,8 @@ export class PreloadScene extends Phaser.Scene {
     this.load.removeAllListeners();
     this.messageTimer?.remove(false);
     this.messageTimer = undefined;
+    this.retryTimer?.remove(false);
+    this.retryTimer = undefined;
 
     for (const timer of this.dropletTimers) {
       timer.remove(false);

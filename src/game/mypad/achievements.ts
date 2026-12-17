@@ -211,11 +211,16 @@ export function readAchievementMetric(
       return roundCurrency(ctx.lifetimeStats.totalRevenueEarned);
     case 'customers_met':
       return Object.values(ctx.customerRecords).filter((r) => r.visitCount > 0).length;
-    case 'upgrades_installed':
-      return Object.values(ctx.shopProgress.upgradeLevels).reduce(
+    case 'upgrades_installed': {
+      const shopUpgrades = Object.values(ctx.shopProgress.upgradeLevels).reduce(
         (sum, lvl) => sum + lvl,
         0,
       );
+      const kitchenEquip = Object.values(
+        ctx.shopProgress.kitchenEquipmentLevels ?? {},
+      ).reduce((sum, lvl) => sum + lvl, 0);
+      return shopUpgrades + kitchenEquip;
+    }
     case 'decorations_owned':
       return ctx.shopProgress.ownedDecorations.length;
     case 'total_doi_fuchka_served':

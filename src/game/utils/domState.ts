@@ -44,6 +44,7 @@ export interface DomStatePatch {
   shopTab?: string;
   shopFeedback?: string;
   upgradesInstalled?: number;
+  kitchenEquipmentInstalled?: number;
   unlockedIngredients?: string;
   equippedInterior?: string;
   equippedCounter?: string;
@@ -172,6 +173,9 @@ export function syncDomGameState(patch: DomStatePatch): void {
   if (patch.upgradesInstalled !== undefined) {
     dataset.upgradesInstalled = String(patch.upgradesInstalled);
   }
+  if (patch.kitchenEquipmentInstalled !== undefined) {
+    dataset.kitchenEquipmentInstalled = String(patch.kitchenEquipmentInstalled);
+  }
   if (patch.unlockedIngredients !== undefined) {
     dataset.unlockedIngredients = patch.unlockedIngredients;
   }
@@ -264,6 +268,8 @@ export interface ShopTestQueryParams {
   readonly testDay: number | null;
   readonly bonusFunds: number;
   readonly testRepair: boolean;
+  readonly equipLevel: number | null;
+  readonly testDish: 'classic_fuchka' | 'doi_fuchka' | null;
 }
 
 export function getShopTestQueryParams(): ShopTestQueryParams {
@@ -274,6 +280,8 @@ export function getShopTestQueryParams(): ShopTestQueryParams {
       testDay: null,
       bonusFunds: 0,
       testRepair: false,
+      equipLevel: null,
+      testDish: null,
     };
   }
   const params = new URLSearchParams(window.location.search);
@@ -284,7 +292,16 @@ export function getShopTestQueryParams(): ShopTestQueryParams {
     Number.isFinite(rawDay) && rawDay >= 1 ? Math.min(99, Math.floor(rawDay)) : null;
   const rawBonus = Number(params.get('bonusFunds') ?? '0');
   const bonusFunds =
-    Number.isFinite(rawBonus) && rawBonus > 0 ? Math.min(1000, rawBonus) : 0;
+    Number.isFinite(rawBonus) && rawBonus > 0 ? Math.min(500, rawBonus) : 0;
   const testRepair = params.get('testRepair') === '1';
-  return { openShop, openGarden, testDay, bonusFunds, testRepair };
+  const rawEquip = params.get('equip');
+  const parsedEquip = rawEquip !== null && rawEquip !== '' ? Number(rawEquip) : NaN;
+  const equipLevel =
+    Number.isFinite(parsedEquip) && parsedEquip >= 0
+      ? Math.min(3, Math.floor(parsedEquip))
+      : null;
+  const rawDish = params.get('dish');
+  const testDish =
+    rawDish === 'doi_fuchka' || rawDish === 'classic_fuchka' ? rawDish : null;
+  return { openShop, openGarden, testDay, bonusFunds, testRepair, equipLevel, testDish };
 }

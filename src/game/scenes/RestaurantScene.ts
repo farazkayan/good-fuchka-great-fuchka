@@ -19,9 +19,12 @@ import {
 import type { GardenCropId } from '../garden/gardenTypes';
 import { PATIENCE_CONFIG } from '../patience/patienceConfig';
 import { getEquipmentNeedingRepair } from '../shop/equipmentManager';
+import { createInitialKitchenEquipmentLevels } from '../shop/kitchenEquipmentCatalog';
 import type {
   DecorationId,
   EquipmentId,
+  KitchenEquipmentId,
+  PlayableIngredientId,
   ShopIngredientId,
   ShopTabId,
   UpgradeId,
@@ -40,6 +43,7 @@ import {
   canStartNextDay,
   createActiveShiftSnapshot,
   createInitialRestaurantState,
+  getActiveKitchenEquipmentLevels,
   getActiveShopModifiers,
   getCameraScrollXForView,
   restoreRestaurantStateFromSnapshot,
@@ -143,16 +147,94 @@ export class RestaurantScene extends Phaser.Scene {
         initialDayPhase: 'opening',
       });
 
-    if (shopQuery.testDay !== null && !restoredState) {
-      const targetDay = Math.max(this.state.dayNumber, shopQuery.testDay);
+    if (
+      (shopQuery.testDay !== null ||
+        shopQuery.equipLevel !== null ||
+        shopQuery.testDish !== null) &&
+      !restoredState
+    ) {
+      const targetDay =
+        shopQuery.testDay !== null
+          ? Math.max(this.state.dayNumber, shopQuery.testDay)
+          : this.state.dayNumber;
+      const baseEquip = createInitialKitchenEquipmentLevels();
+      const seededEquipLevels =
+        shopQuery.equipLevel !== null
+          ? {
+              shell_staging_rack: shopQuery.equipLevel,
+              filling_station: shopQuery.equipLevel,
+              tok_dispenser: shopQuery.equipLevel,
+              garnish_board: shopQuery.equipLevel,
+              doi_chiller: shopQuery.equipLevel,
+            }
+          : this.state.shopProgress.kitchenEquipmentLevels ?? baseEquip;
+
+      let unlockedIngredients: PlayableIngredientId[] = [
+        ...this.state.shopProgress.unlockedIngredients,
+      ];
+      if (shopQuery.testDish === 'doi_fuchka') {
+        const doiExtras: PlayableIngredientId[] = [
+          'sweet_yogurt',
+          'tamarind_chutney',
+          'sev_bhujia',
+        ];
+        for (const ing of doiExtras) {
+          if (!unlockedIngredients.includes(ing)) {
+            unlockedIngredients.push(ing);
+          }
+        }
+      } else if (shopQuery.equipLevel !== null && shopQuery.equipLevel >= 3) {
+        // Ensure a Tok infusion is available when verifying Lv 3 Tok Dispenser
+        if (!unlockedIngredients.includes('lime')) {
+          unlockedIngredients.push('lime');
+        }
+      }
+
+      const seededActiveOrder =
+        shopQuery.testDish === 'doi_fuchka'
+          ? {
+              ...this.state.activeOrder,
+              recipeName: 'Crunchy Sev Doi Fuchka',
+              shortSummary: 'Doi Fuchka · 6 pcs · Chilled Doi · Chutney · Sev',
+              dialogue:
+                'One full platter of chilled Doi Fuchka, please — creamy sweet yogurt, tangy tamarind chutney, and crisp sev!',
+              clarifiedDialogue:
+                'Six filled fuchkas topped with standard chilled sweet doi, tamarind chutney, red onion, cilantro, and sev.',
+              spec: {
+                dish: 'doi_fuchka' as const,
+                recipeId: 'crunchy_doi_fuchka' as const,
+                pieceCount: 6,
+                spiceLevel: 'mild' as const,
+                tokLevel: 'regular' as const,
+                includeOnion: true,
+                includeCilantro: true,
+                doiLevel: 'regular' as const,
+                chutneyLevel: 'regular' as const,
+                includeSev: true,
+                includeCucumber: false,
+                includeBhajaMasala: false,
+                includeBlackSalt: false,
+                includeEgg: false,
+                includeMustardOil: false,
+                includeNagaChili: false,
+              },
+            }
+          : this.state.activeOrder;
+
       this.state = {
         ...this.state,
         dayNumber: targetDay,
         money: roundCurrency(this.state.money + shopQuery.bonusFunds),
+        activeOrder: seededActiveOrder,
         gardenProgress: syncGardenUnlockForDay(
           this.state.gardenProgress,
           targetDay,
         ),
+        shopProgress: {
+          ...this.state.shopProgress,
+          unlockedIngredients,
+          kitchenEquipmentLevels: seededEquipLevels,
+        },
       };
     }
 
@@ -179,8 +261,8 @@ export class RestaurantScene extends Phaser.Scene {
     this.prepView = new PrepView(this, this.state, {
       onReturnToCounter: () => this.handleReturnToCounter(),
       onServeOrder: (plate) => this.handleBringPlateToCounter(plate),
-      onIngredientUsed: (ingredient, usageContext, actionId) =>
-        this.handleIngredientUsed(ingredient, usageContext, actionId),
+      onIngredientUsed: (ingredient, usageContext, actionId, quantity) =>
+        this.handleIngredientUsed(ingredient, usageContext, actionId, quantity),
       onPauseAction: () => this.togglePause(),
       onMyPadAction: () => this.toggleMyPad(),
       onRecipeBookAction: () => this.toggleRecipeBook(),
@@ -199,6 +281,8 @@ export class RestaurantScene extends Phaser.Scene {
     this.afterHoursShopOverlay = new AfterHoursManagementOverlay(this, {
       onSelectTab: (tab) => this.handleShopSelectTab(tab),
       onPurchaseUpgrade: (id) => this.handleShopPurchaseUpgrade(id),
+      onPurchaseKitchenEquipment: (id) =>
+        this.handleShopPurchaseKitchenEquipment(id),
       onPurchaseIngredient: (id) => this.handleShopPurchaseIngredient(id),
       onPurchaseDecoration: (id) => this.handleShopPurchaseDecoration(id),
       onEquipDecoration: (id) => this.handleShopEquipDecoration(id),
@@ -395,12 +479,14 @@ export class RestaurantScene extends Phaser.Scene {
     ingredient: IngredientExpenseType,
     usageContext?: IngredientUsageContext,
     actionId?: string,
+    quantity?: number,
   ): void {
     const nextState = transitionRestaurantState(this.state, {
       type: 'RECORD_INGREDIENT_COST',
       ingredient,
       usageContext,
       actionId,
+      quantity,
     });
     if (nextState === this.state) {
       return;
@@ -653,6 +739,24 @@ export class RestaurantScene extends Phaser.Scene {
     if (this.state.money < prevMoney) {
       uiSound.playServeComplete(true);
       this.persistCurrentProgress(true);
+    }
+    this.afterHoursShopOverlay?.sync(this.state);
+    this.syncViewsAndDom();
+  }
+
+  private handleShopPurchaseKitchenEquipment(
+    equipmentId: KitchenEquipmentId,
+  ): void {
+    const prevMoney = this.state.money;
+    this.state = transitionRestaurantState(this.state, {
+      type: 'PURCHASE_KITCHEN_EQUIPMENT',
+      equipmentId,
+    });
+    if (this.state.money < prevMoney) {
+      uiSound.playEquipmentPurchase();
+      this.persistCurrentProgress(true);
+    } else {
+      uiSound.playInvalidAction();
     }
     this.afterHoursShopOverlay?.sync(this.state);
     this.syncViewsAndDom();
@@ -1348,6 +1452,9 @@ export class RestaurantScene extends Phaser.Scene {
     const upgradesInstalled = Object.values(
       this.state.shopProgress.upgradeLevels,
     ).reduce((sum, lvl) => sum + lvl, 0);
+    const kitchenEquipmentInstalled = Object.values(
+      getActiveKitchenEquipmentLevels(this.state),
+    ).reduce((sum, lvl) => sum + lvl, 0);
     const repairsNeeded = getEquipmentNeedingRepair(
       this.state.shopProgress.equipment,
     ).length;
@@ -1379,6 +1486,7 @@ export class RestaurantScene extends Phaser.Scene {
       shopTab: this.state.activeShopTab,
       shopFeedback: this.state.lastShopFeedback ?? '',
       upgradesInstalled,
+      kitchenEquipmentInstalled,
       unlockedIngredients: this.state.shopProgress.unlockedIngredients.join(','),
       equippedInterior: this.state.shopProgress.equippedDecorations.interior,
       equippedCounter: this.state.shopProgress.equippedDecorations.counter,

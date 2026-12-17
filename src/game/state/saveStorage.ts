@@ -28,12 +28,18 @@ import {
   INGREDIENT_CATALOG_BY_ID,
   STARTER_UNLOCKED_INGREDIENTS,
 } from '../shop/ingredientCatalog';
+import {
+  KITCHEN_EQUIPMENT_CATALOG,
+  createInitialKitchenEquipmentLevels,
+  getKitchenEquipmentMaxLevel,
+} from '../shop/kitchenEquipmentCatalog';
 import { createInitialShopProgress } from '../shop/shopManager';
 import type {
   DecorationCategory,
   DecorationId,
   EquipmentConditionEntry,
   EquipmentId,
+  KitchenEquipmentId,
   PlayableIngredientId,
   ShopProgressState,
   ShopTransactionRecord,
@@ -396,6 +402,26 @@ export function sanitizeShopProgress(raw: unknown): ShopProgressState {
     }
   }
 
+  // 1b. Task 015 physical kitchen equipment levels (defaults to 0 on legacy saves)
+  const kitchenEquipmentLevels = createInitialKitchenEquipmentLevels();
+  if (
+    parsed.kitchenEquipmentLevels &&
+    typeof parsed.kitchenEquipmentLevels === 'object'
+  ) {
+    const rawEquipLevels = parsed.kitchenEquipmentLevels as Partial<
+      Record<KitchenEquipmentId, unknown>
+    >;
+    for (const def of KITCHEN_EQUIPMENT_CATALOG) {
+      const val = rawEquipLevels[def.id];
+      if (typeof val === 'number' && Number.isFinite(val)) {
+        kitchenEquipmentLevels[def.id] = Math.max(
+          0,
+          Math.min(getKitchenEquipmentMaxLevel(def.id), Math.floor(val)),
+        );
+      }
+    }
+  }
+
   // 2. Unlocked playable ingredients (always preserve starter ingredients)
   const unlockedSet = new Set<PlayableIngredientId>(STARTER_UNLOCKED_INGREDIENTS);
   if (Array.isArray(parsed.unlockedIngredients)) {
@@ -481,6 +507,7 @@ export function sanitizeShopProgress(raw: unknown): ShopProgressState {
         typeof rec.amount === 'number' &&
         Number.isFinite(rec.amount) &&
         (rec.category === 'upgrade' ||
+          rec.category === 'kitchen_equipment' ||
           rec.category === 'ingredient' ||
           rec.category === 'decoration' ||
           rec.category === 'repair')
@@ -502,6 +529,7 @@ export function sanitizeShopProgress(raw: unknown): ShopProgressState {
 
   return {
     upgradeLevels,
+    kitchenEquipmentLevels,
     unlockedIngredients: Array.from(unlockedSet),
     ownedDecorations: Array.from(ownedSet),
     equippedDecorations: equipped,

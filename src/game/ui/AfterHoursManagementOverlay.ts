@@ -26,11 +26,20 @@ import {
   isEquipmentNeedingRepair,
 } from '../shop/equipmentManager';
 import { INGREDIENT_CATALOG } from '../shop/ingredientCatalog';
+import { KITCHEN_EQUIPMENT_TEXTURE_KEYS } from '../prep/KitchenEquipmentStations';
+import { drawKitchenEquipment } from '../prep/kitchenEquipmentArtwork';
+import {
+  KITCHEN_EQUIPMENT_CATALOG,
+  getKitchenEquipmentMaxLevel,
+  getNextKitchenEquipmentTier,
+} from '../shop/kitchenEquipmentCatalog';
 import { isUnlockRequirementMet } from '../shop/shopManager';
 import type {
   DecorationCategory,
   DecorationId,
   EquipmentId,
+  KitchenEquipmentDefinition,
+  KitchenEquipmentId,
   ShopIngredientCategory,
   ShopIngredientDefinition,
   ShopIngredientId,
@@ -43,7 +52,10 @@ import {
   getNextUpgradeTier,
   getUpgradeMaxLevel,
 } from '../shop/upgradeCatalog';
-import { getActiveShopModifiers } from '../state/restaurantState';
+import {
+  getActiveKitchenEquipmentLevels,
+  getActiveShopModifiers,
+} from '../state/restaurantState';
 import {
   applyScreenPinnedScrollFactor,
   createScreenPinnedContainer,
@@ -54,6 +66,7 @@ import { uiSound } from '../utils/audio';
 export interface AfterHoursShopCallbacks {
   readonly onSelectTab: (tab: ShopTabId) => void;
   readonly onPurchaseUpgrade: (upgradeId: UpgradeId) => void;
+  readonly onPurchaseKitchenEquipment: (equipmentId: KitchenEquipmentId) => void;
   readonly onPurchaseIngredient: (ingredientId: ShopIngredientId) => void;
   readonly onPurchaseDecoration: (decorationId: DecorationId) => void;
   readonly onEquipDecoration: (decorationId: DecorationId) => void;
@@ -152,6 +165,8 @@ export class AfterHoursManagementOverlay {
   private lastDisplayedMoney: number | null = null;
 
   // Sub-view UI state
+  private upgradesSubTab: 'equipment' | 'restaurant' = 'equipment';
+  private equipmentPage = 0;
   private upgradesPage = 0;
   private ingredientsFilter: PlayableIngredientFilterId = 'all';
   private ingredientsPage = 0;
@@ -452,6 +467,8 @@ export class AfterHoursManagementOverlay {
     this.isOpen = true;
     this.currentState = state;
     this.lastDisplayedMoney = state.money;
+    this.upgradesSubTab = 'equipment';
+    this.equipmentPage = 0;
     this.upgradesPage = 0;
     this.ingredientsPage = 0;
     this.ingredientsFilter = 'all';
@@ -1057,6 +1074,9 @@ export class AfterHoursManagementOverlay {
     const upgradesPurchased = Object.values(
       state.shopProgress.upgradeLevels,
     ).reduce((sum, lvl) => sum + lvl, 0);
+    const kitchenEquipPurchased = Object.values(
+      getActiveKitchenEquipmentLevels(state),
+    ).reduce((sum, lvl) => sum + lvl, 0);
     const unlockedSpices = state.shopProgress.unlockedIngredients.length;
     const ownedDecor = state.shopProgress.ownedDecorations.length;
     const repairsNeeded = getEquipmentNeedingRepair(
@@ -1064,7 +1084,7 @@ export class AfterHoursManagementOverlay {
     ).length;
 
     const overviewLines = [
-      `• Upgrades installed: ${upgradesPurchased}`,
+      `• Kitchen equipment: ${kitchenEquipPurchased}/15 · Shop upgrades: ${upgradesPurchased}`,
       `• Active kitchen ingredients: ${unlockedSpices}`,
       `• Decorations owned: ${ownedDecor}`,
       repairsNeeded > 0
@@ -1109,23 +1129,66 @@ export class AfterHoursManagementOverlay {
   }
 
   // =========================================================================
-  // 2. UPGRADES SECTION (Tall GPGP-inspired portrait card shelf)
+  // 2. UPGRADES SECTION (Kitchen Equipment + Restaurant Upgrades portrait cards)
   // =========================================================================
   private renderUpgradesSection(state: RestaurantState): void {
+    const subTabs: readonly {
+      readonly id: 'equipment' | 'restaurant';
+      readonly label: string;
+    }[] = [
+      { id: 'equipment', label: 'Kitchen Equipment' },
+      { id: 'restaurant', label: 'Restaurant Upgrades' },
+    ];
+    this.renderSubFilterStrip(subTabs, this.upgradesSubTab, (nextSub) => {
+      this.upgradesSubTab = nextSub;
+      if (this.currentState) this.renderActiveSection(this.currentState);
+    });
+
     const perPage = 4;
-    const totalPages = Math.ceil(UPGRADE_CATALOG.length / perPage);
+    const cardW = 224;
+    const cardH = 414;
+    const gap = 18;
+    const cardY = TRAY_TOP + 62;
+
+    if (this.upgradesSubTab === 'equipment') {
+      const totalPages = Math.max(
+        1,
+        Math.ceil(KITCHEN_EQUIPMENT_CATALOG.length / perPage),
+      );
+      this.equipmentPage = Math.max(
+        0,
+        Math.min(totalPages - 1, this.equipmentPage),
+      );
+      const slice = KITCHEN_EQUIPMENT_CATALOG.slice(
+        this.equipmentPage * perPage,
+        this.equipmentPage * perPage + perPage,
+      );
+      const totalRowW = slice.length * cardW + (slice.length - 1) * gap;
+      const startX = SHELF_X + Math.round((SHELF_WIDTH - totalRowW) / 2);
+
+      slice.forEach((def, idx) => {
+        const x = startX + idx * (cardW + gap);
+        this.renderKitchenEquipmentPortraitCard(state, def, x, cardY, cardW, cardH);
+      });
+
+      if (totalPages > 1) {
+        this.renderShelfPager(this.equipmentPage, totalPages, (nextPage) => {
+          this.equipmentPage = nextPage;
+          if (this.currentState) this.renderActiveSection(this.currentState);
+        });
+      }
+      return;
+    }
+
+    const totalPages = Math.max(1, Math.ceil(UPGRADE_CATALOG.length / perPage));
     this.upgradesPage = Math.max(0, Math.min(totalPages - 1, this.upgradesPage));
     const slice = UPGRADE_CATALOG.slice(
       this.upgradesPage * perPage,
       this.upgradesPage * perPage + perPage,
     );
 
-    const cardW = 224;
-    const cardH = 446;
-    const gap = 18;
     const totalRowW = slice.length * cardW + (slice.length - 1) * gap;
     const startX = SHELF_X + Math.round((SHELF_WIDTH - totalRowW) / 2);
-    const cardY = TRAY_TOP + 30;
 
     slice.forEach((def, idx) => {
       const x = startX + idx * (cardW + gap);
@@ -1138,6 +1201,198 @@ export class AfterHoursManagementOverlay {
         if (this.currentState) this.renderActiveSection(this.currentState);
       });
     }
+  }
+
+  private renderKitchenEquipmentPortraitCard(
+    state: RestaurantState,
+    def: KitchenEquipmentDefinition,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+  ): void {
+    const activeLevels = getActiveKitchenEquipmentLevels(state);
+    const currentLevel = activeLevels[def.id] ?? 0;
+    const maxLevel = getKitchenEquipmentMaxLevel(def.id);
+    const nextTier = getNextKitchenEquipmentTier(def.id, currentLevel);
+    const isLocked = !isUnlockRequirementMet(
+      def.unlockRequirement,
+      state.dayNumber,
+      state.shopProgress.unlockedIngredients,
+    );
+    const isMaxed = !isLocked && nextTier === null;
+    const canAfford =
+      !isLocked && nextTier !== null && state.money >= nextTier.cost;
+
+    const artH = 148;
+    const ribbonH = 40;
+
+    const g = this.scene.add.graphics();
+    // Cast shadow
+    g.fillStyle(COLORS.PLUM_INK, 0.16);
+    g.fillRoundedRect(x + 3, y + 6, w, h, 10);
+    // Card cream body
+    g.fillStyle(isLocked ? 0xf3ece4 : CARD_CREAM, 1);
+    g.fillRoundedRect(x, y, w, h, 10);
+    // Title banner ribbon across middle
+    g.fillStyle(
+      isLocked ? 0xe4d7cc : isMaxed ? RIBBON_OWNED : currentLevel > 0 ? RIBBON_EQUIPPED : RIBBON_TINT,
+      1,
+    );
+    g.fillRect(x + 2, y + artH, w - 4, ribbonH);
+    g.lineStyle(2.4, COLORS.PLUM_INK, isLocked ? 0.65 : 0.95);
+    g.lineBetween(x, y + artH, x + w, y + artH);
+    g.lineBetween(x, y + artH + ribbonH, x + w, y + artH + ribbonH);
+    // Outer crisp plum-ink outline
+    g.lineStyle(
+      3,
+      isMaxed ? 0x5c9145 : currentLevel > 0 ? 0xc88224 : COLORS.PLUM_INK,
+      isLocked ? 0.65 : 1,
+    );
+    g.strokeRoundedRect(x, y, w, h, 10);
+
+    // Level progression pips neatly tucked at bottom of illustration zone
+    const pipSpacing = 18;
+    const pipsStartX = x + w / 2 - ((maxLevel - 1) * pipSpacing) / 2;
+    const pipY = y + artH - 13;
+    for (let i = 0; i < maxLevel; i += 1) {
+      g.fillStyle(i < currentLevel ? 0xeaa238 : 0xe6d6c3, 1);
+      g.fillCircle(pipsStartX + i * pipSpacing, pipY, 5.2);
+      g.lineStyle(1.8, COLORS.PLUM_INK, isLocked ? 0.5 : 0.95);
+      g.strokeCircle(pipsStartX + i * pipSpacing, pipY, 5.2);
+    }
+
+    this.contentContainer.add(g);
+
+    // Hand-painted kitchen equipment illustration matching the live counter station 1:1
+    const texKey = KITCHEN_EQUIPMENT_TEXTURE_KEYS[def.id];
+    if (this.scene.textures.exists(texKey)) {
+      const icon = this.scene.add.image(x + w / 2, y + 73, texKey);
+      const iconScale = Math.min(120 / icon.width, 104 / icon.height);
+      icon.setScale(iconScale).setAlpha(isLocked ? 0.5 : 1);
+      this.contentContainer.add(icon);
+    } else {
+      const previewLevel = Math.max(1, nextTier?.level ?? currentLevel);
+      const artContainer = this.scene.add.container(x + w / 2, y + 76);
+      const artG = this.scene.add.graphics();
+      drawKitchenEquipment(artG, def.id, previewLevel, {
+        scale: def.id === 'tok_dispenser' || def.id === 'doi_chiller' ? 0.92 : 1.0,
+      });
+      artContainer.add(artG);
+      artContainer.setAlpha(isLocked ? 0.48 : 1);
+      this.contentContainer.add(artContainer);
+    }
+
+    // Dish-specificity badge in top-left corner when relevant
+    if (def.stationArea === 'tok' || def.stationArea === 'doi') {
+      const scopeTag = this.createCornerTag(
+        x + 10,
+        y + 18,
+        def.stationArea === 'doi' ? 'DOI' : 'CLASSIC',
+        def.stationArea === 'doi' ? 0xc95a42 : 0x5e7c52,
+        true,
+      );
+      this.contentContainer.add(scopeTag);
+    }
+
+    // Level or Lock badge in top-right corner of art zone
+    const req = def.unlockRequirement;
+    const lockTagText =
+      req?.requiresDish === 'doi_fuchka' &&
+      !state.shopProgress.unlockedIngredients.includes('sweet_yogurt')
+        ? 'DOI DISH'
+        : req?.minDay && state.dayNumber < req.minDay
+          ? `DAY ${req.minDay}`
+          : 'LOCKED';
+    const lvlBadge = this.createCornerTag(
+      x + w - 10,
+      y + 18,
+      isLocked ? lockTagText : isMaxed ? 'MAX' : `Lv ${currentLevel}/${maxLevel}`,
+      isLocked ? 0x8b7274 : isMaxed ? 0x6ea352 : currentLevel > 0 ? 0xc87f28 : 0x7b4740,
+    );
+    this.contentContainer.add(lvlBadge);
+
+    // Centered Title inside ribbon
+    const title = this.scene.add
+      .text(x + w / 2, y + artH + ribbonH / 2, def.name, {
+        fontFamily: FONTS.TITLE,
+        fontSize: '15.5px',
+        fontStyle: 'bold',
+        color: COLORS.PLUM_INK_HEX,
+        align: 'center',
+        wordWrap: { width: w - 14 },
+        resolution: TEXT_RESOLUTION,
+      })
+      .setOrigin(0.5);
+
+    // Clear functional progression headline
+    const lastTier = def.levels[def.levels.length - 1];
+    const effectHeadline = isLocked
+      ? def.unlockRequirement?.label ?? 'Locked'
+      : isMaxed
+        ? `Max · ${lastTier?.effectLabel ?? 'Fully upgraded'}`
+        : `Lv ${nextTier!.level}: ${nextTier!.effectLabel}`;
+
+    const effectText = this.scene.add
+      .text(x + w / 2, y + artH + ribbonH + 14, effectHeadline, {
+        fontFamily: FONTS.UI,
+        fontSize: '12.5px',
+        fontStyle: '800',
+        color: isLocked ? MUTED_INK : isMaxed ? INCOME_GREEN : ACCENT_AMBER,
+        align: 'center',
+        wordWrap: { width: w - 22 },
+        resolution: TEXT_RESOLUTION,
+      })
+      .setOrigin(0.5, 0);
+
+    // Concise tier model + counter description
+    const detailCopy = isLocked
+      ? def.shortDescription
+      : isMaxed
+        ? `${lastTier?.name ?? def.name} installed on your counter.`
+        : `${nextTier!.name} — ${def.shortDescription}`;
+
+    const descText = this.scene.add
+      .text(x + w / 2, y + artH + ribbonH + 62, detailCopy, {
+        fontFamily: FONTS.UI,
+        fontSize: '11.5px',
+        fontStyle: '600',
+        color: MUTED_INK,
+        align: 'center',
+        wordWrap: { width: w - 24 },
+        lineSpacing: 2,
+        resolution: TEXT_RESOLUTION,
+      })
+      .setOrigin(0.5, 0);
+
+    this.contentContainer.add([title, effectText, descText]);
+
+    // Bottom Taka Price / Maxed / Locked Button (Taka only — no premium currency)
+    const btn = this.createPriceActionButton({
+      x: x + w / 2,
+      y: y + h - 36,
+      w: w - 34,
+      h: 44,
+      label: isLocked
+        ? def.unlockRequirement?.label ?? 'Locked'
+        : !nextTier
+          ? 'Maxed ✓'
+          : formatTaka(nextTier.cost),
+      showCashIcon: !isLocked && !isMaxed,
+      variant: isLocked
+        ? 'disabled'
+        : isMaxed
+          ? 'owned'
+          : canAfford
+            ? 'buy'
+            : 'disabled',
+      onClick: () => {
+        if (isLocked || isMaxed) return;
+        uiSound.playTap();
+        this.callbacks.onPurchaseKitchenEquipment(def.id);
+      },
+    });
+    this.contentContainer.add(btn);
   }
 
   private renderUpgradePortraitCard(
@@ -1155,8 +1410,8 @@ export class AfterHoursManagementOverlay {
     const isMaxed = !isLocked && nextTier === null;
     const canAfford = !isLocked && nextTier !== null && state.money >= nextTier.cost;
 
-    const artH = 176;
-    const ribbonH = 44;
+    const artH = 148;
+    const ribbonH = 40;
 
     const g = this.scene.add.graphics();
     // Cast shadow
@@ -1178,12 +1433,12 @@ export class AfterHoursManagementOverlay {
     // Level progression pips neatly tucked at bottom of illustration zone
     const pipSpacing = 18;
     const pipsStartX = x + w / 2 - ((maxLevel - 1) * pipSpacing) / 2;
-    const pipY = y + artH - 16;
+    const pipY = y + artH - 13;
     for (let i = 0; i < maxLevel; i += 1) {
       g.fillStyle(i < currentLevel ? 0xeaa238 : 0xe6d6c3, 1);
-      g.fillCircle(pipsStartX + i * pipSpacing, pipY, 5.5);
+      g.fillCircle(pipsStartX + i * pipSpacing, pipY, 5.2);
       g.lineStyle(1.8, COLORS.PLUM_INK, isLocked ? 0.5 : 0.95);
-      g.strokeCircle(pipsStartX + i * pipSpacing, pipY, 5.5);
+      g.strokeCircle(pipsStartX + i * pipSpacing, pipY, 5.2);
     }
 
     this.contentContainer.add(g);
@@ -1198,8 +1453,8 @@ export class AfterHoursManagementOverlay {
     this.contentContainer.add(lvlBadge);
 
     // Large centered hand-drawn illustration
-    const icon = this.scene.add.image(x + w / 2, y + 84, def.iconKey);
-    const iconScale = Math.min(134 / icon.width, 122 / icon.height);
+    const icon = this.scene.add.image(x + w / 2, y + 72, def.iconKey);
+    const iconScale = Math.min(118 / icon.width, 104 / icon.height);
     icon.setScale(iconScale).setAlpha(isLocked ? 0.55 : 1);
     this.contentContainer.add(icon);
 
@@ -1207,7 +1462,7 @@ export class AfterHoursManagementOverlay {
     const title = this.scene.add
       .text(x + w / 2, y + artH + ribbonH / 2, def.name, {
         fontFamily: FONTS.TITLE,
-        fontSize: '16.5px',
+        fontSize: '16px',
         fontStyle: 'bold',
         color: COLORS.PLUM_INK_HEX,
         align: 'center',
@@ -1224,9 +1479,9 @@ export class AfterHoursManagementOverlay {
         : nextTier.effectLabel;
 
     const effectText = this.scene.add
-      .text(x + w / 2, y + artH + ribbonH + 28, effectSummary, {
+      .text(x + w / 2, y + artH + ribbonH + 16, effectSummary, {
         fontFamily: FONTS.UI,
-        fontSize: '13.5px',
+        fontSize: '13px',
         fontStyle: '800',
         color: isLocked ? MUTED_INK : isMaxed ? INCOME_GREEN : ACCENT_AMBER,
         align: 'center',
@@ -1236,9 +1491,9 @@ export class AfterHoursManagementOverlay {
       .setOrigin(0.5, 0);
 
     const descText = this.scene.add
-      .text(x + w / 2, y + artH + ribbonH + 74, def.shortDescription, {
+      .text(x + w / 2, y + artH + ribbonH + 62, def.shortDescription, {
         fontFamily: FONTS.UI,
-        fontSize: '12.5px',
+        fontSize: '12px',
         fontStyle: '600',
         color: MUTED_INK,
         align: 'center',
@@ -1252,9 +1507,9 @@ export class AfterHoursManagementOverlay {
     // Bottom GPGP-style Price / Owned / Locked Button
     const btn = this.createPriceActionButton({
       x: x + w / 2,
-      y: y + h - 38,
+      y: y + h - 36,
       w: w - 34,
-      h: 46,
+      h: 44,
       label: isLocked
         ? def.unlockRequirement?.label ?? 'Locked'
         : !nextTier

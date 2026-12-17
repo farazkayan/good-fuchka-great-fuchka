@@ -58,16 +58,22 @@ import { getAbandonmentDialogue } from '../patience/patienceReactions';
 import { canServePlate, type PlateState } from '../prep/prepState';
 import { evaluateFuchkaPlate } from '../prep/recipeEvaluator';
 import { applyDailyEquipmentWear } from '../shop/equipmentManager';
+import { createInitialKitchenEquipmentLevels } from '../shop/kitchenEquipmentCatalog';
 import {
   createInitialShopProgress,
   equipDecoration,
   isDoiFuchkaUnlocked,
   purchaseDecoration,
   purchaseIngredient,
+  purchaseKitchenEquipment,
   purchaseUpgrade,
   repairEquipment,
 } from '../shop/shopManager';
-import type { DerivedUpgradeModifiers, ShopProgressState } from '../shop/shopTypes';
+import type {
+  DerivedUpgradeModifiers,
+  KitchenEquipmentId,
+  ShopProgressState,
+} from '../shop/shopTypes';
 import { computeUpgradeModifiers } from '../shop/upgradeCatalog';
 import {
   claimAchievementReward,
@@ -90,6 +96,15 @@ export function getActiveShopModifiers(
   return computeUpgradeModifiers(
     state.shopProgress.upgradeLevels,
     state.shopProgress.equipment,
+  );
+}
+
+export function getActiveKitchenEquipmentLevels(
+  state: Pick<RestaurantState, 'shopProgress'>,
+): Readonly<Record<KitchenEquipmentId, number>> {
+  return (
+    state.shopProgress.kitchenEquipmentLevels ??
+    createInitialKitchenEquipmentLevels()
   );
 }
 
@@ -959,6 +974,33 @@ export function transitionRestaurantState(
         money: outcome.money,
         shopProgress: outcome.shopProgress,
         upgradePatienceDecayMultiplier: nextModifiers.patienceDecayMultiplier,
+        lastShopFeedback: outcome.message,
+        mypadProgress: evaluateAchievementCompletions(
+          state.mypadProgress,
+          {
+            lifetimeStats: state.mypadProgress.lifetimeStats,
+            customerRecords: state.customerRecords,
+            shopProgress: outcome.shopProgress,
+          },
+          state.dayNumber,
+        ),
+      };
+    }
+
+    case 'PURCHASE_KITCHEN_EQUIPMENT': {
+      if (state.dayPhase !== 'day_end') {
+        return state;
+      }
+      const outcome = purchaseKitchenEquipment(
+        state.money,
+        state.shopProgress,
+        action.equipmentId,
+        state.dayNumber,
+      );
+      return {
+        ...state,
+        money: outcome.money,
+        shopProgress: outcome.shopProgress,
         lastShopFeedback: outcome.message,
         mypadProgress: evaluateAchievementCompletions(
           state.mypadProgress,

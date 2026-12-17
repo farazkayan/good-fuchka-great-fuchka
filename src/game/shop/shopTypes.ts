@@ -33,6 +33,31 @@ export type UpgradeId =
   | 'customer_capacity'
   | 'filling_dispenser';
 
+export type KitchenEquipmentId =
+  | 'shell_staging_rack'
+  | 'filling_station'
+  | 'tok_dispenser'
+  | 'garnish_board'
+  | 'doi_chiller';
+
+export interface KitchenEquipmentLevelTier {
+  readonly level: 1 | 2 | 3;
+  readonly name: string;
+  readonly cost: number;
+  readonly effectLabel: string;
+  readonly shortBadge: string;
+}
+
+export interface KitchenEquipmentDefinition {
+  readonly id: KitchenEquipmentId;
+  readonly name: string;
+  readonly shortDescription: string;
+  readonly accentColor: number;
+  readonly stationArea: 'shells' | 'filling' | 'tok' | 'garnish' | 'doi';
+  readonly unlockRequirement?: ShopUnlockRequirement;
+  readonly levels: readonly KitchenEquipmentLevelTier[];
+}
+
 export type ShopIngredientCategory =
   | 'fuchka'
   | 'garnishes'
@@ -142,7 +167,12 @@ export interface EquipmentConditionEntry {
 export interface ShopTransactionRecord {
   readonly id: string;
   readonly dayNumber: number;
-  readonly category: 'upgrade' | 'ingredient' | 'decoration' | 'repair';
+  readonly category:
+    | 'upgrade'
+    | 'kitchen_equipment'
+    | 'ingredient'
+    | 'decoration'
+    | 'repair';
   readonly itemId: string;
   readonly label: string;
   readonly amount: number;
@@ -150,6 +180,7 @@ export interface ShopTransactionRecord {
 
 export interface ShopProgressState {
   readonly upgradeLevels: Readonly<Record<UpgradeId, number>>;
+  readonly kitchenEquipmentLevels?: Readonly<Record<KitchenEquipmentId, number>>;
   readonly unlockedIngredients: readonly PlayableIngredientId[];
   readonly ownedDecorations: readonly DecorationId[];
   readonly equippedDecorations: Readonly<Record<DecorationCategory, DecorationId>>;

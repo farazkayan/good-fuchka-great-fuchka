@@ -687,3 +687,554 @@ export function clearPlate(state: PlateState): PrepActionResult {
         : 'Plate cleared. Grab a fresh plate to start over.',
   };
 }
+
+// ---------------------------------------------------------------------------
+// Task 015 — Controlled Equipment Batch & Metered Dispensing Helpers
+// ---------------------------------------------------------------------------
+
+export interface PrepBatchActionResult extends PrepActionResult {
+  readonly affectedSlots: readonly number[];
+  readonly appliedCount: number;
+}
+
+export interface TokDispenseResult extends PrepActionResult {
+  readonly tokPortionsAdded: number;
+  readonly infusionAdded?: TokAdditionType;
+}
+
+export interface DoiDispenseResult extends PrepActionResult {
+  readonly portionsAdded: number;
+}
+
+function buildSlotTraversalOrder(preferredStartSlot?: number): number[] {
+  const order: number[] = [];
+  if (
+    preferredStartSlot !== undefined &&
+    Number.isInteger(preferredStartSlot) &&
+    preferredStartSlot >= 0 &&
+    preferredStartSlot < MAX_PLATE_SLOTS
+  ) {
+    order.push(preferredStartSlot);
+  }
+  for (let i = 0; i < MAX_PLATE_SLOTS; i += 1) {
+    if (!order.includes(i)) {
+      order.push(i);
+    }
+  }
+  return order;
+}
+
+/**
+ * Stages up to `maxCount` whole crispy shells into empty slots on the active plate.
+ */
+export function stageMultipleShells(
+  state: PlateState,
+  maxCount: number,
+): PrepBatchActionResult {
+  if (!state.hasPlate) {
+    return {
+      state,
+      changed: false,
+      affectedSlots: [],
+      appliedCount: 0,
+      feedback: 'Place a serving plate onto the mat first!',
+    };
+  }
+  const limit = Math.max(0, Math.floor(maxCount));
+  if (limit === 0) {
+    return { state, changed: false, affectedSlots: [], appliedCount: 0 };
+  }
+
+  const affectedSlots: number[] = [];
+  const nextSlots = state.slots.map((slot) => {
+    if (slot.stage === 'empty' && affectedSlots.length < limit) {
+      affectedSlots.push(slot.index);
+      return { ...slot, stage: 'whole' as const };
+    }
+    return slot;
+  });
+
+  if (affectedSlots.length === 0) {
+    return {
+      state,
+      changed: false,
+      affectedSlots: [],
+      appliedCount: 0,
+      feedback: 'All 6 slots already have shells!',
+    };
+  }
+
+  return {
+    state: { ...state, slots: nextSlots },
+    changed: true,
+    affectedSlots,
+    appliedCount: affectedSlots.length,
+    feedback:
+      affectedSlots.length === 1
+        ? 'Staged 1 crispy fuchka shell onto the plate!'
+        : `Staged ${affectedSlots.length} crispy fuchka shells onto the plate!`,
+  };
+}
+
+/**
+ * Cracks up to `maxCount` whole shells currently on the plate.
+ */
+export function crackMultipleShells(
+  state: PlateState,
+  maxCount: number,
+): PrepBatchActionResult {
+  if (!state.hasPlate) {
+    return {
+      state,
+      changed: false,
+      affectedSlots: [],
+      appliedCount: 0,
+      feedback: 'Place a serving plate onto the mat first!',
+    };
+  }
+  const limit = Math.max(0, Math.floor(maxCount));
+  if (limit === 0) {
+    return { state, changed: false, affectedSlots: [], appliedCount: 0 };
+  }
+
+  const affectedSlots: number[] = [];
+  const nextSlots = state.slots.map((slot) => {
+    if (slot.stage === 'whole' && affectedSlots.length < limit) {
+      affectedSlots.push(slot.index);
+      return { ...slot, stage: 'cracked' as const };
+    }
+    return slot;
+  });
+
+  if (affectedSlots.length === 0) {
+    return {
+      state,
+      changed: false,
+      affectedSlots: [],
+      appliedCount: 0,
+      feedback: 'No uncracked shells left to crack!',
+    };
+  }
+
+  return {
+    state: { ...state, slots: nextSlots },
+    changed: true,
+    affectedSlots,
+    appliedCount: affectedSlots.length,
+    feedback:
+      affectedSlots.length === 1
+        ? 'Cracked 1 crispy shell open!'
+        : `Batch-cracked ${affectedSlots.length} crispy shells open!`,
+  };
+}
+
+/**
+ * Fills up to `maxCount` cracked shells with Aloo & Chola filling.
+ * When `preferredStartSlot` is provided (manual tap assist), fills that slot first.
+ */
+export function fillMultipleShells(
+  state: PlateState,
+  maxCount: number,
+  preferredStartSlot?: number,
+): PrepBatchActionResult {
+  if (!state.hasPlate) {
+    return {
+      state,
+      changed: false,
+      affectedSlots: [],
+      appliedCount: 0,
+      feedback: 'Place a serving plate onto the mat first!',
+    };
+  }
+  const limit = Math.max(0, Math.floor(maxCount));
+  if (limit === 0) {
+    return { state, changed: false, affectedSlots: [], appliedCount: 0 };
+  }
+
+  const order = buildSlotTraversalOrder(preferredStartSlot);
+  const chosenSet = new Set<number>();
+  const affectedSlots: number[] = [];
+
+  for (const idx of order) {
+    if (affectedSlots.length >= limit) break;
+    const slot = state.slots[idx];
+    if (slot && slot.stage === 'cracked') {
+      chosenSet.add(idx);
+      affectedSlots.push(idx);
+    }
+  }
+
+  if (affectedSlots.length === 0) {
+    const hasWhole = state.slots.some((slot) => slot.stage === 'whole');
+    return {
+      state,
+      changed: false,
+      affectedSlots: [],
+      appliedCount: 0,
+      feedback: hasWhole
+        ? 'Crack the shells open before pressing Aloo & Chola filling!'
+        : 'No cracked shells waiting for Aloo & Chola filling.',
+    };
+  }
+
+  const nextSlots = state.slots.map((slot) =>
+    chosenSet.has(slot.index) ? { ...slot, stage: 'filled' as const } : slot,
+  );
+
+  return {
+    state: { ...state, slots: nextSlots },
+    changed: true,
+    affectedSlots,
+    appliedCount: affectedSlots.length,
+    feedback:
+      affectedSlots.length === 1
+        ? 'Portioned Aloo & Chola into 1 shell!'
+        : `Portioned Aloo & Chola into ${affectedSlots.length} shells!`,
+  };
+}
+
+function slotNeedsGarnish(
+  slot: ShellSlotState,
+  garnish: GarnishType,
+  chiliTargetTier: 0 | 1,
+): boolean {
+  if (slot.stage !== 'filled') return false;
+  switch (garnish) {
+    case 'onion':
+      return !slot.hasOnion;
+    case 'cilantro':
+      return !slot.hasCilantro;
+    case 'bhaja_masala':
+      return !slot.hasBhajaMasala;
+    case 'black_salt':
+      return !slot.hasBlackSalt;
+    case 'boiled_egg':
+      return !slot.hasEgg;
+    case 'mustard_oil':
+      return !slot.hasMustardOil;
+    case 'naga_chili':
+      return !slot.hasNagaChili;
+    case 'chili':
+      return slot.chiliLevel === chiliTargetTier;
+  }
+}
+
+/**
+ * Applies a player-selected Classic Fuchka garnish to up to `maxCount` eligible
+ * filled shells. For Green Chili, advances one heat tier at a time (0→1 first,
+ * and only 1→2 once no 0-heat filled shells remain or when explicitly tapping a
+ * 1× chili shell) to avoid accidental overspicing.
+ */
+export function applyGarnishBatch(
+  state: PlateState,
+  garnish: GarnishType,
+  maxCount: number,
+  preferredStartSlot?: number,
+): PrepBatchActionResult {
+  if (!state.hasPlate) {
+    return {
+      state,
+      changed: false,
+      affectedSlots: [],
+      appliedCount: 0,
+      feedback: 'Place a serving plate onto the mat first!',
+    };
+  }
+  const limit = Math.max(0, Math.floor(maxCount));
+  if (limit === 0) {
+    return { state, changed: false, affectedSlots: [], appliedCount: 0 };
+  }
+
+  const filledCount = getFilledShellCount(state);
+  if (filledCount === 0) {
+    return {
+      state,
+      changed: false,
+      affectedSlots: [],
+      appliedCount: 0,
+      feedback: 'Crack and fill shells with Aloo & Chola before garnishing!',
+    };
+  }
+
+  let chiliTargetTier: 0 | 1 = 0;
+  if (garnish === 'chili') {
+    const preferred =
+      preferredStartSlot !== undefined ? state.slots[preferredStartSlot] : undefined;
+    if (preferred && preferred.stage === 'filled' && preferred.chiliLevel === 1) {
+      chiliTargetTier = 1;
+    } else {
+      const anyZeroHeat = state.slots.some(
+        (slot) => slot.stage === 'filled' && slot.chiliLevel === 0,
+      );
+      chiliTargetTier = anyZeroHeat ? 0 : 1;
+    }
+  }
+
+  const order = buildSlotTraversalOrder(preferredStartSlot);
+  const affectedSlots: number[] = [];
+  let nextState = state;
+
+  for (const idx of order) {
+    if (affectedSlots.length >= limit) break;
+    const slot = nextState.slots[idx];
+    if (slot && slotNeedsGarnish(slot, garnish, chiliTargetTier)) {
+      const single = applyGarnishToSlot(nextState, idx, garnish);
+      if (single.changed) {
+        nextState = single.state;
+        affectedSlots.push(idx);
+      }
+    }
+  }
+
+  if (affectedSlots.length === 0) {
+    return {
+      state,
+      changed: false,
+      affectedSlots: [],
+      appliedCount: 0,
+      feedback:
+        garnish === 'chili'
+          ? 'All filled shells are already at maximum spice!'
+          : 'All filled shells already have this garnish!',
+    };
+  }
+
+  return {
+    state: nextState,
+    changed: true,
+    affectedSlots,
+    appliedCount: affectedSlots.length,
+  };
+}
+
+/**
+ * Metered Tok Dispenser pour (Classic Fuchka only).
+ * Dispenses exact portions needed to reach `targetLevel` (1 = Regular, 2 = Extra Tangy).
+ */
+export function dispenseTamarindTok(
+  state: PlateState,
+  targetLevel: 1 | 2,
+): TokDispenseResult {
+  if (!state.hasPlate) {
+    return {
+      state,
+      changed: false,
+      tokPortionsAdded: 0,
+      feedback: 'Place a serving plate onto the mat first!',
+    };
+  }
+  if (getPlateDishType(state) === 'doi_fuchka') {
+    return {
+      state,
+      changed: false,
+      tokPortionsAdded: 0,
+      feedback: 'Tok Dispenser is for Classic Fuchka—use the Doi Chiller for Doi platters!',
+    };
+  }
+  if (state.tokLevel >= targetLevel) {
+    return {
+      state,
+      changed: false,
+      tokPortionsAdded: 0,
+      feedback:
+        targetLevel === 1
+          ? 'Regular 1× tamarind tok is already poured!'
+          : 'Katori is already brimming with 2× Extra Tangy tok!',
+    };
+  }
+
+  const portions = targetLevel - state.tokLevel;
+  return {
+    state: { ...state, tokLevel: targetLevel },
+    changed: true,
+    tokPortionsAdded: portions,
+    feedback:
+      targetLevel === 1
+        ? 'Dispensed metered 1× tamarind tok!'
+        : 'Dispensed 2× Extra Tangy tamarind tok!',
+  };
+}
+
+/**
+ * Lv 3 Precision Infusion Tower action (Classic Fuchka only).
+ * Ensures at least 1× tamarind tok is poured and applies the player's selected infusion.
+ */
+export function dispenseTamarindTokWithInfusion(
+  state: PlateState,
+  infusion: TokAdditionType,
+): TokDispenseResult {
+  if (!state.hasPlate) {
+    return {
+      state,
+      changed: false,
+      tokPortionsAdded: 0,
+      feedback: 'Place a serving plate onto the mat first!',
+    };
+  }
+  if (getPlateDishType(state) === 'doi_fuchka') {
+    return {
+      state,
+      changed: false,
+      tokPortionsAdded: 0,
+      feedback: 'Tok infusions are for Classic Fuchka bowls only!',
+    };
+  }
+
+  let workingState = state;
+  let tokPortionsAdded = 0;
+
+  if (workingState.tokLevel < 1) {
+    workingState = { ...workingState, tokLevel: 1 };
+    tokPortionsAdded = 1;
+  }
+
+  const infused = applyTokAddition(workingState, infusion);
+  const infusionAdded = infused.changed ? infusion : undefined;
+  if (infused.changed) {
+    workingState = infused.state;
+  }
+
+  if (tokPortionsAdded === 0 && !infusionAdded) {
+    return {
+      state,
+      changed: false,
+      tokPortionsAdded: 0,
+      feedback: infused.feedback ?? 'Tok already has that infusion!',
+    };
+  }
+
+  const infusionLabel =
+    infusion === 'lime'
+      ? 'Lebu Lime'
+      : infusion === 'fresh_mint'
+        ? 'Fresh Mint'
+        : 'Khejur Gur';
+
+  return {
+    state: workingState,
+    changed: true,
+    tokPortionsAdded,
+    infusionAdded,
+    feedback:
+      tokPortionsAdded > 0
+        ? `Dispensed 1× tamarind tok infused with ${infusionLabel}!`
+        : `Infused tamarind tok with ${infusionLabel}!`,
+  };
+}
+
+/**
+ * Metered Doi Chiller & Dispenser pour (Doi Fuchka only).
+ * Dispenses exact portions needed to reach `targetLevel` (1 = Regular, 2 = Extra Sweet Doi).
+ */
+export function dispenseSweetDoi(
+  state: PlateState,
+  targetLevel: 1 | 2,
+): DoiDispenseResult {
+  if (!state.hasPlate) {
+    return {
+      state,
+      changed: false,
+      portionsAdded: 0,
+      feedback: 'Place the Doi Fuchka serving platter onto the mat first!',
+    };
+  }
+  if (getPlateDishType(state) !== 'doi_fuchka') {
+    return {
+      state,
+      changed: false,
+      portionsAdded: 0,
+      feedback: 'Chilled Sweet Doi is for Doi Fuchka platters only!',
+    };
+  }
+  const placed = getPlacedShellCount(state);
+  const filled = getFilledShellCount(state);
+  if (placed === 0 || filled < placed) {
+    return {
+      state,
+      changed: false,
+      portionsAdded: 0,
+      feedback: 'Crack & fill all shells with Aloo & Chola before dispensing Sweet Doi!',
+    };
+  }
+  const current = state.doiLevel ?? 0;
+  if (current >= targetLevel) {
+    return {
+      state,
+      changed: false,
+      portionsAdded: 0,
+      feedback:
+        targetLevel === 1
+          ? 'Chilled 1× Sweet Doi coating is already applied!'
+          : 'Platter already has extra generous 2× chilled Sweet Doi!',
+    };
+  }
+
+  const portionsAdded = targetLevel - current;
+  return {
+    state: { ...state, doiLevel: targetLevel },
+    changed: true,
+    portionsAdded,
+    feedback:
+      targetLevel === 1
+        ? 'Dispensed smooth chilled 1× Sweet Doi coating!'
+        : 'Dispensed extra generous 2× chilled Sweet Doi swirl!',
+  };
+}
+
+/**
+ * Metered Tamarind Chutney ribbon spout on Lv 3 Doi Chiller (Doi Fuchka only).
+ * Strictly distinct from Sweet Doi and Classic Tamarind Tok.
+ */
+export function dispenseTamarindChutney(
+  state: PlateState,
+  targetLevel: 1 | 2,
+): DoiDispenseResult {
+  if (!state.hasPlate) {
+    return {
+      state,
+      changed: false,
+      portionsAdded: 0,
+      feedback: 'Place the Doi Fuchka serving platter onto the mat first!',
+    };
+  }
+  if (getPlateDishType(state) !== 'doi_fuchka') {
+    return {
+      state,
+      changed: false,
+      portionsAdded: 0,
+      feedback: 'Thick Tamarind Chutney is drizzled onto Doi Fuchka platters only!',
+    };
+  }
+  if ((state.doiLevel ?? 0) < 1) {
+    return {
+      state,
+      changed: false,
+      portionsAdded: 0,
+      feedback: 'Coat the filled shells with chilled Sweet Doi before drizzling chutney!',
+    };
+  }
+  const current = state.chutneyLevel ?? 0;
+  if (current >= targetLevel) {
+    return {
+      state,
+      changed: false,
+      portionsAdded: 0,
+      feedback:
+        targetLevel === 1
+          ? 'Regular 1× Tamarind Chutney ribbons are already drizzled!'
+          : 'Platter already has 2× Extra Tamarind Chutney drizzle!',
+    };
+  }
+
+  const portionsAdded = targetLevel - current;
+  return {
+    state: { ...state, chutneyLevel: targetLevel },
+    changed: true,
+    portionsAdded,
+    feedback:
+      targetLevel === 1
+        ? 'Drizzled metered 1× Tamarind Chutney ribbons!'
+        : 'Drizzled generous 2× Extra Tamarind Chutney ribbons!',
+  };
+}
+

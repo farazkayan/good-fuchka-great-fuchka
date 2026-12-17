@@ -24,6 +24,7 @@ import {
   getFixedIngredientPlacement,
 } from '../prep/prepGridLayout';
 import {
+  applyGarnishBatch,
   applyGarnishToSlot,
   applyPlatterTopping,
   applySweetDoi,
@@ -31,8 +32,14 @@ import {
   applyTokAddition,
   canServePlate,
   clearPlate,
+  crackMultipleShells,
   crackShellInSlot,
   createEmptyPlateState,
+  dispenseSweetDoi,
+  dispenseTamarindChutney,
+  dispenseTamarindTok,
+  dispenseTamarindTokWithInfusion,
+  fillMultipleShells,
   fillShellInSlot,
   getFilledShellCount,
   getPlacedShellCount,
@@ -42,12 +49,15 @@ import {
   placeShellInSlot,
   pourTamarindTok,
   removeShellFromSlot,
+  stageMultipleShells,
+  type GarnishType,
   type PlateState,
   type PlatterToppingType,
   type TokAdditionType,
 } from '../prep/prepState';
 import type { DishType } from '../prep/recipes';
 import { FuchkaPlateView } from '../prep/FuchkaPlateView';
+import { KitchenEquipmentStations } from '../prep/KitchenEquipmentStations';
 import { OrderTicketCard } from '../prep/OrderTicketCard';
 import {
   PrepFeedbackToast,
@@ -77,7 +87,11 @@ import {
   type IngredientUsageContext,
 } from '../day/economy';
 import { getGardenCreditsForExpense } from '../garden/gardenManager';
-import { getActiveShopModifiers } from '../state/restaurantState';
+import { getKitchenEquipmentCapabilities } from '../shop/kitchenEquipmentCatalog';
+import {
+  getActiveKitchenEquipmentLevels,
+  getActiveShopModifiers,
+} from '../state/restaurantState';
 import type { UserSettings } from '../state/userSettings';
 import { RestaurantHud } from '../ui/RestaurantHud';
 import { uiSound } from '../utils/audio';
@@ -90,6 +104,7 @@ export interface PrepViewCallbacks {
     ingredient: IngredientExpenseType,
     usageContext?: IngredientUsageContext,
     actionId?: string,
+    quantity?: number,
   ) => void;
   onPauseAction?: () => void;
   onMyPadAction?: () => void;
@@ -395,6 +410,7 @@ export class PrepView {
   private readonly kitchenForestMat: Phaser.GameObjects.Graphics;
   private readonly kitchenSlateMat: Phaser.GameObjects.Graphics;
   private readonly kitchenBrassTokHalo: Phaser.GameObjects.Graphics;
+  private readonly equipmentStations: KitchenEquipmentStations;
   private readonly throttleGuard = new ActionThrottleGuard();
 
   private restaurantState: RestaurantState;
@@ -540,6 +556,18 @@ export class PrepView {
     this.trashImage = trashParts.image;
     this.trashHighlight = trashParts.highlight;
 
+    // 5b. Evolving physical kitchen equipment & controlled automation stations (Task 015)
+    this.equipmentStations = new KitchenEquipmentStations(scene, this.offsetX, {
+      onStageShells: () => this.handleEquipmentStageShells(),
+      onCrackShells: () => this.handleEquipmentCrackShells(),
+      onFillShells: () => this.handleEquipmentFillShells(),
+      onApplyGarnishBatch: () => this.handleEquipmentGarnishBatch(),
+      onDispenseTok: (targetLevel) => this.handleEquipmentDispenseTok(targetLevel),
+      onDispenseTokInfusion: () => this.handleEquipmentDispenseTokInfusion(),
+      onDispenseDoi: (targetLevel) => this.handleEquipmentDispenseDoi(targetLevel),
+      onDispenseChutney: () => this.handleEquipmentDispenseChutney(),
+    });
+
     // 6. Center open-counter assembly prompt (shown until serving plate is placed)
     const emptyMatParts = this.createEmptyMatPrompt();
     this.emptyMatPrompt = emptyMatParts.container;
@@ -626,6 +654,7 @@ export class PrepView {
     this.serveButton.setReducedMotion(this.reducedMotion);
     this.backButton.setReducedMotion(this.reducedMotion);
     this.syncEmptyMatPulse();
+    this.syncEquipmentStations();
   }
 
   public updateHud(deltaMs: number): void {
@@ -686,6 +715,7 @@ export class PrepView {
     );
     this.serveButton.setReadyHighlight(ticketStatus.allRequirementsMet);
     this.refreshActiveToolBadge();
+    this.syncEquipmentStations();
     syncDomGameState({
       orderTicketExpanded: this.orderTicket.isExpanded(),
     });
@@ -1878,6 +1908,7 @@ export class PrepView {
     this.updateSelectedBinHighlights();
     this.refreshPlateTargetHighlights();
     this.refreshActiveToolBadge();
+    this.syncEquipmentStations();
   }
 
   private updateSelectedBinHighlights(): void {
@@ -2348,10 +2379,17 @@ export class PrepView {
   private emitIngredientUsed(
     ingredient: IngredientExpenseType,
     usageContext: IngredientUsageContext,
+    quantity = 1,
   ): void {
+    const safeQuantity = Math.max(1, Math.floor(quantity));
     this.prepActionSeq += 1;
     const actionId = `d${this.restaurantState.dayNumber}_o${this.restaurantState.activeOrder.id}_${this.prepActionSeq}`;
-    this.callbacks.onIngredientUsed?.(ingredient, usageContext, actionId);
+    this.callbacks.onIngredientUsed?.(
+      ingredient,
+      usageContext,
+      actionId,
+      safeQuantity,
+    );
   }
 
   private applyShellPlacement(slotIndex: number, animateFlight: boolean): void {
@@ -2377,7 +2415,47 @@ export class PrepView {
     worldX: number,
     worldY: number,
   ): void {
+    const equipLevels = getActiveKitchenEquipmentLevels(this.restaurantState);
+    const caps = getKitchenEquipmentCapabilities(equipLevels);
+
     if (toolId === 'aloo_chola') {
+      if (caps.manualFillBatchSize > 1) {
+        const batch = fillMultipleShells(
+          this.plateState,
+          caps.manualFillBatchSize,
+          slotIndex,
+        );
+        if (batch.changed) {
+          this.plateState = batch.state;
+          this.emitIngredientUsed('aloo_chola', 'shell', batch.appliedCount);
+          uiSound.playFillingMachineDispense(batch.appliedCount);
+          this.equipmentStations.playActivatePulse('filling_station');
+          batch.affectedSlots.forEach((idx, i) => {
+            const pos = this.plateView.getSlotWorldPosition(idx);
+            const delay = this.reducedMotion
+              ? 0
+              : Math.round(i * 42 * caps.fillAnimSpeedMultiplier);
+            if (delay === 0) {
+              playScoopFillEffect(this.scene, pos.x, pos.y, {
+                reducedMotion: this.reducedMotion,
+              });
+            } else {
+              this.scene.time.delayedCall(delay, () => {
+                playScoopFillEffect(this.scene, pos.x, pos.y, {
+                  reducedMotion: this.reducedMotion,
+                });
+              });
+            }
+          });
+          this.syncPlateUI(true);
+        } else if (batch.feedback) {
+          uiSound.playInvalidAction();
+          this.plateView.playSlotInvalidNudge(slotIndex);
+          this.showHint(batch.feedback, 'warning');
+        }
+        return;
+      }
+
       const result = fillShellInSlot(this.plateState, slotIndex);
       if (result.changed) {
         this.plateState = result.state;
@@ -2405,6 +2483,45 @@ export class PrepView {
       toolId === 'mustard_oil' ||
       toolId === 'naga_chili'
     ) {
+      if (caps.manualGarnishBatchSize > 1) {
+        const batch = applyGarnishBatch(
+          this.plateState,
+          toolId,
+          caps.manualGarnishBatchSize,
+          slotIndex,
+        );
+        if (batch.changed) {
+          this.plateState = batch.state;
+          this.emitIngredientUsed(toolId, 'shell', batch.appliedCount);
+          const updatedSlot = this.plateState.slots[slotIndex];
+          const isExtraSpicy =
+            toolId === 'chili' && (updatedSlot?.chiliLevel ?? 0) >= 2;
+          uiSound.playGarnishSprinkle(toolId, isExtraSpicy);
+          this.equipmentStations.playActivatePulse('garnish_board');
+          batch.affectedSlots.forEach((idx, i) => {
+            const pos = this.plateView.getSlotWorldPosition(idx);
+            const delay = this.reducedMotion ? 0 : i * 35;
+            if (delay === 0) {
+              playGarnishSprinkleEffect(this.scene, pos.x, pos.y, toolId, {
+                reducedMotion: this.reducedMotion,
+              });
+            } else {
+              this.scene.time.delayedCall(delay, () => {
+                playGarnishSprinkleEffect(this.scene, pos.x, pos.y, toolId, {
+                  reducedMotion: this.reducedMotion,
+                });
+              });
+            }
+          });
+          this.syncPlateUI(true);
+        } else if (batch.feedback) {
+          uiSound.playInvalidAction();
+          this.plateView.playSlotInvalidNudge(slotIndex);
+          this.showHint(batch.feedback, 'warning');
+        }
+        return;
+      }
+
       const result = applyGarnishToSlot(this.plateState, slotIndex, toolId);
       if (result.changed) {
         this.plateState = result.state;
@@ -2435,6 +2552,486 @@ export class PrepView {
       const katoriPos = this.plateView.getKatoriWorldPosition();
       this.applyTokInfusion(toolId, katoriPos.x, katoriPos.y);
     }
+  }
+
+  // -------------------------------------------------------------------------
+  // Task 015 — Physical Kitchen Equipment Controlled Automation Handlers
+  // -------------------------------------------------------------------------
+
+  private syncEquipmentStations(): void {
+    const levels = getActiveKitchenEquipmentLevels(this.restaurantState);
+    const activeTokInfusion: TokAdditionType | null = isTokAdditionTool(
+      this.activeTool,
+    )
+      ? this.activeTool
+      : null;
+
+    this.equipmentStations.sync({
+      levels,
+      dishMode: this.activeDishMode,
+      activeTool: this.activeTool,
+      activeTokInfusion,
+      interactive: this.isViewInteractive,
+      reducedMotion: this.reducedMotion,
+    });
+  }
+
+  private handleEquipmentStageShells(): void {
+    if (!this.isViewInteractive) return;
+    if (
+      !this.throttleGuard.tryAcquire(
+        'equip_shell_stage',
+        PREP_FEEDBACK_CONFIG.SAME_TARGET_DEBOUNCE_MS,
+      )
+    ) {
+      return;
+    }
+
+    const levels = getActiveKitchenEquipmentLevels(this.restaurantState);
+    const caps = getKitchenEquipmentCapabilities(levels);
+    if (caps.shellStageBatchSize <= 0) return;
+
+    const hasEmpty = this.plateState.slots.some((s) => s.stage === 'empty');
+    const hasWhole = this.plateState.slots.some((s) => s.stage === 'whole');
+    if (
+      this.plateState.hasPlate &&
+      !hasEmpty &&
+      hasWhole &&
+      caps.shellCrackBatchSize > 0
+    ) {
+      this.handleEquipmentCrackShells();
+      return;
+    }
+
+    const result = stageMultipleShells(this.plateState, caps.shellStageBatchSize);
+    if (!result.changed) {
+      uiSound.playInvalidAction();
+      if (result.feedback) {
+        this.showHint(result.feedback, 'warning');
+      }
+      return;
+    }
+
+    this.plateState = result.state;
+    this.emitIngredientUsed('shell', 'shell', result.appliedCount);
+    uiSound.playShellRackStage(result.appliedCount);
+    this.equipmentStations.playActivatePulse('shell_staging_rack');
+
+    const origin = this.equipmentStations.getStationWorldPosition('shell_staging_rack');
+    result.affectedSlots.forEach((slotIdx, i) => {
+      const dest = this.plateView.getSlotWorldPosition(slotIdx);
+      const natural = getSlotNaturalTransform(slotIdx);
+      const delay = this.reducedMotion ? 0 : i * 38;
+      const runFlight = (): void => {
+        playShellFlightEffect(
+          this.scene,
+          origin.x,
+          origin.y - 8,
+          dest.x,
+          dest.y,
+          natural.shellAngleDeg,
+          { reducedMotion: this.reducedMotion },
+        );
+      };
+      if (delay === 0) {
+        runFlight();
+      } else {
+        this.scene.time.delayedCall(delay, runFlight);
+      }
+    });
+
+    this.syncPlateUI(true);
+  }
+
+  private handleEquipmentCrackShells(): void {
+    if (!this.isViewInteractive) return;
+    if (
+      !this.throttleGuard.tryAcquire(
+        'equip_shell_crack',
+        PREP_FEEDBACK_CONFIG.SAME_TARGET_DEBOUNCE_MS,
+      )
+    ) {
+      return;
+    }
+
+    const levels = getActiveKitchenEquipmentLevels(this.restaurantState);
+    const caps = getKitchenEquipmentCapabilities(levels);
+    if (caps.shellCrackBatchSize <= 0) return;
+
+    const result = crackMultipleShells(this.plateState, caps.shellCrackBatchSize);
+    if (!result.changed) {
+      uiSound.playInvalidAction();
+      if (result.feedback) {
+        this.showHint(result.feedback, 'warning');
+      }
+      return;
+    }
+
+    this.plateState = result.state;
+    uiSound.playShellCrack();
+    this.equipmentStations.playActivatePulse('shell_staging_rack');
+
+    result.affectedSlots.forEach((slotIdx, i) => {
+      const pos = this.plateView.getSlotWorldPosition(slotIdx);
+      const delay = this.reducedMotion ? 0 : i * 36;
+      const runCrack = (): void => {
+        playShellCrackEffect(this.scene, pos.x, pos.y, {
+          reducedMotion: this.reducedMotion,
+        });
+      };
+      if (delay === 0) {
+        runCrack();
+      } else {
+        this.scene.time.delayedCall(delay, runCrack);
+      }
+    });
+
+    this.syncPlateUI(true);
+  }
+
+  private handleEquipmentFillShells(): void {
+    if (!this.isViewInteractive) return;
+    if (
+      !this.throttleGuard.tryAcquire(
+        'equip_filling_station',
+        PREP_FEEDBACK_CONFIG.SAME_TARGET_DEBOUNCE_MS,
+      )
+    ) {
+      return;
+    }
+
+    const levels = getActiveKitchenEquipmentLevels(this.restaurantState);
+    const caps = getKitchenEquipmentCapabilities(levels);
+    if (caps.fillingStationBatchSize <= 0) return;
+
+    const result = fillMultipleShells(
+      this.plateState,
+      caps.fillingStationBatchSize,
+    );
+    if (!result.changed) {
+      uiSound.playInvalidAction();
+      if (result.feedback) {
+        this.showHint(result.feedback, 'warning');
+      }
+      return;
+    }
+
+    this.plateState = result.state;
+    this.emitIngredientUsed('aloo_chola', 'shell', result.appliedCount);
+    uiSound.playFillingMachineDispense(result.appliedCount);
+    this.equipmentStations.playActivatePulse('filling_station');
+
+    result.affectedSlots.forEach((slotIdx, i) => {
+      const pos = this.plateView.getSlotWorldPosition(slotIdx);
+      const delay = this.reducedMotion
+        ? 0
+        : Math.round(i * 42 * caps.fillAnimSpeedMultiplier);
+      const runScoop = (): void => {
+        playScoopFillEffect(this.scene, pos.x, pos.y, {
+          reducedMotion: this.reducedMotion,
+        });
+      };
+      if (delay === 0) {
+        runScoop();
+      } else {
+        this.scene.time.delayedCall(delay, runScoop);
+      }
+    });
+
+    this.syncPlateUI(true);
+  }
+
+  private handleEquipmentGarnishBatch(): void {
+    if (!this.isViewInteractive) return;
+    if (
+      !this.throttleGuard.tryAcquire(
+        'equip_garnish_board',
+        PREP_FEEDBACK_CONFIG.SAME_TARGET_DEBOUNCE_MS,
+      )
+    ) {
+      return;
+    }
+
+    const levels = getActiveKitchenEquipmentLevels(this.restaurantState);
+    const caps = getKitchenEquipmentCapabilities(levels);
+    if (caps.garnishBoardBatchSize <= 0) return;
+
+    const tool = this.activeTool;
+    const isDoiPlatter =
+      this.plateState.hasPlate &&
+      getPlateDishType(this.plateState) === 'doi_fuchka';
+
+    if (isDoiPlatter) {
+      if (
+        tool === 'sev_bhujia' ||
+        tool === 'crisp_cucumber' ||
+        tool === 'onion' ||
+        tool === 'cilantro' ||
+        tool === 'chili' ||
+        tool === 'bhaja_masala' ||
+        tool === 'black_salt'
+      ) {
+        this.equipmentStations.playActivatePulse('garnish_board');
+        this.applyDoiPlatterTool(tool);
+        return;
+      }
+      uiSound.playInvalidAction();
+      this.showHint(
+        'Select a platter topping (Sev, Cucumber, Onion, Cilantro, Chili, Masala, or Salt) first!',
+        'info',
+      );
+      return;
+    }
+
+    const classicGarnishes: readonly GarnishType[] = [
+      'onion',
+      'cilantro',
+      'chili',
+      'bhaja_masala',
+      'black_salt',
+      'boiled_egg',
+      'mustard_oil',
+      'naga_chili',
+    ];
+    if (!tool || !classicGarnishes.includes(tool as GarnishType)) {
+      uiSound.playInvalidAction();
+      this.showHint(
+        'Select a garnish from the shelf (Onion, Cilantro, Chili, Masala, Egg, etc.) first!',
+        'info',
+      );
+      return;
+    }
+
+    const garnish = tool as GarnishType;
+    const result = applyGarnishBatch(
+      this.plateState,
+      garnish,
+      caps.garnishBoardBatchSize,
+    );
+    if (!result.changed) {
+      uiSound.playInvalidAction();
+      if (result.feedback) {
+        this.showHint(result.feedback, 'warning');
+      }
+      return;
+    }
+
+    this.plateState = result.state;
+    this.emitIngredientUsed(garnish, 'shell', result.appliedCount);
+    uiSound.playGarnishBoardBatch(garnish);
+    this.equipmentStations.playActivatePulse('garnish_board');
+
+    result.affectedSlots.forEach((slotIdx, i) => {
+      const pos = this.plateView.getSlotWorldPosition(slotIdx);
+      const delay = this.reducedMotion ? 0 : i * 32;
+      const runSprinkle = (): void => {
+        playGarnishSprinkleEffect(this.scene, pos.x, pos.y, garnish, {
+          reducedMotion: this.reducedMotion,
+        });
+      };
+      if (delay === 0) {
+        runSprinkle();
+      } else {
+        this.scene.time.delayedCall(delay, runSprinkle);
+      }
+    });
+
+    this.syncPlateUI(true);
+  }
+
+  private handleEquipmentDispenseTok(targetLevel: 1 | 2): void {
+    if (!this.isViewInteractive) return;
+    if (
+      !this.throttleGuard.tryAcquire(
+        `equip_tok_${targetLevel}`,
+        PREP_FEEDBACK_CONFIG.SAME_TARGET_DEBOUNCE_MS,
+      )
+    ) {
+      return;
+    }
+
+    const levels = getActiveKitchenEquipmentLevels(this.restaurantState);
+    const caps = getKitchenEquipmentCapabilities(levels);
+    if (targetLevel === 1 && !caps.tokQuick1x) return;
+    if (targetLevel === 2 && !caps.tokQuick2x) return;
+
+    const result = dispenseTamarindTok(this.plateState, targetLevel);
+    if (!result.changed) {
+      uiSound.playInvalidAction();
+      this.plateView.playKatoriInvalidNudge();
+      if (result.feedback) {
+        this.showHint(result.feedback, 'warning');
+      }
+      return;
+    }
+
+    this.plateState = result.state;
+    if (result.tokPortionsAdded > 0) {
+      this.emitIngredientUsed('tok_pour', 'pour', result.tokPortionsAdded);
+    }
+    const isExtra = this.plateState.tokLevel >= 2;
+    uiSound.playTokDispenserPour(isExtra);
+    this.equipmentStations.playActivatePulse('tok_dispenser');
+    const katoriPos = this.plateView.getKatoriWorldPosition();
+    playTokPourEffect(this.scene, katoriPos.x, katoriPos.y, isExtra, {
+      reducedMotion: this.reducedMotion,
+    });
+    this.syncPlateUI(true);
+  }
+
+  private handleEquipmentDispenseTokInfusion(): void {
+    if (!this.isViewInteractive) return;
+    if (
+      !this.throttleGuard.tryAcquire(
+        'equip_tok_infusion',
+        PREP_FEEDBACK_CONFIG.SAME_TARGET_DEBOUNCE_MS,
+      )
+    ) {
+      return;
+    }
+
+    const levels = getActiveKitchenEquipmentLevels(this.restaurantState);
+    const caps = getKitchenEquipmentCapabilities(levels);
+    if (!caps.tokInfusionAssist) return;
+
+    if (!isTokAdditionTool(this.activeTool)) {
+      uiSound.playInvalidAction();
+      this.showHint(
+        'Select Lime, Fresh Mint, or Khejur Gur from the shelf to pour infused tok!',
+        'info',
+      );
+      return;
+    }
+
+    const infusion = this.activeTool;
+    const result = dispenseTamarindTokWithInfusion(this.plateState, infusion);
+    if (!result.changed) {
+      uiSound.playInvalidAction();
+      this.plateView.playKatoriInvalidNudge();
+      if (result.feedback) {
+        this.showHint(result.feedback, 'warning');
+      }
+      return;
+    }
+
+    this.plateState = result.state;
+    if (result.tokPortionsAdded > 0) {
+      this.emitIngredientUsed('tok_pour', 'pour', result.tokPortionsAdded);
+    }
+    if (result.infusionAdded) {
+      this.emitIngredientUsed(result.infusionAdded, 'infusion', 1);
+    }
+
+    const katoriPos = this.plateView.getKatoriWorldPosition();
+    if (result.tokPortionsAdded > 0) {
+      uiSound.playTokDispenserPour(false);
+      playTokPourEffect(this.scene, katoriPos.x, katoriPos.y, false, {
+        reducedMotion: this.reducedMotion,
+      });
+    }
+    if (result.infusionAdded) {
+      uiSound.playTokInfusion(result.infusionAdded);
+      playTokInfusionEffect(
+        this.scene,
+        katoriPos.x,
+        katoriPos.y,
+        result.infusionAdded,
+        { reducedMotion: this.reducedMotion },
+      );
+    }
+    this.equipmentStations.playActivatePulse('tok_dispenser');
+    if (result.feedback) {
+      this.showHint(result.feedback, 'success');
+    }
+    this.syncPlateUI(true);
+  }
+
+  private handleEquipmentDispenseDoi(targetLevel: 1 | 2): void {
+    if (!this.isViewInteractive) return;
+    if (
+      !this.throttleGuard.tryAcquire(
+        `equip_doi_${targetLevel}`,
+        PREP_FEEDBACK_CONFIG.SAME_TARGET_DEBOUNCE_MS,
+      )
+    ) {
+      return;
+    }
+
+    const levels = getActiveKitchenEquipmentLevels(this.restaurantState);
+    const caps = getKitchenEquipmentCapabilities(levels);
+    if (targetLevel === 1 && !caps.doiQuick1x) return;
+    if (targetLevel === 2 && !caps.doiQuick2x) return;
+
+    const result = dispenseSweetDoi(this.plateState, targetLevel);
+    if (!result.changed) {
+      uiSound.playInvalidAction();
+      if (result.feedback) {
+        this.showHint(result.feedback, 'warning');
+      }
+      return;
+    }
+
+    this.plateState = result.state;
+    if (result.portionsAdded > 0) {
+      this.emitIngredientUsed('sweet_yogurt', 'platter', result.portionsAdded);
+    }
+    const isExtra = (this.plateState.doiLevel ?? 0) >= 2;
+    uiSound.playDoiChillerDispense(isExtra);
+    this.equipmentStations.playActivatePulse('doi_chiller');
+    playDoiSpoonEffect(
+      this.scene,
+      this.offsetX + PLATE_CENTER_X,
+      PLATE_CENTER_Y,
+      isExtra,
+      { reducedMotion: this.reducedMotion },
+    );
+    this.syncPlateUI(true);
+  }
+
+  private handleEquipmentDispenseChutney(): void {
+    if (!this.isViewInteractive) return;
+    if (
+      !this.throttleGuard.tryAcquire(
+        'equip_doi_chutney',
+        PREP_FEEDBACK_CONFIG.SAME_TARGET_DEBOUNCE_MS,
+      )
+    ) {
+      return;
+    }
+
+    const levels = getActiveKitchenEquipmentLevels(this.restaurantState);
+    const caps = getKitchenEquipmentCapabilities(levels);
+    if (!caps.doiChutneySpout) return;
+
+    const targetLevel: 1 | 2 = (this.plateState.chutneyLevel ?? 0) < 1 ? 1 : 2;
+    const result = dispenseTamarindChutney(this.plateState, targetLevel);
+    if (!result.changed) {
+      uiSound.playInvalidAction();
+      if (result.feedback) {
+        this.showHint(result.feedback, 'warning');
+      }
+      return;
+    }
+
+    this.plateState = result.state;
+    if (result.portionsAdded > 0) {
+      this.emitIngredientUsed(
+        'tamarind_chutney',
+        'platter',
+        result.portionsAdded,
+      );
+    }
+    const isExtra = (this.plateState.chutneyLevel ?? 0) >= 2;
+    uiSound.playChutneyDrizzle(isExtra);
+    this.equipmentStations.playActivatePulse('doi_chiller');
+    playChutneyDrizzleEffect(
+      this.scene,
+      this.offsetX + PLATE_CENTER_X,
+      PLATE_CENTER_Y,
+      isExtra,
+      { reducedMotion: this.reducedMotion },
+    );
+    this.syncPlateUI(true);
   }
 
   private applyTokPour(worldX: number, worldY: number): void {

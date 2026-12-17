@@ -17,6 +17,7 @@ import type { OrderEvaluationResult } from './prep/recipeEvaluator';
 import type {
   DecorationId,
   EquipmentId,
+  KitchenEquipmentId,
   ShopIngredientId,
   ShopProgressState,
   ShopTabId,
@@ -137,6 +138,10 @@ export type RestaurantAction =
   | { readonly type: 'OPEN_AFTER_HOURS_SHOP'; readonly tab?: ShopTabId }
   | { readonly type: 'SET_SHOP_TAB'; readonly tab: ShopTabId }
   | { readonly type: 'PURCHASE_UPGRADE'; readonly upgradeId: UpgradeId }
+  | {
+      readonly type: 'PURCHASE_KITCHEN_EQUIPMENT';
+      readonly equipmentId: KitchenEquipmentId;
+    }
   | {
       readonly type: 'PURCHASE_INGREDIENT';
       readonly ingredientId: ShopIngredientId;
