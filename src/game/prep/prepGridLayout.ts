@@ -95,7 +95,7 @@ export const KITCHEN_ZONE_BOUNDS: Readonly<
     width: 212,
     height: 126,
     labelX: 134,
-    labelY: 261,
+    labelY: 263,
   },
   solids_garnishes: {
     id: 'solids_garnishes',
@@ -105,7 +105,7 @@ export const KITCHEN_ZONE_BOUNDS: Readonly<
     width: 604,
     height: 102,
     labelX: 560,
-    labelY: 261,
+    labelY: 263,
   },
   tok_liquids: {
     id: 'tok_liquids',
@@ -115,7 +115,7 @@ export const KITCHEN_ZONE_BOUNDS: Readonly<
     width: 360,
     height: 112,
     labelX: 1072,
-    labelY: 261,
+    labelY: 263,
   },
   spices_seasonings: {
     id: 'spices_seasonings',

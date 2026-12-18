@@ -372,7 +372,7 @@ const TRASH_BIN_X = 132;
 const TRASH_BIN_Y = 532;
 const TRASH_BASE_SCALE = 0.56;
 const ORDER_TICKET_X = 1142;
-const ORDER_TICKET_Y = 276;
+const ORDER_TICKET_Y = 286;
 
 /**
  * Interactive close-up Fuchka Preparation Station (world x = 1280..2560).
@@ -919,23 +919,23 @@ export class PrepView {
     g.strokeRoundedRect(0, 0, width, 14, 4);
 
     const plaqueText = this.scene.add
-      .text(width / 2, 10, labelText, {
+      .text(width / 2, 15, labelText, {
         fontFamily: FONTS.TITLE,
-        fontSize: '8.5px',
+        fontSize: '8.2px',
         fontStyle: 'bold',
         color: '#FFF4DE',
-        letterSpacing: 0.7,
+        letterSpacing: 0.65,
         resolution: TEXT_RESOLUTION,
       })
       .setOrigin(0.5);
 
     const plaqueW = Math.ceil(plaqueText.width) + 12;
-    const plaqueH = 12;
+    const plaqueH = 11;
     const plaqueBg = this.scene.add.graphics();
-    plaqueBg.fillStyle(COLORS.PLUM_INK, 0.84);
+    plaqueBg.fillStyle(COLORS.PLUM_INK, 0.88);
     plaqueBg.fillRoundedRect(
       width / 2 - plaqueW / 2,
-      10 - plaqueH / 2,
+      15 - plaqueH / 2,
       plaqueW,
       plaqueH,
       4,
@@ -1089,27 +1089,40 @@ export class PrepView {
     selectRing.setVisible(false);
 
     // Physical hand-drawn container artwork scaled naturally to reflect culinary hierarchy
-    const artOffsetY = isHeroShells ? -10 : isHeroTok ? -9 : isUpperTier ? -7 : -8;
+    const artOffsetY = isHeroShells
+      ? -13
+      : isHeroTok
+        ? -12
+        : isUpperTier
+          ? -10
+          : -10;
     const maxArtW = isHeroShells
-      ? 174
+      ? 172
       : isHeroTok
-        ? 148
+        ? 144
         : isUpperTier
-          ? 86
-          : 118;
+          ? 84
+          : 116;
     const maxArtH = isHeroShells
-      ? 98
+      ? 94
       : isHeroTok
-        ? 88
+        ? 84
         : isUpperTier
-          ? 56
-          : 74;
+          ? 52
+          : 72;
     const image = this.scene.add.image(0, artOffsetY, def.binTextureKey);
     const baseScale = Math.min(maxArtW / image.width, maxArtH / image.height);
     image.setScale(baseScale);
 
-    // Compact warm parchment tag tucked neatly at the foot of the physical vessel
-    const labelY = Math.round(binH / 2 - (isUpperTier ? 9 : 11));
+    // Compact warm parchment tag tucked neatly inside the zone mat (clear of dark shelf plaques)
+    const labelInset = isHeroShells
+      ? 20
+      : isHeroTok
+        ? 17
+        : isUpperTier
+          ? 12
+          : 14;
+    const labelY = Math.round(binH / 2 - labelInset);
     const labelText = this.scene.add
       .text(0, labelY, def.label, {
         fontFamily: FONTS.UI,
@@ -1121,9 +1134,9 @@ export class PrepView {
       .setOrigin(0.5);
 
     const pillW = Math.min(binW - 6, Math.max(66, Math.ceil(labelText.width) + 14));
-    const pillH = isHeroShells ? 18 : 16;
+    const pillH = isHeroShells ? 17 : 15;
     const labelBg = this.scene.add.graphics();
-    labelBg.fillStyle(0xfff9ee, 0.94);
+    labelBg.fillStyle(0xfff9ee, 0.96);
     labelBg.fillRoundedRect(-pillW / 2, labelY - pillH / 2, pillW, pillH, 6);
     labelBg.lineStyle(1.5, COLORS.PLUM_INK, 0.78);
     labelBg.strokeRoundedRect(-pillW / 2, labelY - pillH / 2, pillW, pillH, 6);

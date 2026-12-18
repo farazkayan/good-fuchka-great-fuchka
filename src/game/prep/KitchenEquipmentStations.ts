@@ -63,11 +63,11 @@ export const KITCHEN_EQUIPMENT_TEXTURE_KEYS: Record<KitchenEquipmentId, AssetKey
  *     Tok Dispenser / Doi Chiller (upper) & Wooden Garnish Board (lower)
  */
 export const KITCHEN_EQUIPMENT_POSITIONS = {
-  shell_staging_rack: { localX: 286, localY: 358 },
-  filling_station: { localX: 286, localY: 514 },
-  tok_dispenser: { localX: 956, localY: 386 },
-  doi_chiller: { localX: 956, localY: 386 },
-  garnish_board: { localX: 956, localY: 540 },
+  shell_staging_rack: { localX: 284, localY: 366 },
+  filling_station: { localX: 262, localY: 522 },
+  tok_dispenser: { localX: 944, localY: 384 },
+  doi_chiller: { localX: 944, localY: 384 },
+  garnish_board: { localX: 944, localY: 540 },
 } as const;
 
 interface StationVisualTuning {
@@ -219,10 +219,10 @@ export class KitchenEquipmentStations {
 
       // Quiet warm marigold contact ring visible only on pointer hover (matches ingredient bins)
       const hoverRing = scene.add.graphics().setVisible(false);
-      hoverRing.fillStyle(0xffe184, 0.34);
-      hoverRing.fillEllipse(0, tuning.shadowY - 2, tuning.shadowW + 18, tuning.shadowH + 14);
-      hoverRing.lineStyle(2.4, 0xd47d1e, 0.88);
-      hoverRing.strokeEllipse(0, tuning.shadowY - 2, tuning.shadowW + 18, tuning.shadowH + 14);
+      hoverRing.fillStyle(0xffe184, 0.22);
+      hoverRing.fillEllipse(0, tuning.shadowY - 2, tuning.shadowW + 10, tuning.shadowH + 8);
+      hoverRing.lineStyle(2, 0xd47d1e, 0.75);
+      hoverRing.strokeEllipse(0, tuning.shadowY - 2, tuning.shadowW + 10, tuning.shadowH + 8);
 
       const spriteHolder = scene.add.container(0, tuning.spriteY);
       const controls = scene.add.container(0, 0);
@@ -362,31 +362,29 @@ export class KitchenEquipmentStations {
           ? 'Crack'
           : `Crack ×${caps.shellCrackBatchSize}`;
 
-      this.addParchmentTag(node.controls, {
-        x: -31,
-        y: tuning.plaqueY,
-        label: stageText,
-        accent: 'parchment',
-        levelDots: level,
-        minWidth: 68,
-        onClick: () => this.callbacks.onStageShells(),
-      });
-      this.addParchmentTag(node.controls, {
-        x: 34,
-        y: tuning.plaqueY,
-        label: crackText,
-        accent: 'honey',
-        minWidth: 52,
-        onClick: () => this.callbacks.onCrackShells(),
-      });
+      this.addPairedParchmentTags(
+        node.controls,
+        tuning.plaqueY,
+        {
+          label: stageText,
+          accent: 'parchment',
+          minWidth: 62,
+          onClick: () => this.callbacks.onStageShells(),
+        },
+        {
+          label: crackText,
+          accent: 'honey',
+          minWidth: 48,
+          onClick: () => this.callbacks.onCrackShells(),
+        },
+      );
     } else {
       this.addParchmentTag(node.controls, {
         x: 0,
         y: tuning.plaqueY,
-        label: `Shell Rack · ×${caps.shellStageBatchSize}`,
+        label: `Stage ×${caps.shellStageBatchSize}`,
         accent: 'parchment',
-        levelDots: level,
-        minWidth: 96,
+        minWidth: 76,
         onClick: () => this.callbacks.onStageShells(),
       });
     }
@@ -422,8 +420,7 @@ export class KitchenEquipmentStations {
       y: tuning.plaqueY,
       label: fillLabel,
       accent: 'parchment',
-      levelDots: level,
-      minWidth: 84,
+      minWidth: 74,
       onClick: () => this.callbacks.onFillShells(),
     });
   }
@@ -469,8 +466,7 @@ export class KitchenEquipmentStations {
       label,
       accent: garnishMeta ? 'herb' : 'parchment',
       dotColor: garnishMeta?.tint,
-      levelDots: level,
-      minWidth: 96,
+      minWidth: 92,
       onClick: () => this.callbacks.onApplyGarnishBatch(),
     });
   }
@@ -515,30 +511,28 @@ export class KitchenEquipmentStations {
         this.addParchmentTag(tokNode.controls, {
           x: 0,
           y: tuning.plaqueY,
-          label: 'Tok Tap · 1×',
+          label: '1× Tok',
           accent: 'parchment',
-          levelDots: tokLevel,
-          minWidth: 90,
+          minWidth: 74,
           onClick: () => this.callbacks.onDispenseTok(1),
         });
       } else {
-        this.addParchmentTag(tokNode.controls, {
-          x: -24,
-          y: tuning.plaqueY,
-          label: '1× Tok',
-          accent: 'parchment',
-          levelDots: tokLevel,
-          minWidth: 62,
-          onClick: () => this.callbacks.onDispenseTok(1),
-        });
-        this.addParchmentTag(tokNode.controls, {
-          x: 34,
-          y: tuning.plaqueY,
-          label: '2×',
-          accent: 'honey',
-          minWidth: 38,
-          onClick: () => this.callbacks.onDispenseTok(2),
-        });
+        this.addPairedParchmentTags(
+          tokNode.controls,
+          tuning.plaqueY,
+          {
+            label: '1× Tok',
+            accent: 'parchment',
+            minWidth: 56,
+            onClick: () => this.callbacks.onDispenseTok(1),
+          },
+          {
+            label: '2×',
+            accent: 'honey',
+            minWidth: 36,
+            onClick: () => this.callbacks.onDispenseTok(2),
+          },
+        );
 
         // Subtle herb-tinted shoulder tag appears cleanly ONLY when a tok infusion is active at Lv 3
         if (caps.tokInfusionAssist && infMeta) {
@@ -579,30 +573,28 @@ export class KitchenEquipmentStations {
       this.addParchmentTag(doiNode.controls, {
         x: 0,
         y: tuning.plaqueY,
-        label: 'Doi Chiller · 1×',
+        label: '1× Doi',
         accent: 'parchment',
-        levelDots: doiLevel,
-        minWidth: 96,
+        minWidth: 74,
         onClick: () => this.callbacks.onDispenseDoi(1),
       });
     } else {
-      this.addParchmentTag(doiNode.controls, {
-        x: -26,
-        y: tuning.plaqueY,
-        label: '1× Doi',
-        accent: 'parchment',
-        levelDots: doiLevel,
-        minWidth: 62,
-        onClick: () => this.callbacks.onDispenseDoi(1),
-      });
-      this.addParchmentTag(doiNode.controls, {
-        x: 30,
-        y: tuning.plaqueY,
-        label: '2×',
-        accent: 'honey',
-        minWidth: 38,
-        onClick: () => this.callbacks.onDispenseDoi(2),
-      });
+      this.addPairedParchmentTags(
+        doiNode.controls,
+        tuning.plaqueY,
+        {
+          label: '1× Doi',
+          accent: 'parchment',
+          minWidth: 56,
+          onClick: () => this.callbacks.onDispenseDoi(1),
+        },
+        {
+          label: '2×',
+          accent: 'honey',
+          minWidth: 36,
+          onClick: () => this.callbacks.onDispenseDoi(2),
+        },
+      );
 
       // Diegetic Lv 3 copper chutney pitcher hit area on the lower-right of the sprite + subtle tag
       if (caps.doiChutneySpout) {
@@ -672,13 +664,31 @@ export class KitchenEquipmentStations {
   }
 
   /**
+   * Lays out two adjacent parchment tags side-by-side centered at x = 0 with a
+   * crisp 6px gap calculated from their exact rendered widths so they never touch.
+   */
+  private addPairedParchmentTags(
+    parent: Phaser.GameObjects.Container,
+    y: number,
+    leftSpec: Omit<ParchmentTagSpec, 'x' | 'y'>,
+    rightSpec: Omit<ParchmentTagSpec, 'x' | 'y'>,
+  ): void {
+    const gap = 6;
+    const left = this.addParchmentTag(parent, { ...leftSpec, x: 0, y });
+    const right = this.addParchmentTag(parent, { ...rightSpec, x: 0, y });
+    const totalW = left.width + gap + right.width;
+    left.holder.setX(-totalW / 2 + left.width / 2);
+    right.holder.setX(totalW / 2 - right.width / 2);
+  }
+
+  /**
    * Renders a quiet, native warm-parchment counter nameplate matching PrepView's
    * Plates / Trash / ingredient bin plaques (no noisy colored video-game buttons).
    */
   private addParchmentTag(
     parent: Phaser.GameObjects.Container,
     spec: ParchmentTagSpec,
-  ): void {
+  ): { readonly holder: Phaser.GameObjects.Container; readonly width: number } {
     const holder = this.scene.add.container(spec.x, spec.y);
     const bg = this.scene.add.graphics();
 
@@ -784,5 +794,6 @@ export class KitchenEquipmentStations {
 
     holder.add([bg, textObj, hit]);
     parent.add(holder);
+    return { holder, width: w };
   }
 }
