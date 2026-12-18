@@ -4,6 +4,8 @@ import type {
   AccessoryId,
   BodySilhouetteId,
   BrowStyleId,
+  DistinguishingMarkId,
+  FacialBlueprint,
   FacialDetailId,
   FacialHairId,
   GlassesId,
@@ -35,6 +37,15 @@ import {
   computeVisualDistinctivenessKey,
   normalizeAppearanceConfig,
 } from './art/componentCatalog';
+import {
+  DISTINGUISHING_MARK_IDS,
+  EYE_SCALE_IDS,
+  EYE_SPACING_IDS,
+  FACE_FOUNDATIONS,
+  computeFacialMajorFeaturesKey,
+  computeFacialStructureKey,
+  resolveFacialBlueprint,
+} from './art/faceFoundations';
 import type {
   CustomerBehaviorTraits,
   CustomerPersonalityId,
@@ -561,10 +572,99 @@ function synthesizeAppearance(
   });
 }
 
+const NON_ELDER_FOUNDATIONS = FACE_FOUNDATIONS.filter(
+  (f) => f.family !== 'mature_sculpted',
+);
+const ELDER_FOUNDATIONS = FACE_FOUNDATIONS.filter(
+  (f) => f.family === 'mature_sculpted' || f.defaultBlueprint.agePresentation === 'older_adult',
+);
+
+/**
+ * Deterministically synthesizes a rich anatomical FacialBlueprint for any resident
+ * using a dedicated RNG stream (preserving all original name/role/preference RNG streams).
+ * Uses balanced foundation rotation + anatomical compatibility pools so all 84 foundations
+ * are evenly distributed across the neighbourhood with zero facial clones.
+ */
+function synthesizeFacialBlueprint(
+  seq: number,
+  isElderRole: boolean,
+  facialDetail: FacialDetailId,
+  attempt: number,
+  foundationUsageCounts?: Map<string, number>,
+): FacialBlueprint {
+  const faceRng = createMulberry32(
+    fnv1aHash(`${WORLD_POPULATION_SEED}:face_v2:${seq}:a${attempt}`),
+  );
+
+  // Pick a balanced foundation: prefer least-used eligible foundations across the 84-foundation library
+  const pool = isElderRole ? ELDER_FOUNDATIONS : NON_ELDER_FOUNDATIONS;
+  let foundation = pool[(seq * 17 + attempt * 7) % pool.length]!;
+  if (foundationUsageCounts) {
+    let minUsage = Number.POSITIVE_INFINITY;
+    for (const cand of pool) {
+      const u = foundationUsageCounts.get(cand.id) ?? 0;
+      if (u < minUsage) minUsage = u;
+    }
+    const leastUsed = pool.filter(
+      (cand) => (foundationUsageCounts.get(cand.id) ?? 0) <= minUsage,
+    );
+    if (leastUsed.length > 0) {
+      foundation = leastUsed[Math.floor(faceRng() * leastUsed.length)]!;
+    }
+  }
+
+  const eyeShape = pick(foundation.compatibleEyes, faceRng);
+  const eyeSpacing = pick(EYE_SPACING_IDS, faceRng);
+  const eyeScale = pick(EYE_SCALE_IDS, faceRng);
+  const browDesign = pick(foundation.compatibleBrows, faceRng);
+  const noseDesign = pick(foundation.compatibleNoses, faceRng);
+  const mouthDesign = pick(foundation.compatibleMouths, faceRng);
+  const earStyle = pick(foundation.compatibleEars, faceRng);
+  const cheekStructure = pick(foundation.compatibleCheeks, faceRng);
+  const agePresentation = isElderRole
+    ? faceRng() < 0.72
+      ? 'older_adult'
+      : 'mature'
+    : pick(foundation.compatibleAges, faceRng);
+
+  let distinguishingMark: DistinguishingMarkId = 'none';
+  if (facialDetail === 'detail_freckles') {
+    distinguishingMark = faceRng() < 0.55 ? 'freckles_bridge' : 'freckles_full';
+  } else if (facialDetail === 'detail_beauty_mark') {
+    distinguishingMark = pick(['mole_cheek_l', 'mole_cheek_r', 'mole_lip'] as const, faceRng);
+  } else if (facialDetail === 'detail_smile_lines') {
+    distinguishingMark = faceRng() < 0.55 ? 'dimples' : 'none';
+  } else if (faceRng() < 0.34) {
+    distinguishingMark = pick(DISTINGUISHING_MARK_IDS.slice(1), faceRng);
+  }
+
+  return {
+    foundationId: foundation.id,
+    jawContour: foundation.defaultBlueprint.jawContour,
+    cheekStructure,
+    eyeShape,
+    eyeSpacing,
+    eyeScale,
+    browDesign,
+    noseDesign,
+    mouthDesign,
+    earStyle,
+    agePresentation,
+    distinguishingMark,
+  };
+}
+
+interface ResidentUniquenessRegistries {
+  readonly visualKeys: Set<string>;
+  readonly facialStructureKeys: Set<string>;
+  readonly facialMajorKeys: Set<string>;
+  readonly foundationUsage: Map<string, number>;
+}
+
 function synthesizeResident(
   seq: number,
   tier: 'resident' | 'dynamic_arrival',
-  usedVisualKeys?: Set<string>,
+  registries?: ResidentUniquenessRegistries,
 ): CustomerDefinition {
   const id = formatResidentId(seq);
   const baseSeed = fnv1aHash(`${WORLD_POPULATION_SEED}:${id}`);
@@ -593,21 +693,67 @@ function synthesizeResident(
   const personalityId: CustomerPersonalityId = pick(role.preferredPersonalities, rng);
   const voicePool = PERSONALITY_VOICE_POOLS[personalityId];
 
-  // Guarantee unique visual distinctiveness across all 500 initial residents (and beyond)
+  // Synthesize base clothing/hair/palette appearance (preserving original RNG stream!)
   let appearance = synthesizeAppearance(rng, genderLean, isElderRole);
-  if (usedVisualKeys) {
-    let attempts = 0;
+
+  // Assign a genuinely distinct anatomical FacialBlueprint from the 84-foundation library
+  let facialBlueprint = synthesizeFacialBlueprint(
+    seq,
+    isElderRole,
+    appearance.facialDetail,
+    0,
+    registries?.foundationUsage,
+  );
+
+  if (registries) {
+    let faceAttempts = 0;
     while (
-      usedVisualKeys.has(computeVisualDistinctivenessKey(appearance)) &&
-      attempts < 24
+      (registries.facialStructureKeys.has(computeFacialStructureKey(facialBlueprint)) ||
+        registries.facialMajorKeys.has(computeFacialMajorFeaturesKey(facialBlueprint))) &&
+      faceAttempts < 64
     ) {
-      attempts += 1;
-      const retryRng = createMulberry32(
-        fnv1aHash(`${WORLD_POPULATION_SEED}:${id}:v${attempts}`),
+      faceAttempts += 1;
+      facialBlueprint = synthesizeFacialBlueprint(
+        seq,
+        isElderRole,
+        appearance.facialDetail,
+        faceAttempts,
+        registries.foundationUsage,
       );
-      appearance = synthesizeAppearance(retryRng, genderLean, isElderRole);
     }
-    usedVisualKeys.add(computeVisualDistinctivenessKey(appearance));
+
+    appearance = normalizeAppearanceConfig({
+      ...appearance,
+      facialBlueprint,
+    });
+
+    let visualAttempts = 0;
+    while (
+      registries.visualKeys.has(computeVisualDistinctivenessKey(appearance)) &&
+      visualAttempts < 24
+    ) {
+      visualAttempts += 1;
+      const retryRng = createMulberry32(
+        fnv1aHash(`${WORLD_POPULATION_SEED}:${id}:v${visualAttempts}`),
+      );
+      appearance = normalizeAppearanceConfig({
+        ...synthesizeAppearance(retryRng, genderLean, isElderRole),
+        facialBlueprint,
+      });
+    }
+
+    registries.facialStructureKeys.add(computeFacialStructureKey(facialBlueprint));
+    registries.facialMajorKeys.add(computeFacialMajorFeaturesKey(facialBlueprint));
+    registries.foundationUsage.set(
+      facialBlueprint.foundationId,
+      (registries.foundationUsage.get(facialBlueprint.foundationId) ?? 0) + 1,
+    );
+    registries.visualKeys.add(computeVisualDistinctivenessKey(appearance));
+  } else {
+    appearance = normalizeAppearanceConfig({
+      ...appearance,
+      facialBlueprint,
+    });
   }
 
   // Personality-grounded behavioral traits with natural individual variance
@@ -838,11 +984,24 @@ export function parseResidentSequenceNumber(customerId: string): number | null {
 // INSTANTIATED 500-RESIDENT PERSISTENT POPULATION + INFINITE DYNAMIC ARRIVALS
 // ============================================================================
 
-const initialVisualKeyRegistry = new Set<string>();
+const initialRegistries: ResidentUniquenessRegistries = {
+  visualKeys: new Set<string>(),
+  facialStructureKeys: new Set<string>(),
+  facialMajorKeys: new Set<string>(),
+  foundationUsage: new Map<string, number>(),
+};
+
 for (const sig of EXPANDED_SIGNATURE_CUSTOMERS) {
   if (sig.visuals.modularAppearance) {
-    initialVisualKeyRegistry.add(
+    initialRegistries.visualKeys.add(
       computeVisualDistinctivenessKey(sig.visuals.modularAppearance),
+    );
+    const bp = resolveFacialBlueprint(sig.visuals.modularAppearance, sig.id);
+    initialRegistries.facialStructureKeys.add(computeFacialStructureKey(bp));
+    initialRegistries.facialMajorKeys.add(computeFacialMajorFeaturesKey(bp));
+    initialRegistries.foundationUsage.set(
+      bp.foundationId,
+      (initialRegistries.foundationUsage.get(bp.foundationId) ?? 0) + 1,
     );
   }
 }
@@ -850,7 +1009,7 @@ for (const sig of EXPANDED_SIGNATURE_CUSTOMERS) {
 const builtInitialResidents: CustomerDefinition[] = [];
 for (let seq = 1; seq <= INITIAL_RESIDENT_COUNT; seq += 1) {
   builtInitialResidents.push(
-    synthesizeResident(seq, 'resident', initialVisualKeyRegistry),
+    synthesizeResident(seq, 'resident', initialRegistries),
   );
 }
 

@@ -6,13 +6,25 @@ import {
   CANONICAL_PORTRAIT_HEIGHT,
   CANONICAL_PORTRAIT_WIDTH,
   PORTRAIT_INK_HEX,
+  type ModularExpressionId,
 } from './art/characterArtTypes';
 import {
   MODULAR_COMPONENT_ASSETS,
   computeAppearanceSignature,
   computeVisualDistinctivenessKey,
+  normalizeAppearanceConfig,
   validateAppearanceConfig,
 } from './art/componentCatalog';
+import {
+  buildFaceAnatomyRender,
+  buildFaceAnatomySvg,
+} from './art/faceAnatomyRenderer';
+import {
+  FACE_FOUNDATIONS,
+  computeFacialMajorFeaturesKey,
+  computeFacialStructureKey,
+  resolveFacialBlueprint,
+} from './art/faceFoundations';
 import { PortraitLruCache } from './art/ModularPortraitCache';
 import {
   CANONICAL_ANCHOR_COLORS,
@@ -468,3 +480,111 @@ test('save persistence migrates legacy v4 saves seamlessly and round-trips Infin
   });
   assert.ok(isKnownCustomerId(state.activeOrder.customerId));
 });
+
+test('Task 016.6: >=80 face foundations, 536/536 unique structural facial blueprints, balanced spread & 36/36 distinct signature foundations', () => {
+  assert.ok(
+    FACE_FOUNDATIONS.length >= 80,
+    `Expected >=80 curated face foundations, got ${FACE_FOUNDATIONS.length}`,
+  );
+
+  // All 36 modular signatures must have 36 distinct Face Foundations
+  const sigFoundations = new Set<string>();
+  for (const sig of EXPANDED_SIGNATURE_CUSTOMERS) {
+    const bp = sig.visuals.modularAppearance?.facialBlueprint;
+    assert.ok(bp, `Signature ${sig.id} missing facialBlueprint`);
+    assert.ok(
+      !sigFoundations.has(bp.foundationId),
+      `Duplicate signature face foundation on ${sig.id}: ${bp.foundationId}`,
+    );
+    sigFoundations.add(bp.foundationId);
+  }
+  assert.equal(sigFoundations.size, 36);
+
+  // All 536 modular identities must have 100% unique pure facial structure keys AND major-feature keys
+  // (completely ignoring hair, clothes, glasses, hats, accessories, and skin tone)
+  const allModular = [
+    ...EXPANDED_SIGNATURE_CUSTOMERS,
+    ...INITIAL_NEIGHBOURHOOD_RESIDENTS,
+  ];
+  const structureKeys = new Set<string>();
+  const majorKeys = new Set<string>();
+  const foundationCounts = new Map<string, number>();
+
+  for (const c of allModular) {
+    const bp = c.visuals.modularAppearance?.facialBlueprint;
+    assert.ok(bp, `${c.id} missing facialBlueprint`);
+    const sk = computeFacialStructureKey(bp);
+    const mk = computeFacialMajorFeaturesKey(bp);
+    assert.ok(!structureKeys.has(sk), `Facial structure collision on ${c.id}: ${sk}`);
+    assert.ok(!majorKeys.has(mk), `Facial major-feature collision on ${c.id}: ${mk}`);
+    structureKeys.add(sk);
+    majorKeys.add(mk);
+    foundationCounts.set(bp.foundationId, (foundationCounts.get(bp.foundationId) ?? 0) + 1);
+  }
+
+  assert.equal(structureKeys.size, 536);
+  assert.equal(majorKeys.size, 536);
+  assert.equal(
+    foundationCounts.size,
+    FACE_FOUNDATIONS.length,
+    'Every curated face foundation should be actively represented in the initial neighbourhood',
+  );
+  const maxPerFoundation = Math.max(...foundationCounts.values());
+  assert.ok(
+    maxPerFoundation <= 9,
+    `No single face foundation should dominate; max observed = ${maxPerFoundation}`,
+  );
+});
+
+test('Task 016.6: all 7 expressions preserve character anatomical anchors while varying expressive SVG output', () => {
+  const expressions: readonly ModularExpressionId[] = [
+    'neutral',
+    'happy',
+    'explaining',
+    'excited',
+    'disappointed',
+    'impatient',
+    'surprised',
+  ];
+  const sampleChars = [
+    EXPANDED_SIGNATURE_CUSTOMERS[0]!,
+    EXPANDED_SIGNATURE_CUSTOMERS[1]!,
+    EXPANDED_SIGNATURE_CUSTOMERS[6]!,
+    INITIAL_NEIGHBOURHOOD_RESIDENTS[0]!,
+  ];
+
+  for (const c of sampleChars) {
+    const app = c.visuals.modularAppearance!;
+    const bp = resolveFacialBlueprint(app, c.id);
+    const baseRender = buildFaceAnatomyRender(bp, 'neutral', app.skinTone, app.hairColor);
+    const svgs = new Set<string>();
+
+    for (const expr of expressions) {
+      const r = buildFaceAnatomyRender(bp, expr, app.skinTone, app.hairColor);
+      // Underlying cranial/eye/chin anatomy stays 100% stable across every expression!
+      assert.equal(r.eyeY, baseRender.eyeY);
+      assert.equal(r.chinY, baseRender.chinY);
+      assert.equal(r.hairScaleX, baseRender.hairScaleX);
+      const svg = buildFaceAnatomySvg(bp, expr, app.skinTone, app.hairColor);
+      assert.ok(svg.startsWith('<svg ') && svg.endsWith('</svg>'));
+      svgs.add(svg);
+    }
+    assert.equal(
+      svgs.size,
+      expressions.length,
+      `All 7 expressions should produce distinct SVG geometry for ${c.id}`,
+    );
+  }
+});
+
+test('Task 016.6: legacy ModularAppearanceConfig without facialBlueprint migrates deterministically', () => {
+  const sigApp = EXPANDED_SIGNATURE_CUSTOMERS[0]!.visuals.modularAppearance!;
+  const legacyApp = { ...sigApp, facialBlueprint: undefined };
+  const normA = normalizeAppearanceConfig(legacyApp);
+  const normB = normalizeAppearanceConfig(legacyApp);
+
+  assert.ok(normA.facialBlueprint, 'Normalized legacy appearance must resolve a facialBlueprint');
+  assert.deepEqual(normA.facialBlueprint, normB.facialBlueprint);
+  assert.equal(validateAppearanceConfig(normA).valid, true);
+});
+

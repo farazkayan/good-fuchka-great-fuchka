@@ -21,6 +21,11 @@ import {
   type PaletteColorTriplet,
   type SkinToneId,
 } from './characterArtTypes';
+import {
+  FACE_FOUNDATION_BY_ID,
+  computeFacialStructureKey,
+  resolveFacialBlueprint,
+} from './faceFoundations';
 
 // ============================================================================
 // CURATED COLOR PALETTES (Warm storybook gouache tones matching existing cast)
@@ -651,6 +656,13 @@ export function validateAppearanceConfig(
     issues.push('Neck headphones clip with hijab drape or shawl');
   }
 
+  if (
+    config.facialBlueprint &&
+    !FACE_FOUNDATION_BY_ID.has(config.facialBlueprint.foundationId)
+  ) {
+    issues.push(`Unknown face foundation: ${config.facialBlueprint.foundationId}`);
+  }
+
   return { valid: issues.length === 0, issues };
 }
 
@@ -724,25 +736,33 @@ export function normalizeAppearanceConfig(
     accessory = 'none';
   }
 
-  return {
+  const normalizedBase: ModularAppearanceConfig = {
     ...raw,
     hairBack,
     headwear,
     facialHair,
     accessory,
   };
+  const resolvedFace = resolveFacialBlueprint(normalizedBase);
+
+  return {
+    ...normalizedBase,
+    facialBlueprint: resolvedFace,
+  };
 }
 
 /**
  * Stable deterministic FNV-1a signature of the full appearance config
- * used for texture cache keys and uniqueness verification.
+ * (including structural FacialBlueprint) used for texture cache keys and uniqueness checks.
  */
 export function computeAppearanceSignature(
   config: ModularAppearanceConfig,
 ): string {
+  const faceKey = computeFacialStructureKey(resolveFacialBlueprint(config));
   const canonical = [
     config.body,
     config.head,
+    faceKey,
     config.skinTone,
     config.facialDetail,
     config.brows,
@@ -767,14 +787,18 @@ export function computeAppearanceSignature(
 }
 
 /**
- * Coarse silhouette + palette distinctiveness key ensuring no two residents
+ * Coarse silhouette + facial structure + palette distinctiveness key ensuring no two residents
  * look like near-identical clones across the 500-person initial population.
  */
 export function computeVisualDistinctivenessKey(
   config: ModularAppearanceConfig,
 ): string {
+  const bp = resolveFacialBlueprint(config);
   return [
-    config.head,
+    bp.foundationId,
+    bp.eyeShape,
+    bp.noseDesign,
+    bp.mouthDesign,
     config.skinTone,
     config.hairFront,
     config.hairBack,

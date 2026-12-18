@@ -226,6 +226,129 @@ export type AccessoryId =
   | 'acc_brass_pendant'
   | 'acc_hair_clip';
 
+export type FaceFoundationId = `ff_${string}`;
+
+export type JawContourId =
+  | 'oval_balanced'
+  | 'round_soft'
+  | 'square_strong'
+  | 'angular_chiseled'
+  | 'tapered_heart'
+  | 'long_slender'
+  | 'broad_heavy'
+  | 'diamond_pointed'
+  | 'pear_full'
+  | 'sculpted_mature';
+
+export type CheekStructureId =
+  | 'soft_rounded'
+  | 'high_sculpted'
+  | 'lean_flat'
+  | 'full_apple'
+  | 'broad_warm'
+  | 'hollow_mature';
+
+export type EyeShapeId =
+  | 'almond_classic'
+  | 'wide_round'
+  | 'narrow_hooded'
+  | 'upturned_bright'
+  | 'downturned_gentle'
+  | 'deep_set_focused'
+  | 'monolid_sleek'
+  | 'heavy_lid_relaxed'
+  | 'compact_warm'
+  | 'wide_oval_open'
+  | 'angular_sharp'
+  | 'mature_kind';
+
+export type EyeSpacingId = 'close' | 'balanced' | 'wide';
+export type EyeScaleId = 'compact' | 'medium' | 'large';
+
+export type AnatomicalBrowId =
+  | 'soft_curved'
+  | 'thick_straight'
+  | 'high_arched'
+  | 'bushy_expressive'
+  | 'thin_tapered'
+  | 'sharp_angled'
+  | 'short_compact'
+  | 'long_sweeping'
+  | 'low_heavy'
+  | 'soft_mature';
+
+export type NoseDesignId =
+  | 'button_petite'
+  | 'straight_slender'
+  | 'broad_soft'
+  | 'aquiline_sculpted'
+  | 'rounded_bulb'
+  | 'long_narrow'
+  | 'upturned_retro'
+  | 'wide_flat_bridge'
+  | 'prominent_angular'
+  | 'classic_teardrop'
+  | 'hooked_character'
+  | 'compact_nub';
+
+export type MouthDesignId =
+  | 'neutral_relaxed'
+  | 'full_cupid_bow'
+  | 'wide_warm_rest'
+  | 'narrow_neat_bow'
+  | 'thin_composed'
+  | 'soft_downturn_rest'
+  | 'asym_wry_rest'
+  | 'plump_lower_lip'
+  | 'broad_defined_lips'
+  | 'gentle_closed_smile'
+  | 'pursed_thoughtful'
+  | 'soft_mature_line';
+
+export type EarStyleId =
+  | 'classic_medium'
+  | 'small_tucked'
+  | 'rounded_prominent'
+  | 'long_lobed'
+  | 'angled_neat';
+
+export type AgePresentationId =
+  | 'young_adult'
+  | 'adult'
+  | 'mature'
+  | 'older_adult';
+
+export type DistinguishingMarkId =
+  | 'none'
+  | 'freckles_bridge'
+  | 'freckles_full'
+  | 'mole_cheek_l'
+  | 'mole_cheek_r'
+  | 'mole_lip'
+  | 'dimples'
+  | 'chin_cleft'
+  | 'brow_notch'
+  | 'under_eye_charm';
+
+/**
+ * Structural facial identity blueprint independent of hairstyle, clothing,
+ * accessories, expression, or skin-tone palette.
+ */
+export interface FacialBlueprint {
+  readonly foundationId: FaceFoundationId;
+  readonly jawContour: JawContourId;
+  readonly cheekStructure: CheekStructureId;
+  readonly eyeShape: EyeShapeId;
+  readonly eyeSpacing: EyeSpacingId;
+  readonly eyeScale: EyeScaleId;
+  readonly browDesign: AnatomicalBrowId;
+  readonly noseDesign: NoseDesignId;
+  readonly mouthDesign: MouthDesignId;
+  readonly earStyle: EarStyleId;
+  readonly agePresentation: AgePresentationId;
+  readonly distinguishingMark: DistinguishingMarkId;
+}
+
 /**
  * Compact, deterministic appearance recipe for any modular signature or procedural customer.
  * Serializes cleanly for persistence and hashes to a unique texture-cache key.
@@ -246,6 +369,11 @@ export interface ModularAppearanceConfig {
   readonly headwear: HeadwearId;
   readonly accessory: AccessoryId;
   readonly accentColor: AccentPaletteId;
+  /**
+   * Task 016.6 anatomical facial identity blueprint.
+   * Optional on legacy configs so saved or legacy recipes deterministically resolve one.
+   */
+  readonly facialBlueprint?: FacialBlueprint;
 }
 
 export interface PaletteColorTriplet {

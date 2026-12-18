@@ -1,5 +1,8 @@
 import { ASSET_KEYS } from '../assets/assetManifest';
-import type { ModularAppearanceConfig } from './art/characterArtTypes';
+import type {
+  FacialBlueprint,
+  ModularAppearanceConfig,
+} from './art/characterArtTypes';
 import { normalizeAppearanceConfig } from './art/componentCatalog';
 import type {
   CustomerBehaviorTraits,
@@ -35,6 +38,50 @@ interface SignatureBlueprint {
   readonly readyLines: readonly string[];
   readonly reactions: CustomerReactionPool;
 }
+
+/**
+ * Individually curated anatomical facial blueprints for all 36 modular signature regulars.
+ * Every signature regular uses a unique Face Foundation (36/36 distinct foundations) across
+ * all 7 anatomical silhouette families, with distinct eyes, noses, mouths, brows, ears, and ages.
+ */
+const SIGNATURE_FACIAL_BLUEPRINTS: Readonly<Record<string, FacialBlueprint>> = {
+  sig_ananya: { foundationId: 'ff_02', jawContour: 'oval_balanced', cheekStructure: 'high_sculpted', eyeShape: 'wide_oval_open', eyeSpacing: 'balanced', eyeScale: 'large', browDesign: 'high_arched', noseDesign: 'classic_teardrop', mouthDesign: 'full_cupid_bow', earStyle: 'small_tucked', agePresentation: 'adult', distinguishingMark: 'mole_cheek_r' },
+  sig_farhan: { foundationId: 'ff_13', jawContour: 'square_strong', cheekStructure: 'broad_warm', eyeShape: 'narrow_hooded', eyeSpacing: 'balanced', eyeScale: 'compact', browDesign: 'thick_straight', noseDesign: 'broad_soft', mouthDesign: 'broad_defined_lips', earStyle: 'classic_medium', agePresentation: 'adult', distinguishingMark: 'none' },
+  sig_zainab: { foundationId: 'ff_49', jawContour: 'tapered_heart', cheekStructure: 'soft_rounded', eyeShape: 'upturned_bright', eyeSpacing: 'wide', eyeScale: 'large', browDesign: 'soft_curved', noseDesign: 'upturned_retro', mouthDesign: 'gentle_closed_smile', earStyle: 'small_tucked', agePresentation: 'young_adult', distinguishingMark: 'dimples' },
+  sig_harpreet: { foundationId: 'ff_62', jawContour: 'pear_full', cheekStructure: 'full_apple', eyeShape: 'compact_warm', eyeSpacing: 'wide', eyeScale: 'compact', browDesign: 'bushy_expressive', noseDesign: 'wide_flat_bridge', mouthDesign: 'wide_warm_rest', earStyle: 'rounded_prominent', agePresentation: 'mature', distinguishingMark: 'none' },
+  sig_maya: { foundationId: 'ff_25', jawContour: 'round_soft', cheekStructure: 'full_apple', eyeShape: 'wide_round', eyeSpacing: 'balanced', eyeScale: 'large', browDesign: 'soft_curved', noseDesign: 'button_petite', mouthDesign: 'plump_lower_lip', earStyle: 'rounded_prominent', agePresentation: 'young_adult', distinguishingMark: 'freckles_bridge' },
+  sig_rohan: { foundationId: 'ff_37', jawContour: 'long_slender', cheekStructure: 'lean_flat', eyeShape: 'heavy_lid_relaxed', eyeSpacing: 'balanced', eyeScale: 'medium', browDesign: 'thin_tapered', noseDesign: 'long_narrow', mouthDesign: 'asym_wry_rest', earStyle: 'angled_neat', agePresentation: 'adult', distinguishingMark: 'none' },
+  sig_shanta: { foundationId: 'ff_75', jawContour: 'sculpted_mature', cheekStructure: 'high_sculpted', eyeShape: 'mature_kind', eyeSpacing: 'balanced', eyeScale: 'medium', browDesign: 'soft_mature', noseDesign: 'straight_slender', mouthDesign: 'gentle_closed_smile', earStyle: 'long_lobed', agePresentation: 'older_adult', distinguishingMark: 'mole_cheek_l' },
+  sig_chloe: { foundationId: 'ff_51', jawContour: 'tapered_heart', cheekStructure: 'soft_rounded', eyeShape: 'wide_round', eyeSpacing: 'balanced', eyeScale: 'large', browDesign: 'high_arched', noseDesign: 'button_petite', mouthDesign: 'narrow_neat_bow', earStyle: 'small_tucked', agePresentation: 'young_adult', distinguishingMark: 'freckles_full' },
+  sig_devon: { foundationId: 'ff_14', jawContour: 'broad_heavy', cheekStructure: 'broad_warm', eyeShape: 'deep_set_focused', eyeSpacing: 'wide', eyeScale: 'compact', browDesign: 'low_heavy', noseDesign: 'prominent_angular', mouthDesign: 'thin_composed', earStyle: 'classic_medium', agePresentation: 'adult', distinguishingMark: 'chin_cleft' },
+  sig_sora: { foundationId: 'ff_04', jawContour: 'oval_balanced', cheekStructure: 'lean_flat', eyeShape: 'monolid_sleek', eyeSpacing: 'wide', eyeScale: 'medium', browDesign: 'long_sweeping', noseDesign: 'straight_slender', mouthDesign: 'neutral_relaxed', earStyle: 'angled_neat', agePresentation: 'young_adult', distinguishingMark: 'under_eye_charm' },
+  sig_arthur: { foundationId: 'ff_76', jawContour: 'long_slender', cheekStructure: 'hollow_mature', eyeShape: 'deep_set_focused', eyeSpacing: 'close', eyeScale: 'compact', browDesign: 'bushy_expressive', noseDesign: 'hooked_character', mouthDesign: 'soft_mature_line', earStyle: 'long_lobed', agePresentation: 'older_adult', distinguishingMark: 'none' },
+  sig_nia: { foundationId: 'ff_31', jawContour: 'round_soft', cheekStructure: 'full_apple', eyeShape: 'upturned_bright', eyeSpacing: 'balanced', eyeScale: 'large', browDesign: 'sharp_angled', noseDesign: 'broad_soft', mouthDesign: 'full_cupid_bow', earStyle: 'rounded_prominent', agePresentation: 'young_adult', distinguishingMark: 'dimples' },
+  sig_tariq: { foundationId: 'ff_07', jawContour: 'angular_chiseled', cheekStructure: 'high_sculpted', eyeShape: 'angular_sharp', eyeSpacing: 'balanced', eyeScale: 'medium', browDesign: 'thick_straight', noseDesign: 'aquiline_sculpted', mouthDesign: 'asym_wry_rest', earStyle: 'angled_neat', agePresentation: 'young_adult', distinguishingMark: 'brow_notch' },
+  sig_meera: { foundationId: 'ff_05', jawContour: 'oval_balanced', cheekStructure: 'soft_rounded', eyeShape: 'downturned_gentle', eyeSpacing: 'balanced', eyeScale: 'large', browDesign: 'soft_curved', noseDesign: 'classic_teardrop', mouthDesign: 'pursed_thoughtful', earStyle: 'small_tucked', agePresentation: 'young_adult', distinguishingMark: 'mole_lip' },
+  sig_oscar: { foundationId: 'ff_40', jawContour: 'angular_chiseled', cheekStructure: 'high_sculpted', eyeShape: 'narrow_hooded', eyeSpacing: 'wide', eyeScale: 'compact', browDesign: 'sharp_angled', noseDesign: 'prominent_angular', mouthDesign: 'thin_composed', earStyle: 'angled_neat', agePresentation: 'adult', distinguishingMark: 'none' },
+  sig_kabir: { foundationId: 'ff_79', jawContour: 'sculpted_mature', cheekStructure: 'broad_warm', eyeShape: 'heavy_lid_relaxed', eyeSpacing: 'wide', eyeScale: 'medium', browDesign: 'long_sweeping', noseDesign: 'rounded_bulb', mouthDesign: 'soft_mature_line', earStyle: 'long_lobed', agePresentation: 'mature', distinguishingMark: 'none' },
+  sig_fatima: { foundationId: 'ff_29', jawContour: 'round_soft', cheekStructure: 'soft_rounded', eyeShape: 'downturned_gentle', eyeSpacing: 'balanced', eyeScale: 'large', browDesign: 'soft_curved', noseDesign: 'rounded_bulb', mouthDesign: 'gentle_closed_smile', earStyle: 'classic_medium', agePresentation: 'adult', distinguishingMark: 'dimples' },
+  sig_mateo: { foundationId: 'ff_12', jawContour: 'oval_balanced', cheekStructure: 'broad_warm', eyeShape: 'almond_classic', eyeSpacing: 'balanced', eyeScale: 'medium', browDesign: 'bushy_expressive', noseDesign: 'hooked_character', mouthDesign: 'wide_warm_rest', earStyle: 'classic_medium', agePresentation: 'adult', distinguishingMark: 'chin_cleft' },
+  sig_lin: { foundationId: 'ff_52', jawContour: 'diamond_pointed', cheekStructure: 'high_sculpted', eyeShape: 'monolid_sleek', eyeSpacing: 'wide', eyeScale: 'medium', browDesign: 'thin_tapered', noseDesign: 'straight_slender', mouthDesign: 'pursed_thoughtful', earStyle: 'small_tucked', agePresentation: 'adult', distinguishingMark: 'none' },
+  sig_darius: { foundationId: 'ff_20', jawContour: 'broad_heavy', cheekStructure: 'broad_warm', eyeShape: 'heavy_lid_relaxed', eyeSpacing: 'wide', eyeScale: 'medium', browDesign: 'low_heavy', noseDesign: 'wide_flat_bridge', mouthDesign: 'broad_defined_lips', earStyle: 'rounded_prominent', agePresentation: 'mature', distinguishingMark: 'none' },
+  sig_nina: { foundationId: 'ff_03', jawContour: 'oval_balanced', cheekStructure: 'full_apple', eyeShape: 'wide_oval_open', eyeSpacing: 'wide', eyeScale: 'large', browDesign: 'high_arched', noseDesign: 'upturned_retro', mouthDesign: 'full_cupid_bow', earStyle: 'small_tucked', agePresentation: 'young_adult', distinguishingMark: 'freckles_bridge' },
+  sig_rafi: { foundationId: 'ff_09', jawContour: 'oval_balanced', cheekStructure: 'lean_flat', eyeShape: 'deep_set_focused', eyeSpacing: 'close', eyeScale: 'medium', browDesign: 'thick_straight', noseDesign: 'prominent_angular', mouthDesign: 'neutral_relaxed', earStyle: 'classic_medium', agePresentation: 'young_adult', distinguishingMark: 'none' },
+  sig_elena: { foundationId: 'ff_38', jawContour: 'long_slender', cheekStructure: 'high_sculpted', eyeShape: 'almond_classic', eyeSpacing: 'balanced', eyeScale: 'medium', browDesign: 'long_sweeping', noseDesign: 'aquiline_sculpted', mouthDesign: 'soft_downturn_rest', earStyle: 'long_lobed', agePresentation: 'mature', distinguishingMark: 'mole_cheek_r' },
+  sig_samuel: { foundationId: 'ff_61', jawContour: 'pear_full', cheekStructure: 'broad_warm', eyeShape: 'downturned_gentle', eyeSpacing: 'balanced', eyeScale: 'medium', browDesign: 'soft_mature', noseDesign: 'rounded_bulb', mouthDesign: 'wide_warm_rest', earStyle: 'rounded_prominent', agePresentation: 'mature', distinguishingMark: 'dimples' },
+  sig_tania: { foundationId: 'ff_50', jawContour: 'diamond_pointed', cheekStructure: 'high_sculpted', eyeShape: 'angular_sharp', eyeSpacing: 'wide', eyeScale: 'medium', browDesign: 'sharp_angled', noseDesign: 'classic_teardrop', mouthDesign: 'plump_lower_lip', earStyle: 'angled_neat', agePresentation: 'adult', distinguishingMark: 'mole_cheek_l' },
+  sig_victor: { foundationId: 'ff_74', jawContour: 'square_strong', cheekStructure: 'broad_warm', eyeShape: 'mature_kind', eyeSpacing: 'wide', eyeScale: 'compact', browDesign: 'bushy_expressive', noseDesign: 'broad_soft', mouthDesign: 'soft_downturn_rest', earStyle: 'long_lobed', agePresentation: 'older_adult', distinguishingMark: 'none' },
+  sig_aisha: { foundationId: 'ff_08', jawContour: 'oval_balanced', cheekStructure: 'broad_warm', eyeShape: 'wide_round', eyeSpacing: 'wide', eyeScale: 'large', browDesign: 'soft_curved', noseDesign: 'broad_soft', mouthDesign: 'broad_defined_lips', earStyle: 'classic_medium', agePresentation: 'adult', distinguishingMark: 'none' },
+  sig_bruno: { foundationId: 'ff_16', jawContour: 'square_strong', cheekStructure: 'full_apple', eyeShape: 'compact_warm', eyeSpacing: 'wide', eyeScale: 'compact', browDesign: 'bushy_expressive', noseDesign: 'rounded_bulb', mouthDesign: 'asym_wry_rest', earStyle: 'rounded_prominent', agePresentation: 'mature', distinguishingMark: 'none' },
+  sig_jiyoon: { foundationId: 'ff_53', jawContour: 'tapered_heart', cheekStructure: 'soft_rounded', eyeShape: 'monolid_sleek', eyeSpacing: 'balanced', eyeScale: 'medium', browDesign: 'short_compact', noseDesign: 'button_petite', mouthDesign: 'narrow_neat_bow', earStyle: 'small_tucked', agePresentation: 'young_adult', distinguishingMark: 'under_eye_charm' },
+  sig_omar: { foundationId: 'ff_41', jawContour: 'long_slender', cheekStructure: 'lean_flat', eyeShape: 'narrow_hooded', eyeSpacing: 'balanced', eyeScale: 'medium', browDesign: 'thick_straight', noseDesign: 'aquiline_sculpted', mouthDesign: 'thin_composed', earStyle: 'angled_neat', agePresentation: 'mature', distinguishingMark: 'none' },
+  sig_claire: { foundationId: 'ff_11', jawContour: 'oval_balanced', cheekStructure: 'lean_flat', eyeShape: 'downturned_gentle', eyeSpacing: 'balanced', eyeScale: 'medium', browDesign: 'thin_tapered', noseDesign: 'long_narrow', mouthDesign: 'neutral_relaxed', earStyle: 'small_tucked', agePresentation: 'adult', distinguishingMark: 'freckles_full' },
+  sig_dev: { foundationId: 'ff_28', jawContour: 'round_soft', cheekStructure: 'soft_rounded', eyeShape: 'compact_warm', eyeSpacing: 'close', eyeScale: 'medium', browDesign: 'short_compact', noseDesign: 'compact_nub', mouthDesign: 'wide_warm_rest', earStyle: 'classic_medium', agePresentation: 'young_adult', distinguishingMark: 'none' },
+  sig_rosa: { foundationId: 'ff_77', jawContour: 'round_soft', cheekStructure: 'full_apple', eyeShape: 'mature_kind', eyeSpacing: 'balanced', eyeScale: 'medium', browDesign: 'soft_mature', noseDesign: 'broad_soft', mouthDesign: 'gentle_closed_smile', earStyle: 'rounded_prominent', agePresentation: 'older_adult', distinguishingMark: 'dimples' },
+  sig_kofi: { foundationId: 'ff_23', jawContour: 'angular_chiseled', cheekStructure: 'high_sculpted', eyeShape: 'upturned_bright', eyeSpacing: 'wide', eyeScale: 'medium', browDesign: 'low_heavy', noseDesign: 'wide_flat_bridge', mouthDesign: 'broad_defined_lips', earStyle: 'classic_medium', agePresentation: 'adult', distinguishingMark: 'none' },
+  sig_shirin: { foundationId: 'ff_57', jawContour: 'diamond_pointed', cheekStructure: 'high_sculpted', eyeShape: 'almond_classic', eyeSpacing: 'balanced', eyeScale: 'large', browDesign: 'high_arched', noseDesign: 'aquiline_sculpted', mouthDesign: 'full_cupid_bow', earStyle: 'angled_neat', agePresentation: 'adult', distinguishingMark: 'mole_lip' },
+  sig_felix: { foundationId: 'ff_06', jawContour: 'oval_balanced', cheekStructure: 'soft_rounded', eyeShape: 'wide_round', eyeSpacing: 'close', eyeScale: 'large', browDesign: 'short_compact', noseDesign: 'upturned_retro', mouthDesign: 'asym_wry_rest', earStyle: 'rounded_prominent', agePresentation: 'young_adult', distinguishingMark: 'freckles_bridge' },
+};
 
 function buildDefaultOrderVariants(bp: SignatureBlueprint): readonly CustomerOrderVariant[] {
   const pref = bp.preferences;
@@ -75,7 +122,10 @@ function buildDefaultOrderVariants(bp: SignatureBlueprint): readonly CustomerOrd
 }
 
 function toCustomerDefinition(bp: SignatureBlueprint): CustomerDefinition {
-  const cleanAppearance = normalizeAppearanceConfig(bp.appearance);
+  const curatedFace = SIGNATURE_FACIAL_BLUEPRINTS[bp.id];
+  const cleanAppearance = normalizeAppearanceConfig(
+    curatedFace ? { ...bp.appearance, facialBlueprint: curatedFace } : bp.appearance,
+  );
   return {
     id: bp.id,
     name: bp.name,

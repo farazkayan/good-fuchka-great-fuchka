@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import type { CustomerDefinition } from '../customerTypes';
 import {
+  CANONICAL_PORTRAIT_ANCHORS,
   CANONICAL_PORTRAIT_HEIGHT,
   CANONICAL_PORTRAIT_WIDTH,
   MODULAR_LAYER_ORDER,
@@ -14,6 +15,8 @@ import {
   getModularComponentAsset,
   normalizeAppearanceConfig,
 } from './componentCatalog';
+import { drawFaceAnatomyToCanvas } from './faceAnatomyRenderer';
+import { resolveFacialBlueprint } from './faceFoundations';
 import { recolorLayerPixelsInPlace } from './paletteRecolor';
 import { PortraitLruCache, type PortraitCacheStats } from './ModularPortraitCache';
 
@@ -210,13 +213,24 @@ export class ModularPortraitRenderer {
       return false;
     }
 
-    // Collect every active layer asset and confirm core layers are loaded
-    const activeLayers: Array<{
-      readonly entry: ModularAssetEntry;
-      readonly source: CanvasImageSource;
-    }> = [];
+    const blueprint = resolveFacialBlueprint(appearance);
+    const ANATOMY_REPLACED_CATEGORIES = new Set<ModularLayerCategory>([
+      'head',
+      'facial_detail',
+      'brows',
+      'expression',
+    ]);
+
+    // Collect every active non-face PNG layer asset and confirm core layers are loaded
+    const activeLayers = new Map<
+      ModularLayerCategory,
+      { readonly entry: ModularAssetEntry; readonly source: CanvasImageSource }
+    >();
 
     for (const category of MODULAR_LAYER_ORDER) {
+      if (ANATOMY_REPLACED_CATEGORIES.has(category)) {
+        continue;
+      }
       const id = getLayerIdForCategory(appearance, category, expression);
       const entry = getModularComponentAsset(category, id);
       if (!entry) {
@@ -224,22 +238,23 @@ export class ModularPortraitRenderer {
       }
       const source = this.getLoadedLayerSource(entry);
       if (!source) {
-        // Core layers (body, outfit, head, expression, hair_front) are required for an intact portrait
         if (
           category === 'body' ||
           category === 'outfit' ||
-          category === 'head' ||
-          category === 'expression' ||
           category === 'hair_front'
         ) {
           return false;
         }
         continue;
       }
-      activeLayers.push({ entry, source });
+      activeLayers.set(category, { entry, source });
     }
 
-    if (activeLayers.length === 0) {
+    if (
+      !activeLayers.has('body') ||
+      !activeLayers.has('outfit') ||
+      !activeLayers.has('hair_front')
+    ) {
       return false;
     }
 
@@ -253,43 +268,91 @@ export class ModularPortraitRenderer {
 
     outCtx.clearRect(0, 0, CANONICAL_PORTRAIT_WIDTH, CANONICAL_PORTRAIT_HEIGHT);
 
-    for (const { entry, source } of activeLayers) {
-      if (entry.recolorMode === 'none') {
-        outCtx.drawImage(
+    const drawPngLayer = (
+      category: ModularLayerCategory,
+      scaleX = 1,
+      dyOffset = 0,
+    ): void => {
+      const layer = activeLayers.get(category);
+      if (!layer) return;
+      const { entry, source } = layer;
+
+      let drawSource: CanvasImageSource = source;
+      if (entry.recolorMode !== 'none') {
+        scratchCtx.clearRect(
+          0,
+          0,
+          CANONICAL_PORTRAIT_WIDTH,
+          CANONICAL_PORTRAIT_HEIGHT,
+        );
+        scratchCtx.drawImage(
           source,
           0,
           0,
           CANONICAL_PORTRAIT_WIDTH,
           CANONICAL_PORTRAIT_HEIGHT,
         );
-        continue;
+        const imageData = scratchCtx.getImageData(
+          0,
+          0,
+          CANONICAL_PORTRAIT_WIDTH,
+          CANONICAL_PORTRAIT_HEIGHT,
+        );
+        recolorLayerPixelsInPlace(imageData.data, entry.recolorMode, appearance);
+        scratchCtx.putImageData(imageData, 0, 0);
+        drawSource = this.scratchCanvas!;
       }
 
-      scratchCtx.clearRect(
-        0,
-        0,
-        CANONICAL_PORTRAIT_WIDTH,
-        CANONICAL_PORTRAIT_HEIGHT,
-      );
-      scratchCtx.drawImage(
-        source,
-        0,
-        0,
-        CANONICAL_PORTRAIT_WIDTH,
-        CANONICAL_PORTRAIT_HEIGHT,
-      );
+      if (Math.abs(scaleX - 1) > 0.002 || Math.abs(dyOffset) > 0.2) {
+        const cx = CANONICAL_PORTRAIT_ANCHORS.centerX;
+        outCtx.save();
+        outCtx.translate(cx, dyOffset);
+        outCtx.scale(scaleX, 1);
+        outCtx.drawImage(
+          drawSource,
+          -cx,
+          0,
+          CANONICAL_PORTRAIT_WIDTH,
+          CANONICAL_PORTRAIT_HEIGHT,
+        );
+        outCtx.restore();
+      } else {
+        outCtx.drawImage(
+          drawSource,
+          0,
+          0,
+          CANONICAL_PORTRAIT_WIDTH,
+          CANONICAL_PORTRAIT_HEIGHT,
+        );
+      }
+    };
 
-      const imageData = scratchCtx.getImageData(
-        0,
-        0,
-        CANONICAL_PORTRAIT_WIDTH,
-        CANONICAL_PORTRAIT_HEIGHT,
-      );
-      recolorLayerPixelsInPlace(imageData.data, entry.recolorMode, appearance);
-      scratchCtx.putImageData(imageData, 0, 0);
-
-      outCtx.drawImage(this.scratchCanvas, 0, 0);
+    // Pre-compute anatomy metrics via draw order: hair_back -> body -> outfit -> ANATOMICAL FACE -> facial_hair -> hair_front -> glasses -> headwear -> accessory
+    const tempFaceCanvas = document.createElement('canvas');
+    tempFaceCanvas.width = CANONICAL_PORTRAIT_WIDTH;
+    tempFaceCanvas.height = CANONICAL_PORTRAIT_HEIGHT;
+    const tempFaceCtx = tempFaceCanvas.getContext('2d');
+    if (!tempFaceCtx) {
+      return false;
     }
+    const faceMetrics = drawFaceAnatomyToCanvas(
+      tempFaceCtx,
+      blueprint,
+      expression,
+      appearance.skinTone,
+      appearance.hairColor,
+    );
+
+    const hairScaleX = faceMetrics.hairScaleX;
+    drawPngLayer('hair_back', hairScaleX, 0);
+    drawPngLayer('body', 1, 0);
+    drawPngLayer('outfit', 1, 0);
+    outCtx.drawImage(tempFaceCanvas, 0, 0);
+    drawPngLayer('facial_hair', hairScaleX, Math.round(faceMetrics.chinYOffset * 0.45));
+    drawPngLayer('hair_front', hairScaleX, 0);
+    drawPngLayer('glasses', 1, Math.round(faceMetrics.eyeYOffset));
+    drawPngLayer('headwear', hairScaleX, 0);
+    drawPngLayer('accessory', 1, 0);
 
     this.scene.textures.addCanvas(textureKey, outCanvas);
     return true;
