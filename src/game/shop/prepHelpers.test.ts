@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { HELPER_UNLOCK_PRICES } from '../day/economyConfig';
 import { getIngredientUnitCost, roundCurrency } from '../day/economy';
 import {
   applyGarnishBatch,
@@ -126,7 +127,7 @@ test('Helper purchase enforces day, ingredient, dish gates, Taka deduction, and 
   // Valid purchase deducts exact Taka and enables helper ON by default
   const bought = purchaseHelper(100, base, 'onion_helper', 2);
   assert.equal(bought.ok, true);
-  assert.equal(bought.money, roundCurrency(100 - 26));
+  assert.equal(bought.money, roundCurrency(100 - HELPER_UNLOCK_PRICES.onion_helper));
   assert.equal(isHelperOwned(bought.shopProgress, 'onion_helper'), true);
   assert.equal(isHelperEnabled(bought.shopProgress, 'onion_helper'), true);
   // Buying onion_helper must NOT enable cilantro_helper
@@ -163,7 +164,7 @@ test('Helper purchase enforces day, ingredient, dish gates, Taka deduction, and 
     ...bought.shopProgress,
     unlockedIngredients: [...bought.shopProgress.unlockedIngredients, 'boiled_egg' as const],
   };
-  const boughtEgg = purchaseHelper(100, withEgg, 'boiled_egg_helper', 4);
+  const boughtEgg = purchaseHelper(150, withEgg, 'boiled_egg_helper', 4);
   assert.equal(boughtEgg.ok, true);
   assert.equal(isHelperEnabled(boughtEgg.shopProgress, 'boiled_egg_helper'), true);
 });
@@ -214,7 +215,7 @@ test('Helper ownership and ON/OFF states persist across save/load and migrate le
   let state: RestaurantState = {
     ...createInitialRestaurantState({ initialDayPhase: 'day_end' }),
     dayNumber: 5,
-    money: 200,
+    money: 500,
     isShopOpen: true,
   };
   const toBuy: readonly HelperId[] = [

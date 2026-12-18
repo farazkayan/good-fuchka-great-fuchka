@@ -39,6 +39,7 @@ export function createInitialMyPadProgress(
       totalRevenueEarned: 0,
       totalDoiFuchkaServed: 0,
       totalDoiFuchkaPerfect: 0,
+      totalReturningOrdersServed: 0,
     },
     completedAchievementDays: {},
     claimedAchievementIds: [],
@@ -95,6 +96,8 @@ export function recordCompletedOrderInMyPad(params: {
   readonly patienceTier: PatienceTier;
   readonly dailyStats: DailyStats;
   readonly customerRecords: Readonly<Record<string, CustomerVisitRecord>>;
+  /** Optional customer visit record BEFORE this visit completed, for strictly honest review history. */
+  readonly priorVisitRecord?: CustomerVisitRecord;
   readonly shopProgress: ShopProgressState;
 }): MyPadProgressState {
   const {
@@ -104,6 +107,7 @@ export function recordCompletedOrderInMyPad(params: {
     patienceTier,
     dailyStats,
     customerRecords,
+    priorVisitRecord,
     shopProgress,
   } = params;
 
@@ -113,6 +117,7 @@ export function recordCompletedOrderInMyPad(params: {
     order,
     evaluation,
     patienceTier,
+    priorVisitRecord,
   });
 
   // Deduplicate by stable review id so save/restore never duplicates a review
@@ -141,6 +146,9 @@ export function recordCompletedOrderInMyPad(params: {
         totalDoiFuchkaPerfect:
           (base.lifetimeStats.totalDoiFuchkaPerfect ?? 0) +
           (isDoiOrder && evaluation.tier === 'perfect' ? 1 : 0),
+        totalReturningOrdersServed:
+          (base.lifetimeStats.totalReturningOrdersServed ?? 0) +
+          (order.isReturningCustomer ? 1 : 0),
       };
 
   const nextGoals = evaluateDailyGoalsProgress(base.dailyGoals, dailyStats);
@@ -197,6 +205,7 @@ export interface MyPadClaimResult {
   readonly ok: boolean;
   readonly message: string;
   readonly money: number;
+  readonly rewardAmount: number;
   readonly mypad: MyPadProgressState;
 }
 
@@ -207,13 +216,13 @@ export function claimDailyGoalReward(
 ): MyPadClaimResult {
   const target = mypad.dailyGoals.find((g) => g.id === goalId);
   if (!target) {
-    return { ok: false, message: 'Goal not found.', money, mypad };
+    return { ok: false, message: 'Goal not found.', money, rewardAmount: 0, mypad };
   }
   if (!target.completed) {
-    return { ok: false, message: 'Goal is not completed yet.', money, mypad };
+    return { ok: false, message: 'Goal is not completed yet.', money, rewardAmount: 0, mypad };
   }
   if (target.claimed) {
-    return { ok: false, message: 'Reward already claimed.', money, mypad };
+    return { ok: false, message: 'Reward already claimed.', money, rewardAmount: 0, mypad };
   }
 
   const nextMoney = roundCurrency(money + target.rewardTaka);
@@ -225,6 +234,7 @@ export function claimDailyGoalReward(
     ok: true,
     message: `Claimed ${formatTaka(target.rewardTaka)} for "${target.title}"!`,
     money: nextMoney,
+    rewardAmount: target.rewardTaka,
     mypad: {
       ...mypad,
       dailyGoals: nextGoals,
@@ -239,13 +249,14 @@ export function claimAchievementReward(
 ): MyPadClaimResult {
   const def = ACHIEVEMENT_CATALOG_BY_ID[achievementId];
   if (!def) {
-    return { ok: false, message: 'Achievement not found.', money, mypad };
+    return { ok: false, message: 'Achievement not found.', money, rewardAmount: 0, mypad };
   }
   if (mypad.completedAchievementDays[achievementId] === undefined) {
     return {
       ok: false,
       message: 'Achievement is not completed yet.',
       money,
+      rewardAmount: 0,
       mypad,
     };
   }
@@ -254,6 +265,7 @@ export function claimAchievementReward(
       ok: false,
       message: 'Achievement reward already claimed.',
       money,
+      rewardAmount: 0,
       mypad,
     };
   }
@@ -263,6 +275,7 @@ export function claimAchievementReward(
     ok: true,
     message: `Claimed ${formatTaka(def.rewardTaka)} for "${def.title}"!`,
     money: nextMoney,
+    rewardAmount: def.rewardTaka,
     mypad: {
       ...mypad,
       claimedAchievementIds: [...mypad.claimedAchievementIds, achievementId],
@@ -383,6 +396,11 @@ export function sanitizeMyPadProgress(
       typeof rawLife?.totalDoiFuchkaPerfect === 'number' &&
       Number.isFinite(rawLife.totalDoiFuchkaPerfect)
         ? Math.max(0, Math.floor(rawLife.totalDoiFuchkaPerfect))
+        : 0,
+    totalReturningOrdersServed:
+      typeof rawLife?.totalReturningOrdersServed === 'number' &&
+      Number.isFinite(rawLife.totalReturningOrdersServed)
+        ? Math.max(0, Math.floor(rawLife.totalReturningOrdersServed))
         : 0,
   };
 

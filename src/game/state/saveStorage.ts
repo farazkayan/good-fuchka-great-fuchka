@@ -370,6 +370,32 @@ function sanitizeCustomerRecords(
       typeof rec.lastOrderSummary === 'string'
         ? rec.lastOrderSummary.slice(0, 140)
         : undefined;
+    const lastDish =
+      rec.lastDish === 'classic_fuchka' || rec.lastDish === 'doi_fuchka'
+        ? rec.lastDish
+        : undefined;
+    const lastRecipeId =
+      typeof rec.lastRecipeId === 'string' && rec.lastRecipeId.length > 0
+        ? (rec.lastRecipeId.slice(0, 48) as CustomerVisitRecord['lastRecipeId'])
+        : undefined;
+    const lastSpiceLevel =
+      rec.lastSpiceLevel === 'mild' ||
+      rec.lastSpiceLevel === 'medium' ||
+      rec.lastSpiceLevel === 'spicy'
+        ? rec.lastSpiceLevel
+        : undefined;
+    const doiVisitsCount =
+      typeof rec.doiVisitsCount === 'number' &&
+      Number.isFinite(rec.doiVisitsCount) &&
+      rec.doiVisitsCount > 0
+        ? Math.floor(rec.doiVisitsCount)
+        : undefined;
+    const classicVisitsCount =
+      typeof rec.classicVisitsCount === 'number' &&
+      Number.isFinite(rec.classicVisitsCount) &&
+      rec.classicVisitsCount > 0
+        ? Math.floor(rec.classicVisitsCount)
+        : undefined;
 
     clean[key] = {
       customerId: typeof rec.customerId === 'string' ? rec.customerId : key,
@@ -379,6 +405,11 @@ function sanitizeCustomerRecords(
       lastVisitDay,
       ...(totalAccuracySum !== undefined ? { totalAccuracySum } : {}),
       ...(lastOrderSummary !== undefined ? { lastOrderSummary } : {}),
+      ...(lastDish !== undefined ? { lastDish } : {}),
+      ...(lastRecipeId !== undefined ? { lastRecipeId } : {}),
+      ...(lastSpiceLevel !== undefined ? { lastSpiceLevel } : {}),
+      ...(doiVisitsCount !== undefined ? { doiVisitsCount } : {}),
+      ...(classicVisitsCount !== undefined ? { classicVisitsCount } : {}),
     };
   }
   return clean;

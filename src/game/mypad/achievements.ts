@@ -1,5 +1,6 @@
 import type { CustomerVisitRecord } from '../customers/customerTypes';
 import { roundCurrency } from '../day/economy';
+import { ACHIEVEMENT_REWARDS } from '../day/economyConfig';
 import type { ShopProgressState } from '../shop/shopTypes';
 import type {
   AchievementCategoryId,
@@ -27,7 +28,7 @@ export const ACHIEVEMENT_CATALOG: readonly AchievementDefinition[] = [
     description: 'Complete your first full business day at the fuchka cafe.',
     metric: 'days_completed',
     target: 1,
-    rewardTaka: 6,
+    rewardTaka: ACHIEVEMENT_REWARDS.ach_first_shift ?? 8,
     badgeColor: 0xe5a638,
   },
   {
@@ -37,7 +38,7 @@ export const ACHIEVEMENT_CATALOG: readonly AchievementDefinition[] = [
     description: 'Complete 5 business days serving the local community.',
     metric: 'days_completed',
     target: 5,
-    rewardTaka: 14,
+    rewardTaka: ACHIEVEMENT_REWARDS.ach_5_days ?? 18,
     badgeColor: 0xd97d34,
   },
   {
@@ -47,7 +48,7 @@ export const ACHIEVEMENT_CATALOG: readonly AchievementDefinition[] = [
     description: 'Complete 10 business days of warm fuchka service.',
     metric: 'days_completed',
     target: 10,
-    rewardTaka: 24,
+    rewardTaka: ACHIEVEMENT_REWARDS.ach_10_days ?? 35,
     badgeColor: 0xc95a42,
   },
 
@@ -59,7 +60,7 @@ export const ACHIEVEMENT_CATALOG: readonly AchievementDefinition[] = [
     description: 'Meet 4 different neighborhood regulars at your counter.',
     metric: 'customers_met',
     target: 4,
-    rewardTaka: 6,
+    rewardTaka: ACHIEVEMENT_REWARDS.ach_meet_4 ?? 8,
     badgeColor: 0x5c9b72,
   },
   {
@@ -69,7 +70,7 @@ export const ACHIEVEMENT_CATALOG: readonly AchievementDefinition[] = [
     description: 'Welcome 8 distinct neighborhood customers to your shop.',
     metric: 'customers_met',
     target: 8,
-    rewardTaka: 12,
+    rewardTaka: ACHIEVEMENT_REWARDS.ach_meet_8 ?? 16,
     badgeColor: 0x2f7c58,
   },
   {
@@ -79,8 +80,18 @@ export const ACHIEVEMENT_CATALOG: readonly AchievementDefinition[] = [
     description: 'Earn ৳25.00 in cumulative customer tips.',
     metric: 'total_tips_earned',
     target: 25,
-    rewardTaka: 12,
+    rewardTaka: ACHIEVEMENT_REWARDS.ach_tips_25 ?? 15,
     badgeColor: 0x4f8c9a,
+  },
+  {
+    id: 'ach_regulars_10',
+    category: 'service',
+    title: 'Neighbourhood Regulars',
+    description: 'Welcome returning neighbours back for 10 repeat visits.',
+    metric: 'total_returning_orders',
+    target: 10,
+    rewardTaka: ACHIEVEMENT_REWARDS.ach_regulars_10 ?? 14,
+    badgeColor: 0x3b846b,
   },
 
   // Fuchka Craft
@@ -91,7 +102,7 @@ export const ACHIEVEMENT_CATALOG: readonly AchievementDefinition[] = [
     description: 'Complete 10 customer fuchka orders.',
     metric: 'total_orders_completed',
     target: 10,
-    rewardTaka: 8,
+    rewardTaka: ACHIEVEMENT_REWARDS.ach_orders_10 ?? 10,
     badgeColor: 0xd98a32,
   },
   {
@@ -101,7 +112,7 @@ export const ACHIEVEMENT_CATALOG: readonly AchievementDefinition[] = [
     description: 'Deliver 5 perfect fuchka plates with zero mistakes.',
     metric: 'total_perfect_orders',
     target: 5,
-    rewardTaka: 10,
+    rewardTaka: ACHIEVEMENT_REWARDS.ach_perfect_5 ?? 12,
     badgeColor: 0xe5a638,
   },
   {
@@ -111,7 +122,7 @@ export const ACHIEVEMENT_CATALOG: readonly AchievementDefinition[] = [
     description: 'Deliver 20 perfect fuchka plates across your career.',
     metric: 'total_perfect_orders',
     target: 20,
-    rewardTaka: 22,
+    rewardTaka: ACHIEVEMENT_REWARDS.ach_perfect_20 ?? 28,
     badgeColor: 0xc26e28,
   },
   {
@@ -121,7 +132,7 @@ export const ACHIEVEMENT_CATALOG: readonly AchievementDefinition[] = [
     description: 'Serve your very first platter of chilled Bengali Doi Fuchka.',
     metric: 'total_doi_fuchka_served',
     target: 1,
-    rewardTaka: 8,
+    rewardTaka: ACHIEVEMENT_REWARDS.ach_doi_first ?? 12,
     badgeColor: 0xde8d63,
   },
   {
@@ -131,7 +142,7 @@ export const ACHIEVEMENT_CATALOG: readonly AchievementDefinition[] = [
     description: 'Deliver 5 perfect Doi Fuchka platters with balanced doi & chutney.',
     metric: 'total_doi_fuchka_perfect',
     target: 5,
-    rewardTaka: 16,
+    rewardTaka: ACHIEVEMENT_REWARDS.ach_doi_perfect_5 ?? 22,
     badgeColor: 0xd9843b,
   },
 
@@ -143,7 +154,7 @@ export const ACHIEVEMENT_CATALOG: readonly AchievementDefinition[] = [
     description: 'Earn ৳100.00 in cumulative fuchka sales revenue.',
     metric: 'total_revenue_earned',
     target: 100,
-    rewardTaka: 12,
+    rewardTaka: ACHIEVEMENT_REWARDS.ach_revenue_100 ?? 14,
     badgeColor: 0x62964a,
   },
   {
@@ -153,7 +164,7 @@ export const ACHIEVEMENT_CATALOG: readonly AchievementDefinition[] = [
     description: 'Install 3 total restaurant upgrade levels.',
     metric: 'upgrades_installed',
     target: 3,
-    rewardTaka: 14,
+    rewardTaka: ACHIEVEMENT_REWARDS.ach_upgrade_3 ?? 18,
     badgeColor: 0x547082,
   },
   {
@@ -163,7 +174,7 @@ export const ACHIEVEMENT_CATALOG: readonly AchievementDefinition[] = [
     description: 'Own 8 restaurant decorations (including starting defaults).',
     metric: 'decorations_owned',
     target: 8,
-    rewardTaka: 14,
+    rewardTaka: ACHIEVEMENT_REWARDS.ach_decor_8 ?? 20,
     badgeColor: 0x9b5a72,
   },
   {
@@ -173,7 +184,7 @@ export const ACHIEVEMENT_CATALOG: readonly AchievementDefinition[] = [
     description: 'Serve 15 platters of Doi Fuchka to delighted neighborhood regulars.',
     metric: 'total_doi_fuchka_served',
     target: 15,
-    rewardTaka: 20,
+    rewardTaka: ACHIEVEMENT_REWARDS.ach_doi_served_15 ?? 26,
     badgeColor: 0xb85e46,
   },
 ];
@@ -231,5 +242,7 @@ export function readAchievementMetric(
       return ctx.lifetimeStats.totalDoiFuchkaServed ?? 0;
     case 'total_doi_fuchka_perfect':
       return ctx.lifetimeStats.totalDoiFuchkaPerfect ?? 0;
+    case 'total_returning_orders':
+      return ctx.lifetimeStats.totalReturningOrdersServed ?? 0;
   }
 }

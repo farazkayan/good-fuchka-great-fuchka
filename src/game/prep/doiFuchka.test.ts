@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { MENU_PRICING_CONFIG } from '../day/economyConfig';
 import {
   generateCustomerOrder,
   generateOrderSpecForCustomer,
@@ -136,10 +137,10 @@ test('Doi Fuchka dish unlock gating, bundled Tamarind Chutney, and staged Day 6�
   assert.equal(tooPoor.ok, false);
   assert.equal(tooPoor.reason, 'insufficient_funds');
 
-  // Day 6: Buying Sweet Doi (৳42) unlocks Doi Fuchka AND auto-bundles tamarind_chutney!
-  const unlockDoi = purchaseIngredient(100, initial, 'sweet_yogurt', 6);
+  // Day 6: Buying Sweet Doi unlocks Doi Fuchka AND auto-bundles tamarind_chutney!
+  const unlockDoi = purchaseIngredient(150, initial, 'sweet_yogurt', 6);
   assert.equal(unlockDoi.ok, true);
-  assert.equal(unlockDoi.money, 100 - INGREDIENT_CATALOG_BY_ID.sweet_yogurt.unlockCost);
+  assert.equal(unlockDoi.money, 150 - INGREDIENT_CATALOG_BY_ID.sweet_yogurt.unlockCost);
   assert.equal(isDoiFuchkaUnlocked(unlockDoi.shopProgress.unlockedIngredients), true);
   assert.ok(unlockDoi.shopProgress.unlockedIngredients.includes('sweet_yogurt'));
   assert.ok(unlockDoi.shopProgress.unlockedIngredients.includes('tamarind_chutney'));
@@ -354,8 +355,16 @@ test('Doi Fuchka strict order evaluation scores perfect, partial, unrequested to
   );
   assert.equal(perfectEval.tier, 'perfect');
   assert.equal(perfectEval.accuracyPercent, 100);
-  // Base 5pc Doi Fuchka (৳10.50) + Crunchy Sev bonus (৳1.60) = ৳12.10 sales
-  assert.equal(perfectEval.salesAmount, 12.1);
+  // Base 5pc Doi Fuchka + Crunchy Sev bonus from MENU_PRICING_CONFIG
+  assert.equal(
+    perfectEval.salesAmount,
+    Number(
+      (
+        MENU_PRICING_CONFIG.doiBaseByPieces[5] +
+        MENU_PRICING_CONFIG.specialtyAddonBonuses.sev_bhujia
+      ).toFixed(2),
+    ),
+  );
   assert.ok(perfectEval.tipAmount > 0);
   assert.equal(resolveRecipeForOrderSpec(crunchyDoiSpec).id, 'crunchy_doi_fuchka');
 

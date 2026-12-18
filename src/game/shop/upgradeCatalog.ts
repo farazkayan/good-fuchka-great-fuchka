@@ -1,4 +1,8 @@
 import { ASSET_KEYS } from '../assets/assetManifest';
+import {
+  UPGRADE_MODIFIER_TABLES,
+  UPGRADE_TIER_PRICES,
+} from '../day/economyConfig';
 import type {
   DerivedUpgradeModifiers,
   EquipmentConditionEntry,
@@ -16,9 +20,21 @@ export const UPGRADE_CATALOG: readonly UpgradeDefinition[] = [
     iconKey: ASSET_KEYS.SHOP_UPGRADE_HOURS,
     accentColor: 0xe6a13a,
     levels: [
-      { level: 1, cost: 18, effectLabel: 'Open until 10:00 PM (+1 hr)' },
-      { level: 2, cost: 32, effectLabel: 'Open until 11:00 PM (+2 hrs)' },
-      { level: 3, cost: 50, effectLabel: 'Open until 12:00 AM (+3 hrs)' },
+      {
+        level: 1,
+        cost: UPGRADE_TIER_PRICES.extended_hours[0]!,
+        effectLabel: 'Open until 10:00 PM (+1 hr)',
+      },
+      {
+        level: 2,
+        cost: UPGRADE_TIER_PRICES.extended_hours[1]!,
+        effectLabel: 'Open until 11:00 PM (+2 hrs)',
+      },
+      {
+        level: 3,
+        cost: UPGRADE_TIER_PRICES.extended_hours[2]!,
+        effectLabel: 'Open until 12:00 AM (+3 hrs)',
+      },
     ],
   },
   {
@@ -29,9 +45,21 @@ export const UPGRADE_CATALOG: readonly UpgradeDefinition[] = [
     iconKey: ASSET_KEYS.SHOP_UPGRADE_SERVICE,
     accentColor: 0xe06b4f,
     levels: [
-      { level: 1, cost: 16, effectLabel: '12% slower patience decay' },
-      { level: 2, cost: 28, effectLabel: '22% slower patience decay' },
-      { level: 3, cost: 44, effectLabel: '32% slower patience decay' },
+      {
+        level: 1,
+        cost: UPGRADE_TIER_PRICES.customer_service[0]!,
+        effectLabel: '10% slower patience decay',
+      },
+      {
+        level: 2,
+        cost: UPGRADE_TIER_PRICES.customer_service[1]!,
+        effectLabel: '19% slower patience decay',
+      },
+      {
+        level: 3,
+        cost: UPGRADE_TIER_PRICES.customer_service[2]!,
+        effectLabel: '28% slower patience decay',
+      },
     ],
   },
   {
@@ -42,9 +70,21 @@ export const UPGRADE_CATALOG: readonly UpgradeDefinition[] = [
     iconKey: ASSET_KEYS.SHOP_UPGRADE_STORAGE,
     accentColor: 0x5c9b72,
     levels: [
-      { level: 1, cost: 15, effectLabel: '12% lower ingredient cost' },
-      { level: 2, cost: 28, effectLabel: '22% lower ingredient cost' },
-      { level: 3, cost: 42, effectLabel: '32% lower ingredient cost' },
+      {
+        level: 1,
+        cost: UPGRADE_TIER_PRICES.ingredient_storage[0]!,
+        effectLabel: '8% lower ingredient cost',
+      },
+      {
+        level: 2,
+        cost: UPGRADE_TIER_PRICES.ingredient_storage[1]!,
+        effectLabel: '15% lower ingredient cost',
+      },
+      {
+        level: 3,
+        cost: UPGRADE_TIER_PRICES.ingredient_storage[2]!,
+        effectLabel: '22% lower ingredient cost',
+      },
     ],
   },
   {
@@ -55,8 +95,16 @@ export const UPGRADE_CATALOG: readonly UpgradeDefinition[] = [
     iconKey: ASSET_KEYS.SHOP_UPGRADE_PREP,
     accentColor: 0xd58a3b,
     levels: [
-      { level: 1, cost: 20, effectLabel: 'Wider snap zone & 16% faster prep motion' },
-      { level: 2, cost: 36, effectLabel: 'Master snap zone & 28% faster prep motion' },
+      {
+        level: 1,
+        cost: UPGRADE_TIER_PRICES.prep_station[0]!,
+        effectLabel: 'Wider snap zone & 14% faster prep motion',
+      },
+      {
+        level: 2,
+        cost: UPGRADE_TIER_PRICES.prep_station[1]!,
+        effectLabel: 'Master snap zone & 25% faster prep motion',
+      },
     ],
   },
   {
@@ -67,8 +115,16 @@ export const UPGRADE_CATALOG: readonly UpgradeDefinition[] = [
     iconKey: ASSET_KEYS.SHOP_UPGRADE_SERVING_COUNTER,
     accentColor: 0xc97b3e,
     levels: [
-      { level: 1, cost: 18, effectLabel: '+10% tips & wider handoff zone' },
-      { level: 2, cost: 34, effectLabel: '+20% tips & effortless handoff' },
+      {
+        level: 1,
+        cost: UPGRADE_TIER_PRICES.serving_counter[0]!,
+        effectLabel: '+8% tips & wider handoff zone',
+      },
+      {
+        level: 2,
+        cost: UPGRADE_TIER_PRICES.serving_counter[1]!,
+        effectLabel: '+15% tips & effortless handoff',
+      },
     ],
   },
   {
@@ -84,8 +140,16 @@ export const UPGRADE_CATALOG: readonly UpgradeDefinition[] = [
       label: 'Unlocks on Day 2',
     },
     levels: [
-      { level: 1, cost: 20, effectLabel: 'Faster arrivals & more foodie visits' },
-      { level: 2, cost: 35, effectLabel: 'Bustling queue & top foodie crowd' },
+      {
+        level: 1,
+        cost: UPGRADE_TIER_PRICES.customer_capacity[0]!,
+        effectLabel: 'Faster arrivals & more foodie visits',
+      },
+      {
+        level: 2,
+        cost: UPGRADE_TIER_PRICES.customer_capacity[1]!,
+        effectLabel: 'Bustling queue & top foodie crowd',
+      },
     ],
   },
   {
@@ -101,8 +165,16 @@ export const UPGRADE_CATALOG: readonly UpgradeDefinition[] = [
       label: 'Unlocks on Day 3',
     },
     levels: [
-      { level: 1, cost: 22, effectLabel: '+৳0.50 plate craft bonus & -15% filling cost' },
-      { level: 2, cost: 38, effectLabel: '+৳1.00 plate craft bonus & -25% filling cost' },
+      {
+        level: 1,
+        cost: UPGRADE_TIER_PRICES.filling_dispenser[0]!,
+        effectLabel: '+৳0.30 plate craft bonus & -10% filling cost',
+      },
+      {
+        level: 2,
+        cost: UPGRADE_TIER_PRICES.filling_dispenser[1]!,
+        effectLabel: '+৳0.60 plate craft bonus & -18% filling cost',
+      },
     ],
   },
 ];
@@ -158,47 +230,60 @@ export function computeUpgradeModifiers(
   const prepWorn = (equipment?.prep_station_unit?.condition ?? 100) < 50;
   const counterWorn = (equipment?.serving_counter_unit?.condition ?? 100) < 50;
 
-  const patienceTable = [1.0, 0.88, 0.78, 0.68];
-  const storageTable = [1.0, 0.88, 0.78, 0.68];
-  const scoopCostTable = [1.0, 0.85, 0.75];
-  const scoopBonusTable = [0, 0.5, 1.0];
-  const prepRadiusTable = [74, 92, 108];
-  const prepSpeedTable = [1.0, 0.84, 0.72];
-  const counterTipTable = [0, 0.1, 0.2];
-  const counterZoneTable = [0, 34, 64];
-  const turnaroundTable = [1.0, 0.82, 0.68];
-  const foodieBonusTable = [0, 0.18, 0.35];
-
   const pick = (table: readonly number[], level: number, fallback: number): number =>
     table[Math.min(level, table.length - 1)] ?? fallback;
 
-  const baseStorageMult = pick(storageTable, storageLvl, 1.0);
+  const baseStorageMult = pick(
+    UPGRADE_MODIFIER_TABLES.ingredientStorageCost,
+    storageLvl,
+    1.0,
+  );
   const ingredientCostMultiplier = coolerWorn
     ? Math.round(baseStorageMult * 1.15 * 100) / 100
     : baseStorageMult;
 
-  const basePrepRadius = pick(prepRadiusTable, prepLvl, 74);
+  const basePrepRadius = pick(UPGRADE_MODIFIER_TABLES.prepSnapRadiusPx, prepLvl, 74);
   const prepSnapRadiusPx = prepWorn ? Math.max(58, basePrepRadius - 14) : basePrepRadius;
 
-  const basePrepSpeed = pick(prepSpeedTable, prepLvl, 1.0);
+  const basePrepSpeed = pick(UPGRADE_MODIFIER_TABLES.prepSpeedMultiplier, prepLvl, 1.0);
   const prepSpeedMultiplier = prepWorn
     ? Math.round(basePrepSpeed * 1.12 * 100) / 100
     : basePrepSpeed;
 
-  const baseTipBonus = pick(counterTipTable, counterLvl, 0);
+  const baseTipBonus = pick(UPGRADE_MODIFIER_TABLES.servingCounterTipBonus, counterLvl, 0);
   const tipBonusRatio = counterWorn ? baseTipBonus - 0.1 : baseTipBonus;
 
   return {
-    extraShiftMinutes: hoursLvl * 60,
-    patienceDecayMultiplier: pick(patienceTable, serviceLvl, 1.0),
+    extraShiftMinutes: hoursLvl * UPGRADE_MODIFIER_TABLES.extraShiftMinutesPerLevel,
+    patienceDecayMultiplier: pick(
+      UPGRADE_MODIFIER_TABLES.patienceDecay,
+      serviceLvl,
+      1.0,
+    ),
     ingredientCostMultiplier,
-    fillingCostMultiplier: pick(scoopCostTable, scoopLvl, 1.0),
-    fillingBonusPerPlate: pick(scoopBonusTable, scoopLvl, 0),
+    fillingCostMultiplier: pick(
+      UPGRADE_MODIFIER_TABLES.fillingScoopCost,
+      scoopLvl,
+      1.0,
+    ),
+    fillingBonusPerPlate: pick(
+      UPGRADE_MODIFIER_TABLES.fillingScoopCraftBonus,
+      scoopLvl,
+      0,
+    ),
     prepSnapRadiusPx,
     prepSpeedMultiplier,
-    counterHandoffBonusPx: pick(counterZoneTable, counterLvl, 0),
+    counterHandoffBonusPx: pick(
+      UPGRADE_MODIFIER_TABLES.servingCounterHandoffPx,
+      counterLvl,
+      0,
+    ),
     tipBonusRatio,
-    doorwayTurnaroundMultiplier: pick(turnaroundTable, capacityLvl, 1.0),
-    foodieSpawnBonus: pick(foodieBonusTable, capacityLvl, 0),
+    doorwayTurnaroundMultiplier: pick(
+      UPGRADE_MODIFIER_TABLES.doorwayTurnaround,
+      capacityLvl,
+      1.0,
+    ),
+    foodieSpawnBonus: pick(UPGRADE_MODIFIER_TABLES.foodieSpawnBonus, capacityLvl, 0),
   };
 }

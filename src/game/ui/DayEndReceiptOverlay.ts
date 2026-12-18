@@ -53,6 +53,7 @@ export class DayEndReceiptOverlay {
   private readonly activitySatisfactionText: Phaser.GameObjects.Text;
   private readonly salesValueText: Phaser.GameObjects.Text;
   private readonly tipsValueText: Phaser.GameObjects.Text;
+  private readonly rewardsNoteText: Phaser.GameObjects.Text;
   private readonly refundsValueText: Phaser.GameObjects.Text;
   private readonly suppliesValueText: Phaser.GameObjects.Text;
   private readonly gardenSavingsNoteText: Phaser.GameObjects.Text;
@@ -259,28 +260,39 @@ export class DayEndReceiptOverlay {
       .text(leftX, row1Y, 'Sales', rowStyleLabel)
       .setOrigin(0, 0.5);
     this.salesValueText = scene.add
-      .text(rightX, row1Y, '$0.00', { ...rowStyleValue, color: INCOME_GREEN })
+      .text(rightX, row1Y, '৳0.00', { ...rowStyleValue, color: INCOME_GREEN })
       .setOrigin(1, 0.5);
 
     const tipsLabel = scene.add
       .text(leftX, row2Y, 'Tips', rowStyleLabel)
       .setOrigin(0, 0.5);
     this.tipsValueText = scene.add
-      .text(rightX, row2Y, '$0.00', { ...rowStyleValue, color: INCOME_GREEN })
+      .text(rightX, row2Y, '৳0.00', { ...rowStyleValue, color: INCOME_GREEN })
       .setOrigin(1, 0.5);
+
+    this.rewardsNoteText = scene.add
+      .text(leftX, row2Y + 21, '', {
+        fontFamily: FONTS.UI,
+        fontSize: '12.5px',
+        fontStyle: 'bold',
+        color: INCOME_GREEN,
+        resolution: TEXT_RESOLUTION,
+      })
+      .setOrigin(0, 0.5)
+      .setVisible(false);
 
     const refundsLabel = scene.add
       .text(leftX, row3Y, 'Refunds', rowStyleLabel)
       .setOrigin(0, 0.5);
     this.refundsValueText = scene.add
-      .text(rightX, row3Y, '$0.00', { ...rowStyleValue, color: COLORS.PLUM_INK_HEX })
+      .text(rightX, row3Y, '৳0.00', { ...rowStyleValue, color: COLORS.PLUM_INK_HEX })
       .setOrigin(1, 0.5);
 
     const suppliesLabel = scene.add
       .text(leftX, row4Y - 3, 'Ingredient Costs', rowStyleLabel)
       .setOrigin(0, 0.5);
     this.suppliesValueText = scene.add
-      .text(rightX, row4Y - 3, '$0.00', { ...rowStyleValue, color: EXPENSE_RED })
+      .text(rightX, row4Y - 3, '৳0.00', { ...rowStyleValue, color: EXPENSE_RED })
       .setOrigin(1, 0.5);
 
     this.gardenSavingsNoteText = scene.add
@@ -298,7 +310,7 @@ export class DayEndReceiptOverlay {
       .text(leftX, row5Y + 4, 'Daily Rent', rowStyleLabel)
       .setOrigin(0, 0.5);
     this.rentValueText = scene.add
-      .text(rightX, row5Y + 4, '-$5.00', { ...rowStyleValue, color: EXPENSE_RED })
+      .text(rightX, row5Y + 4, '-৳5.00', { ...rowStyleValue, color: EXPENSE_RED })
       .setOrigin(1, 0.5);
 
     // Perforated dashed divider line matching GPGP receipt
@@ -318,7 +330,7 @@ export class DayEndReceiptOverlay {
       .setOrigin(0, 0.5);
 
     this.netProfitValueText = scene.add
-      .text(rightX, profitY, '+$0.00', {
+      .text(rightX, profitY, '+৳0.00', {
         fontFamily: FONTS.TITLE,
         fontSize: '29px',
         fontStyle: 'bold',
@@ -334,7 +346,7 @@ export class DayEndReceiptOverlay {
       .setAngle(-8);
 
     this.endingBalanceText = scene.add
-      .text(0, topY + 492, 'Ending Register Balance: $25.00', {
+      .text(0, topY + 492, 'Ending Register Balance: ৳25.00', {
         fontFamily: FONTS.UI,
         fontSize: '14.5px',
         fontStyle: '700',
@@ -359,6 +371,7 @@ export class DayEndReceiptOverlay {
       this.salesValueText,
       tipsLabel,
       this.tipsValueText,
+      this.rewardsNoteText,
       refundsLabel,
       this.refundsValueText,
       suppliesLabel,
@@ -449,6 +462,13 @@ export class DayEndReceiptOverlay {
     this.tipsValueText.setText(
       formatSignedCurrency(summary.tipsTotal, summary.tipsTotal > 0),
     );
+    if (summary.rewardsTotal > 0) {
+      this.rewardsNoteText
+        .setText(`★ Goals & Milestones Claimed: ${formatTaka(summary.rewardsTotal, true)}`)
+        .setVisible(true);
+    } else {
+      this.rewardsNoteText.setVisible(false);
+    }
 
     this.refundsValueText.setText(formatExpenseCurrency(summary.refundsTotal));
     this.refundsValueText.setColor(

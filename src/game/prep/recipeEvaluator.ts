@@ -1,11 +1,19 @@
 import { getPlateDishType, type PlateState } from './prepState';
 import type { FuchkaOrderSpec, SpicePreference } from './recipes';
 import { resolveRecipeForOrderSpec } from './recipeCatalog';
-import { INGREDIENT_CATALOG_BY_ID } from '../shop/ingredientCatalog';
+import {
+  calculateOrderMenuPrice,
+  calculateOrderTip,
+  inspectDeliveredMenuAddons,
+  roundTaka,
+} from '../day/economyConfig';
 import { getCustomerById } from '../customers/customerRoster';
 import { getPersonalityProfile } from '../customers/customerPersonalities';
-import type { PatienceTier } from '../patience/patienceConfig';
-import { calculatePatienceAdjustedTip } from '../patience/patienceEngine';
+import type { CustomerVisitRecord } from '../customers/customerTypes';
+import {
+  PATIENCE_TIP_MULTIPLIERS,
+  type PatienceTier,
+} from '../patience/patienceConfig';
 import { getPatienceAdjustedReactionDialogue } from '../patience/patienceReactions';
 
 export type OrderEvaluationTier = 'perfect' | 'good' | 'needs_work';
@@ -62,7 +70,7 @@ function expectedChiliLevel(spice: SpicePreference): 0 | 1 | 2 {
 }
 
 function roundCurrency(value: number): number {
-  return Math.round(value * 100) / 100;
+  return roundTaka(value);
 }
 
 export interface EvaluationShopModifiers {
@@ -84,6 +92,7 @@ export function evaluateFuchkaPlate(
   customerId?: string,
   patienceTier: PatienceTier = 'happy',
   shopModifiers?: EvaluationShopModifiers,
+  visitRecord?: CustomerVisitRecord,
 ): OrderEvaluationResult {
   const issues: string[] = [];
   let passedChecks = 0;
@@ -414,41 +423,16 @@ export function evaluateFuchkaPlate(
   const hasDishMismatch = plate.hasPlate && plateDish !== spec.dish;
   const rawAccuracy = Math.round((passedChecks / totalChecks) * 100);
   const accuracyPercent = hasDishMismatch ? Math.min(25, rawAccuracy) : rawAccuracy;
-  const seasoningBonus =
-    (spec.includeBhajaMasala ? INGREDIENT_CATALOG_BY_ID.bhaja_masala.menuBonus : 0) +
-    (spec.includeBlackSalt ? INGREDIENT_CATALOG_BY_ID.black_salt.menuBonus : 0) +
-    (spec.includeEgg ? INGREDIENT_CATALOG_BY_ID.boiled_egg.menuBonus : 0) +
-    (spec.includeMustardOil ? INGREDIENT_CATALOG_BY_ID.mustard_oil.menuBonus : 0) +
-    (spec.includeLime ? INGREDIENT_CATALOG_BY_ID.lime.menuBonus : 0) +
-    (spec.includeMint ? INGREDIENT_CATALOG_BY_ID.fresh_mint.menuBonus : 0) +
-    (spec.includeKhejurGur ? INGREDIENT_CATALOG_BY_ID.khejur_gur.menuBonus : 0) +
-    (spec.includeNagaChili ? INGREDIENT_CATALOG_BY_ID.naga_chili.menuBonus : 0) +
-    (spec.includeSev ? INGREDIENT_CATALOG_BY_ID.sev_bhujia.menuBonus : 0) +
-    (spec.includeCucumber ? INGREDIENT_CATALOG_BY_ID.crisp_cucumber.menuBonus : 0);
+  const deliveredAddons = inspectDeliveredMenuAddons(plate, spec);
   const fillingCraftBonus =
     placedShells.length > 0 && filledShells.length === placedShells.length
       ? (shopModifiers?.fillingBonusPerPlate ?? 0)
       : 0;
-  const pieceBasePrice = isDoiOrder
-    ? spec.pieceCount <= 3
-      ? 8.5
-      : spec.pieceCount === 4
-        ? 9.5
-        : spec.pieceCount === 5
-          ? 10.5
-          : 11.5
-    : spec.pieceCount <= 3
-      ? 5.0
-      : spec.pieceCount === 4
-        ? 6.0
-        : spec.pieceCount === 5
-          ? 7.0
-          : 8.0;
-  const spicyDoiCraftBonus =
-    isDoiOrder && spec.spiceLevel === 'spicy' ? 0.75 : 0;
-  const basePrice = roundCurrency(
-    pieceBasePrice + seasoningBonus + fillingCraftBonus + spicyDoiCraftBonus,
-  );
+  const basePrice = calculateOrderMenuPrice({
+    spec,
+    deliveredAddons,
+    fillingCraftBonus,
+  });
   const safeIdx = Math.max(0, orderId - 1);
 
   const character = customerId ? getCustomerById(customerId) : null;
@@ -456,7 +440,8 @@ export function evaluateFuchkaPlate(
     ? getPersonalityProfile(character.personalityId)
     : null;
   const tipMult = character ? character.tipMultiplier : 1;
-  const tipUpgradeFactor = Math.max(0.5, 1 + (shopModifiers?.tipBonusRatio ?? 0));
+  const tipUpgradeRatio = shopModifiers?.tipBonusRatio ?? 0;
+  const patienceTipMult = PATIENCE_TIP_MULTIPLIERS[patienceTier] ?? 0;
   const perfectPool = character?.reactions.perfect ?? PERFECT_COMPLIMENTS;
   const goodPool = character?.reactions.good ?? GOOD_REACTIONS;
   const needsWorkPool = character?.reactions.needsWork ?? NEEDS_WORK_REACTIONS;
@@ -464,21 +449,16 @@ export function evaluateFuchkaPlate(
 
   if (issues.length === 0) {
     const isFastService = patienceTier === 'happy';
-    const fastBonusFactor =
-      isFastService && personality ? 1 + personality.fastServiceTipBonus : 1;
-    const baseTip = isDoiOrder
-      ? spec.pieceCount >= 6
-        ? 2.75
-        : spec.pieceCount === 5
-          ? 2.5
-          : 2.25
-      : spec.pieceCount >= 6
-        ? 2.5
-        : spec.pieceCount === 5
-          ? 2.25
-          : 2.0;
-    const rawTip = baseTip * tipMult * fastBonusFactor * tipUpgradeFactor;
-    const tipAmount = calculatePatienceAdjustedTip(rawTip, patienceTier);
+    const tipAmount = calculateOrderTip({
+      tier: 'perfect',
+      spec,
+      menuPrice: basePrice,
+      customerTipMultiplier: tipMult,
+      fastServiceTipBonus: personality?.fastServiceTipBonus ?? 0,
+      tipUpgradeRatio,
+      patienceTier,
+      patienceTipMultiplier: patienceTipMult,
+    });
 
     let baseDialogue = perfectPool[safeIdx % perfectPool.length]!;
     if (activeRecipe.id === 'crunchy_doi_fuchka') {
@@ -532,6 +512,27 @@ export function evaluateFuchkaPlate(
       }
     }
 
+    // Honest visit-history contextual perfect reactions (never fabricated)
+    if (visitRecord && visitRecord.visitCount >= 1 && visitRecord.lastTier === 'needs_work') {
+      baseDialogue =
+        'Much better than last time—now THAT is the crisp craft I came back for!';
+    } else if (
+      visitRecord &&
+      visitRecord.perfectCount >= 2 &&
+      activeRecipe.id === 'classic_fuchka' &&
+      orderId % 3 === 0
+    ) {
+      baseDialogue =
+        'Consistent every single visit—my favourite counter in the whole neighbourhood!';
+    } else if (
+      personality?.id === 'first_timer' &&
+      (!visitRecord || visitRecord.visitCount === 0) &&
+      activeRecipe.id === 'classic_fuchka'
+    ) {
+      baseDialogue =
+        'Whoa—my very first fuchka plate and I am already hooked! Best crunch ever!';
+    }
+
     const reactionDialogue = getPatienceAdjustedReactionDialogue(
       'perfect',
       patienceTier,
@@ -563,15 +564,30 @@ export function evaluateFuchkaPlate(
 
   const goodThreshold = Math.max(4, totalChecks - 2);
   if (!hasDishMismatch && passedChecks >= goodThreshold) {
-    // Spice enthusiasts notice spice misses first when multiple minor issues exist
+    // Spice enthusiasts notice spice misses first; detail foodies notice precision/customisation misses first
     const spiceIssue =
       personality?.id === 'spice_enthusiast'
-        ? issues.find((msg) => /spice/i.test(msg))
+        ? issues.find((msg) => /spice|naga/i.test(msg))
         : undefined;
-    const primaryIssue = spiceIssue ?? issues[0] ?? 'one tiny detail was off';
+    const foodiePrecisionIssue =
+      personality?.id === 'detail_foodie'
+        ? issues.find((msg) =>
+            /did not|asked for none|skip it|extra|masala|lobon|sev|cucumber/i.test(msg),
+          )
+        : undefined;
+    const primaryIssue =
+      spiceIssue ?? foodiePrecisionIssue ?? issues[0] ?? 'one tiny detail was off';
     const prefix = goodPool[safeIdx % goodPool.length]!;
-    const rawTip = 0.75 * tipMult * tipUpgradeFactor;
-    const tipAmount = calculatePatienceAdjustedTip(rawTip, patienceTier);
+    const tipAmount = calculateOrderTip({
+      tier: 'good',
+      spec,
+      menuPrice: basePrice,
+      customerTipMultiplier: tipMult,
+      fastServiceTipBonus: 0,
+      tipUpgradeRatio,
+      patienceTier,
+      patienceTipMultiplier: patienceTipMult,
+    });
     const baseDialogue = `${prefix}${primaryIssue}.`;
     const reactionDialogue = getPatienceAdjustedReactionDialogue(
       'good',

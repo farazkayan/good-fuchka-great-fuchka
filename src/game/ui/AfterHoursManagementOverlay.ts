@@ -829,6 +829,7 @@ export class AfterHoursManagementOverlay {
     this.contentContainer.add([card, ribbonTitle, hoursNote]);
 
     const hasGardenSavings = receipt.gardenSavings > 0;
+    const hasShiftRewards = receipt.rewardsTotal > 0;
     const rows: readonly {
       label: string;
       value: string;
@@ -844,6 +845,9 @@ export class AfterHoursManagementOverlay {
         label: 'Customer Tips',
         value: formatTaka(receipt.tipsTotal, receipt.tipsTotal > 0),
         color: INCOME_GREEN,
+        subtext: hasShiftRewards
+          ? `★ Goals & Milestones Claimed: ${formatTaka(receipt.rewardsTotal, true)}`
+          : undefined,
       },
       {
         label: 'Refunds',
@@ -875,7 +879,9 @@ export class AfterHoursManagementOverlay {
     ];
 
     rows.forEach((row, idx) => {
-      const ry = cardY + 114 + idx * 45 + (hasGardenSavings && idx === 4 ? 8 : 0);
+      const rewardShift = hasShiftRewards && idx >= 2 ? 6 : 0;
+      const gardenShift = hasGardenSavings && idx === 4 ? 8 : 0;
+      const ry = cardY + 110 + idx * 44 + rewardShift + gardenShift;
       const lbl = this.scene.add
         .text(cardX + 30, ry, row.label, {
           fontFamily: FONTS.UI,

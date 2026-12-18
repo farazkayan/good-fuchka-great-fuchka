@@ -1,4 +1,10 @@
 import type { PrepToolId } from '../prep/ingredients';
+import {
+  REBALANCED_INGREDIENT_COSTS,
+  fromPaisa,
+  roundTaka,
+  toPaisa,
+} from './economyConfig';
 
 export type IngredientExpenseType =
   | 'shell'
@@ -49,7 +55,7 @@ export const INGREDIENT_COST_CONFIG: Readonly<
     id: 'shell',
     prepToolId: 'shells',
     label: 'Fuchka Shells',
-    unitCost: 0.2,
+    unitCost: REBALANCED_INGREDIENT_COSTS.shell,
     unitLabel: 'shell',
     platterUnits: 1,
     gardenEligible: false,
@@ -59,7 +65,7 @@ export const INGREDIENT_COST_CONFIG: Readonly<
     id: 'aloo_chola',
     prepToolId: 'aloo_chola',
     label: 'Aloo & Chola',
-    unitCost: 0.25,
+    unitCost: REBALANCED_INGREDIENT_COSTS.aloo_chola,
     unitLabel: 'scoop',
     platterUnits: 1,
     gardenEligible: false,
@@ -69,7 +75,7 @@ export const INGREDIENT_COST_CONFIG: Readonly<
     id: 'onion',
     prepToolId: 'onion',
     label: 'Red Onion',
-    unitCost: 0.08,
+    unitCost: REBALANCED_INGREDIENT_COSTS.onion,
     unitLabel: 'pinch',
     platterUnits: 3,
     gardenEligible: true,
@@ -79,7 +85,7 @@ export const INGREDIENT_COST_CONFIG: Readonly<
     id: 'cilantro',
     prepToolId: 'cilantro',
     label: 'Fresh Cilantro',
-    unitCost: 0.08,
+    unitCost: REBALANCED_INGREDIENT_COSTS.cilantro,
     unitLabel: 'pinch',
     platterUnits: 3,
     gardenEligible: true,
@@ -89,7 +95,7 @@ export const INGREDIENT_COST_CONFIG: Readonly<
     id: 'chili',
     prepToolId: 'chili',
     label: 'Green Chili',
-    unitCost: 0.08,
+    unitCost: REBALANCED_INGREDIENT_COSTS.chili,
     unitLabel: 'pinch',
     platterUnits: 3,
     gardenEligible: true,
@@ -99,7 +105,7 @@ export const INGREDIENT_COST_CONFIG: Readonly<
     id: 'tok_pour',
     prepToolId: 'tamarind_tok',
     label: 'Tamarind Tok',
-    unitCost: 0.25,
+    unitCost: REBALANCED_INGREDIENT_COSTS.tok_pour,
     unitLabel: 'pour',
     platterUnits: 1,
     gardenEligible: false,
@@ -109,7 +115,7 @@ export const INGREDIENT_COST_CONFIG: Readonly<
     id: 'bhaja_masala',
     prepToolId: 'bhaja_masala',
     label: 'Bhaja Masala',
-    unitCost: 0.1,
+    unitCost: REBALANCED_INGREDIENT_COSTS.bhaja_masala,
     unitLabel: 'dusting',
     platterUnits: 3,
     gardenEligible: false,
@@ -119,7 +125,7 @@ export const INGREDIENT_COST_CONFIG: Readonly<
     id: 'black_salt',
     prepToolId: 'black_salt',
     label: 'Black Salt',
-    unitCost: 0.08,
+    unitCost: REBALANCED_INGREDIENT_COSTS.black_salt,
     unitLabel: 'pinch',
     platterUnits: 3,
     gardenEligible: false,
@@ -129,7 +135,7 @@ export const INGREDIENT_COST_CONFIG: Readonly<
     id: 'boiled_egg',
     prepToolId: 'boiled_egg',
     label: 'Grated Boiled Egg',
-    unitCost: 0.24,
+    unitCost: REBALANCED_INGREDIENT_COSTS.boiled_egg,
     unitLabel: 'shred',
     platterUnits: 1,
     gardenEligible: false,
@@ -139,7 +145,7 @@ export const INGREDIENT_COST_CONFIG: Readonly<
     id: 'mustard_oil',
     prepToolId: 'mustard_oil',
     label: 'Mustard Oil',
-    unitCost: 0.12,
+    unitCost: REBALANCED_INGREDIENT_COSTS.mustard_oil,
     unitLabel: 'drizzle',
     platterUnits: 1,
     gardenEligible: false,
@@ -149,7 +155,7 @@ export const INGREDIENT_COST_CONFIG: Readonly<
     id: 'lime',
     prepToolId: 'lime',
     label: 'Fresh Lime',
-    unitCost: 0.12,
+    unitCost: REBALANCED_INGREDIENT_COSTS.lime,
     unitLabel: 'squeeze',
     platterUnits: 1,
     gardenEligible: true,
@@ -159,7 +165,7 @@ export const INGREDIENT_COST_CONFIG: Readonly<
     id: 'fresh_mint',
     prepToolId: 'fresh_mint',
     label: 'Fresh Mint',
-    unitCost: 0.14,
+    unitCost: REBALANCED_INGREDIENT_COSTS.fresh_mint,
     unitLabel: 'infusion',
     platterUnits: 1,
     gardenEligible: true,
@@ -169,7 +175,7 @@ export const INGREDIENT_COST_CONFIG: Readonly<
     id: 'khejur_gur',
     prepToolId: 'khejur_gur',
     label: 'Khejur Gur',
-    unitCost: 0.16,
+    unitCost: REBALANCED_INGREDIENT_COSTS.khejur_gur,
     unitLabel: 'spoonful',
     platterUnits: 1,
     gardenEligible: false,
@@ -179,7 +185,7 @@ export const INGREDIENT_COST_CONFIG: Readonly<
     id: 'naga_chili',
     prepToolId: 'naga_chili',
     label: 'Naga Chili',
-    unitCost: 0.2,
+    unitCost: REBALANCED_INGREDIENT_COSTS.naga_chili,
     unitLabel: 'dab',
     platterUnits: 1,
     gardenEligible: false,
@@ -189,7 +195,7 @@ export const INGREDIENT_COST_CONFIG: Readonly<
     id: 'sweet_yogurt',
     prepToolId: 'sweet_yogurt',
     label: 'Sweet Doi',
-    unitCost: 0.45,
+    unitCost: REBALANCED_INGREDIENT_COSTS.sweet_yogurt,
     unitLabel: 'ladle',
     platterUnits: 1,
     gardenEligible: false,
@@ -199,7 +205,7 @@ export const INGREDIENT_COST_CONFIG: Readonly<
     id: 'tamarind_chutney',
     prepToolId: 'tamarind_chutney',
     label: 'Tamarind Chutney',
-    unitCost: 0.28,
+    unitCost: REBALANCED_INGREDIENT_COSTS.tamarind_chutney,
     unitLabel: 'drizzle',
     platterUnits: 1,
     gardenEligible: false,
@@ -209,7 +215,7 @@ export const INGREDIENT_COST_CONFIG: Readonly<
     id: 'sev_bhujia',
     prepToolId: 'sev_bhujia',
     label: 'Crunchy Sev',
-    unitCost: 0.16,
+    unitCost: REBALANCED_INGREDIENT_COSTS.sev_bhujia,
     unitLabel: 'shower',
     platterUnits: 1,
     gardenEligible: false,
@@ -219,7 +225,7 @@ export const INGREDIENT_COST_CONFIG: Readonly<
     id: 'crisp_cucumber',
     prepToolId: 'crisp_cucumber',
     label: 'Crisp Cucumber',
-    unitCost: 0.14,
+    unitCost: REBALANCED_INGREDIENT_COSTS.crisp_cucumber,
     unitLabel: 'scatter',
     platterUnits: 1,
     gardenEligible: true,
@@ -263,7 +269,7 @@ export const DAILY_OPERATING_RENT = 5.0;
 export const STARTING_BALANCE = 25.0;
 
 export function roundCurrency(value: number): number {
-  return Math.round(value * 100) / 100;
+  return roundTaka(value);
 }
 
 export function formatTaka(value: number, showPositiveSign = false): string {
@@ -324,27 +330,29 @@ export function calculateIngredientUsageCost(
   if (safeUnits <= 0) {
     return 0;
   }
-  return roundCurrency(getIngredientUnitCost(ingredient, costMultiplier) * safeUnits);
+  return fromPaisa(toPaisa(getIngredientUnitCost(ingredient, costMultiplier)) * safeUnits);
 }
 
 export interface NetProfitInputs {
   readonly salesTotal: number;
   readonly tipsTotal: number;
+  readonly rewardsTotal?: number;
   readonly refundsTotal: number;
   readonly ingredientCosts: number;
   readonly operatingExpenses: number;
 }
 
 /**
- * Canonical day-end profit formula:
- * Net Profit = Sales + Tips - Refunds - Ingredient Costs - Operating Expenses
+ * Canonical day-end profit formula (fixed-point paisa arithmetic):
+ * Net Profit = Sales + Tips + Shift Rewards - Refunds - Ingredient Costs - Operating Expenses
  */
 export function calculateNetProfit(inputs: NetProfitInputs): number {
-  return roundCurrency(
-    inputs.salesTotal +
-      inputs.tipsTotal -
-      inputs.refundsTotal -
-      inputs.ingredientCosts -
-      inputs.operatingExpenses,
+  return fromPaisa(
+    toPaisa(inputs.salesTotal) +
+      toPaisa(inputs.tipsTotal) +
+      toPaisa(inputs.rewardsTotal ?? 0) -
+      toPaisa(inputs.refundsTotal) -
+      toPaisa(inputs.ingredientCosts) -
+      toPaisa(inputs.operatingExpenses),
   );
 }

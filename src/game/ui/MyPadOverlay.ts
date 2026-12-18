@@ -1277,14 +1277,17 @@ export class MyPadOverlay {
           .setOrigin(0.5);
 
         const personality = getPersonalityProfile(char.personalityId);
+        const rawFav = char.preferences.favoriteLabel;
+        const compactFav =
+          rawFav.length > 24 ? `${rawFav.slice(0, 23)}…` : rawFav;
         const tag = this.scene.add
           .text(
             x + cardW / 2,
-            y + 116,
-            `${personality.shortBadge} · ${char.preferences.favoriteLabel}`,
+            y + 115,
+            `${personality.shortBadge} · ${compactFav}`,
             {
               fontFamily: FONTS.UI,
-              fontSize: '10.8px',
+              fontSize: '10.4px',
               fontStyle: '700',
               color: '#9D5A28',
               resolution: TEXT_RESOLUTION,
@@ -1292,24 +1295,46 @@ export class MyPadOverlay {
           )
           .setOrigin(0.5);
 
+        const avgAcc =
+          rec.visitCount > 0 && typeof rec.totalAccuracySum === 'number'
+            ? Math.round(rec.totalAccuracySum / rec.visitCount)
+            : rec.visitCount > 0
+              ? Math.round((rec.perfectCount / rec.visitCount) * 100)
+              : 100;
         const meta = this.scene.add
           .text(
             x + cardW / 2,
-            y + 148,
-            `Visits: ${rec.visitCount} · Perfect: ${rec.perfectCount}\nLast seen: Day ${rec.lastVisitDay}`,
+            y + 133,
+            `Visits: ${rec.visitCount} · Perfect: ${rec.perfectCount} · ${avgAcc}%`,
             {
               fontFamily: FONTS.UI,
-              fontSize: '11.5px',
-              fontStyle: '600',
+              fontSize: '10.8px',
+              fontStyle: '700',
               color: MUTED_INK,
               align: 'center',
-              lineSpacing: 3,
               resolution: TEXT_RESOLUTION,
             },
           )
           .setOrigin(0.5);
 
-        this.screenContent.add([portrait, name, tag, meta]);
+        const rawNote =
+          char.neighborhoodNote ?? `Last seen: Day ${rec.lastVisitDay}`;
+        const noteText =
+          rawNote.length > 68 ? `${rawNote.slice(0, 67)}…` : rawNote;
+        const note = this.scene.add
+          .text(x + cardW / 2, y + 159, noteText, {
+            fontFamily: FONTS.UI,
+            fontSize: '10px',
+            fontStyle: '600',
+            color: '#6E555A',
+            align: 'center',
+            lineSpacing: 1.5,
+            wordWrap: { width: cardW - 18 },
+            resolution: TEXT_RESOLUTION,
+          })
+          .setOrigin(0.5);
+
+        this.screenContent.add([portrait, name, tag, meta, note]);
       } else {
         const qMark = this.scene.add
           .text(x + cardW / 2, y + 48, '?', {

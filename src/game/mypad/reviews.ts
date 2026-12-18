@@ -1,5 +1,6 @@
 import type { CustomerPersonalityId } from '../customers/customerPersonalities';
 import { getCustomerById } from '../customers/customerRoster';
+import type { CustomerVisitRecord } from '../customers/customerTypes';
 import type { PatienceTier } from '../patience/patienceConfig';
 import type { OrderEvaluationResult } from '../prep/recipeEvaluator';
 import {
@@ -126,8 +127,10 @@ export function createCustomerReviewRecord(params: {
   readonly order: CustomerOrder;
   readonly evaluation: OrderEvaluationResult;
   readonly patienceTier: PatienceTier;
+  /** Optional customer visit record BEFORE this visit completed, for strictly honest history mentions. */
+  readonly priorVisitRecord?: CustomerVisitRecord;
 }): CustomerReviewRecord {
-  const { dayNumber, order, evaluation, patienceTier } = params;
+  const { dayNumber, order, evaluation, patienceTier, priorVisitRecord } = params;
   const stars = computeReviewStars(evaluation, patienceTier);
   const personalityId =
     order.personalityId ?? getCustomerById(order.customerId).personalityId;
@@ -154,13 +157,35 @@ export function createCustomerReviewRecord(params: {
   const baseComment = pool[idx] ?? pool[0]!;
   let comment = baseComment;
 
-  if (evaluation.tier !== 'perfect' && evaluation.issues[0]) {
+  if (evaluation.tier === 'perfect') {
+    if (
+      priorVisitRecord &&
+      priorVisitRecord.visitCount >= 1 &&
+      priorVisitRecord.lastTier === 'needs_work'
+    ) {
+      comment = `${baseComment} (Huge turnaround from my last visit—thank you!)`;
+    } else if (
+      priorVisitRecord &&
+      priorVisitRecord.visitCount >= 2 &&
+      priorVisitRecord.perfectCount >= 2 &&
+      (dayNumber + order.id) % 2 === 0
+    ) {
+      const visitNumber = priorVisitRecord.visitCount + 1;
+      comment = `Visit #${visitNumber} and still spot-on! ${baseComment}`;
+    } else if (
+      patienceTier === 'impatient' ||
+      patienceTier === 'very_impatient'
+    ) {
+      comment = `${baseComment} (Wait was a little long, though worth it.)`;
+    } else if (
+      evaluation.isFastService &&
+      personalityId === 'busy_commuter' &&
+      specialtyPool
+    ) {
+      comment = `${baseComment} (Served in record time too!)`;
+    }
+  } else if (evaluation.issues[0]) {
     comment = `${baseComment} (${evaluation.issues[0]}.)`;
-  } else if (
-    evaluation.tier === 'perfect' &&
-    (patienceTier === 'impatient' || patienceTier === 'very_impatient')
-  ) {
-    comment = `${baseComment} (Wait was a little long, though worth it.)`;
   }
 
   return {

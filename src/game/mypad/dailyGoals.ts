@@ -1,5 +1,6 @@
 import type { DailyStats } from '../day/dailyStats';
 import { roundCurrency } from '../day/economy';
+import { DAILY_GOAL_REWARDS } from '../day/economyConfig';
 import type {
   DailyGoalDefinition,
   DailyGoalMetric,
@@ -8,8 +9,8 @@ import type {
 
 /**
  * Data-driven pool of real gameplay-backed daily goals.
- * Balanced against Good Fuchka, Great Fuchka's Taka economy (~৳20–60/day profit):
- * each claimed goal adds a gratifying ৳4–৳8 bonus without distorting the shop economy.
+ * Balanced against Good Fuchka, Great Fuchka's rebalanced Taka economy:
+ * each claimed goal adds a helpful ৳2.50–৳5.00 bonus without distorting progression.
  */
 export const DAILY_GOAL_POOL: readonly DailyGoalDefinition[] = [
   {
@@ -18,7 +19,7 @@ export const DAILY_GOAL_POOL: readonly DailyGoalDefinition[] = [
     description: 'Serve 3 customers during today’s shift.',
     metric: 'customers_served',
     target: 3,
-    rewardTaka: 4,
+    rewardTaka: DAILY_GOAL_REWARDS.goal_serve_3 ?? 2.5,
   },
   {
     id: 'goal_perfect_2',
@@ -26,7 +27,7 @@ export const DAILY_GOAL_POOL: readonly DailyGoalDefinition[] = [
     description: 'Deliver 2 perfect fuchka plates today.',
     metric: 'perfect_orders',
     target: 2,
-    rewardTaka: 5,
+    rewardTaka: DAILY_GOAL_REWARDS.goal_perfect_2 ?? 3.0,
   },
   {
     id: 'goal_tips_5',
@@ -34,7 +35,7 @@ export const DAILY_GOAL_POOL: readonly DailyGoalDefinition[] = [
     description: 'Earn ৳5.00 or more in customer tips today.',
     metric: 'tips_earned',
     target: 5,
-    rewardTaka: 5,
+    rewardTaka: DAILY_GOAL_REWARDS.goal_tips_5 ?? 3.0,
   },
   {
     id: 'goal_sales_24',
@@ -42,7 +43,7 @@ export const DAILY_GOAL_POOL: readonly DailyGoalDefinition[] = [
     description: 'Ring up ৳24.00 in fuchka sales today.',
     metric: 'sales_revenue',
     target: 24,
-    rewardTaka: 6,
+    rewardTaka: DAILY_GOAL_REWARDS.goal_sales_24 ?? 3.5,
   },
   {
     id: 'goal_success_4',
@@ -50,7 +51,7 @@ export const DAILY_GOAL_POOL: readonly DailyGoalDefinition[] = [
     description: 'Complete 4 successful (Good or Perfect) orders today.',
     metric: 'successful_orders',
     target: 4,
-    rewardTaka: 6,
+    rewardTaka: DAILY_GOAL_REWARDS.goal_success_4 ?? 3.5,
   },
   {
     id: 'goal_perfect_3',
@@ -58,7 +59,7 @@ export const DAILY_GOAL_POOL: readonly DailyGoalDefinition[] = [
     description: 'Deliver 3 perfect fuchka plates in one shift.',
     metric: 'perfect_orders',
     target: 3,
-    rewardTaka: 7,
+    rewardTaka: DAILY_GOAL_REWARDS.goal_perfect_3 ?? 4.0,
   },
   {
     id: 'goal_tips_8',
@@ -66,7 +67,7 @@ export const DAILY_GOAL_POOL: readonly DailyGoalDefinition[] = [
     description: 'Earn ৳8.00 in customer tips today.',
     metric: 'tips_earned',
     target: 8,
-    rewardTaka: 7,
+    rewardTaka: DAILY_GOAL_REWARDS.goal_tips_8 ?? 4.5,
   },
   {
     id: 'goal_sales_36',
@@ -74,7 +75,23 @@ export const DAILY_GOAL_POOL: readonly DailyGoalDefinition[] = [
     description: 'Reach ৳36.00 in fuchka sales today.',
     metric: 'sales_revenue',
     target: 36,
-    rewardTaka: 8,
+    rewardTaka: DAILY_GOAL_REWARDS.goal_sales_36 ?? 5.0,
+  },
+  {
+    id: 'goal_returning_2',
+    title: 'Familiar Faces',
+    description: 'Serve 2 returning neighbourhood regulars today.',
+    metric: 'returning_customers',
+    target: 2,
+    rewardTaka: DAILY_GOAL_REWARDS.goal_returning_2 ?? 3.5,
+  },
+  {
+    id: 'goal_customised_2',
+    title: 'Craft to Order',
+    description: 'Complete 2 customised or specialty orders today.',
+    metric: 'customised_orders',
+    target: 2,
+    rewardTaka: DAILY_GOAL_REWARDS.goal_customised_2 ?? 4.0,
   },
 ];
 
@@ -130,6 +147,13 @@ export function readDailyGoalMetric(
       return roundCurrency(dailyStats.tipsTotal);
     case 'sales_revenue':
       return roundCurrency(dailyStats.salesTotal);
+    case 'returning_customers':
+      return dailyStats.returningCustomersServed ?? 0;
+    case 'customised_orders':
+      return (
+        (dailyStats.customisedOrdersCompleted ?? 0) +
+        (dailyStats.specialtyOrdersCompleted ?? 0)
+      );
   }
 }
 

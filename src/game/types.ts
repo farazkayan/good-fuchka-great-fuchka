@@ -2,6 +2,7 @@ import { SCENE_KEYS } from './constants';
 import type {
   CustomerPersonalityId,
   OrderComplexity,
+  OrderComplexityClass,
 } from './customers/customerPersonalities';
 import type { CustomerVisitRecord } from './customers/customerTypes';
 import type { DailyStats, DayReceiptSummary } from './day/dailyStats';
@@ -12,7 +13,7 @@ import type {
 import type { GardenCropId, GardenProgressState } from './garden/gardenTypes';
 import type { CustomerPatienceState } from './patience/patienceTypes';
 import type { PlateState } from './prep/prepState';
-import type { FuchkaOrderSpec } from './prep/recipes';
+import type { DishType, FuchkaOrderSpec } from './prep/recipes';
 import type { OrderEvaluationResult } from './prep/recipeEvaluator';
 import type {
   DecorationId,
@@ -49,6 +50,13 @@ export type DialogueStage =
   | 'abandoned'
   | 'leaving';
 
+export interface RecentOrderHistoryEntry {
+  readonly dish: DishType;
+  readonly complexity: OrderComplexity;
+  readonly orderCategory?: OrderComplexityClass;
+  readonly templateKey?: string;
+}
+
 export interface CustomerOrder {
   readonly id: number;
   readonly customerId: string;
@@ -56,6 +64,8 @@ export interface CustomerOrder {
   readonly customerTag: string;
   readonly personalityId?: CustomerPersonalityId;
   readonly complexity?: OrderComplexity;
+  readonly orderCategory?: OrderComplexityClass;
+  readonly templateKey?: string;
   readonly isUsualOrder?: boolean;
   readonly isReturningCustomer: boolean;
   readonly summary: string;
@@ -93,6 +103,7 @@ export interface RestaurantState {
   readonly dailyStats: DailyStats;
   readonly customerRecords: Readonly<Record<string, CustomerVisitRecord>>;
   readonly recentCustomerIds: readonly string[];
+  readonly recentOrderHistory?: readonly RecentOrderHistoryEntry[];
   readonly unlocks: readonly string[];
   readonly soundEnabled: boolean;
   readonly shopProgress: ShopProgressState;

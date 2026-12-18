@@ -1,6 +1,12 @@
 import type { AssetKey } from '../assets/assetManifest';
-import type { FuchkaOrderSpec } from '../prep/recipes';
 import type {
+  DishType,
+  FuchkaOrderSpec,
+  SpicePreference,
+} from '../prep/recipes';
+import type { FuchkaRecipeId } from '../prep/recipeCatalog';
+import type {
+  CustomerBehaviorTraits,
   CustomerPersonalityId,
   CustomerPreferenceProfile,
 } from './customerPersonalities';
@@ -35,6 +41,21 @@ export interface CustomerReactionPool {
   readonly needsWork: readonly string[];
 }
 
+export interface CustomerVoiceLines {
+  /** Brief character-specific greeting when visiting for the first time. */
+  readonly firstVisitOpeners: readonly string[];
+  /** Brief greeting when returning after a good or perfect previous visit. */
+  readonly returningHappyOpeners: readonly string[];
+  /** Brief greeting when ordering their favourite / usual plate again. */
+  readonly returningUsualOpeners: readonly string[];
+  /** Honest, grounded greeting when returning after a previous order slipped. */
+  readonly returningAfterMistakeOpeners: readonly string[];
+  /** Brief opener when trying a specialty or different dish from last time. */
+  readonly tryingNewOpeners: readonly string[];
+  /** Optional excited opener when ordering chilled Doi Fuchka. */
+  readonly doiExcitedOpeners?: readonly string[];
+}
+
 export interface CustomerVisualConfig {
   readonly neutralTexture: AssetKey;
   readonly explainingTexture: AssetKey;
@@ -52,14 +73,20 @@ export interface CustomerDefinition {
   /** Behavioral personality category driving patience, order complexity, dialogue, and reactions. */
   readonly personalityId: CustomerPersonalityId;
   readonly titleTag: string;
+  /** Short neighbourhood note shown in MyPad Neighbourhood once the guest has visited. */
+  readonly neighborhoodNote?: string;
   readonly isRegular: boolean;
   readonly spawnWeight: number;
   /** Patience multiplier (lower = less patient, higher = relaxed). */
   readonly patienceLevel: 'low' | 'medium' | 'high';
   /** Tip generosity multiplier applied to accurate orders. */
   readonly tipMultiplier: number;
+  /** Individual behavioral traits cleanly decoupled from food preferences. */
+  readonly behaviorTraits?: CustomerBehaviorTraits;
   /** Stable food preferences retained across visits and used for natural order generation. */
   readonly preferences: CustomerPreferenceProfile;
+  /** Character-specific dialogue hooks layered cleanly with order specs and real visit history. */
+  readonly voiceLines?: CustomerVoiceLines;
   readonly visuals: CustomerVisualConfig;
   readonly orderVariants: readonly CustomerOrderVariant[];
   readonly waitingLines: readonly string[];
@@ -77,4 +104,14 @@ export interface CustomerVisitRecord {
   readonly totalAccuracySum?: number;
   /** Summary of the customer's most recent completed order. */
   readonly lastOrderSummary?: string;
+  /** Most recent dish family served to this customer (honestly persisted). */
+  readonly lastDish?: DishType;
+  /** Most recent named recipe served to this customer. */
+  readonly lastRecipeId?: FuchkaRecipeId;
+  /** Most recent spice preference served to this customer. */
+  readonly lastSpiceLevel?: SpicePreference;
+  /** Total completed Doi Fuchka visits recorded for this customer. */
+  readonly doiVisitsCount?: number;
+  /** Total completed Classic Fuchka visits recorded for this customer. */
+  readonly classicVisitsCount?: number;
 }

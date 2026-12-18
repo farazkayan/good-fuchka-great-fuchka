@@ -1,5 +1,6 @@
 import type {
   ChutneyPreference,
+  DishType,
   DoiPreference,
   SpicePreference,
   TokPreference,
@@ -19,6 +20,59 @@ export type CustomerPersonalityId =
   | 'spice_enthusiast';
 
 export type OrderComplexity = 'simple' | 'moderate' | 'particular';
+
+/**
+ * Four explicit order complexity classes governing day-by-day variety:
+ * - simple: straightforward classic or base Doi order
+ * - customised: targeted exclusions, extra tok/doi/chutney, or spice tweaks
+ * - complex: layered multi-modifier plates (e.g. seasoned + custom garnish, or Sev + Cucumber Doi)
+ * - specialty: named Bengali specialty variants (Egg, Shorisha, Lebu, Pudina, Mishti-Tok, Naga, or Specialty Doi)
+ */
+export type OrderComplexityClass =
+  | 'simple'
+  | 'customised'
+  | 'complex'
+  | 'specialty';
+
+export interface ComplexityDistributionWeights {
+  readonly simple: number;
+  readonly customised: number;
+  readonly complex: number;
+  readonly specialty: number;
+}
+
+/**
+ * Tunable day-progression weights ensuring simple orders stay genuinely common
+ * even in late-game play so the counter never becomes an exhausting puzzle wall.
+ */
+export const ORDER_COMPLEXITY_DISTRIBUTION: Readonly<{
+  day1: ComplexityDistributionWeights;
+  earlyDays: ComplexityDistributionWeights;
+  midDays: ComplexityDistributionWeights;
+  establishedDays: ComplexityDistributionWeights;
+}> = {
+  day1: { simple: 0.72, customised: 0.24, complex: 0.04, specialty: 0.0 },
+  earlyDays: { simple: 0.52, customised: 0.30, complex: 0.12, specialty: 0.06 },
+  midDays: { simple: 0.36, customised: 0.28, complex: 0.18, specialty: 0.18 },
+  establishedDays: { simple: 0.30, customised: 0.26, complex: 0.20, specialty: 0.24 },
+} as const;
+
+/**
+ * Per-character behavioral parameters cleanly decoupled from food preferences.
+ * Kept within gentle, fair gameplay bounds so every guest feels distinct without unfair spikes.
+ */
+export interface CustomerBehaviorTraits {
+  /** Sensitivity to craft accuracy (0.85 = forgiving, 1.2 = exacting). */
+  readonly accuracySensitivity: number;
+  /** Relative tendency to revisit the shop across days (0.8..1.4). */
+  readonly repeatVisitTendency: number;
+  /** Speaking cadence used to pick character-appropriate dialogue phrasing. */
+  readonly dialogueExpressiveness: 'terse' | 'concise' | 'warm' | 'vivid';
+  /** Subtle order complexity affinity (0.7 = prefers simpler, 1.3 = enjoys layered requests). */
+  readonly complexityAffinity: number;
+  /** Likelihood (0.15..0.95) of trying newly unlocked recipes/ingredients instead of sticking to a usual. */
+  readonly curiosityLevel: number;
+}
 
 export interface CustomerPersonalityProfile {
   readonly id: CustomerPersonalityId;
@@ -59,6 +113,8 @@ export interface CustomerPreferenceProfile {
   readonly preferredTok: TokPreference;
   readonly prefersOnion: boolean;
   readonly prefersCilantro: boolean;
+  /** Broad dish affinity once both Classic and Doi Fuchka are available. */
+  readonly preferredDish?: DishType | 'either';
   /** Whether this customer likes roasted Bhaja Masala when the player has unlocked it. */
   readonly likesBhajaMasala?: boolean;
   /** Whether this customer likes Bit Lobon (Black Salt) when the player has unlocked it. */
@@ -137,7 +193,7 @@ export const CUSTOMER_PERSONALITIES: Readonly<
     favoriteOrderChance: 0.6,
     preferredComplexity: 'simple',
     tipTendency: 0.96,
-    fastServiceTipBonus: 0.18,
+    fastServiceTipBonus: 0.12,
     minorMistakeSatisfactionAdjust: -1,
     perfectSatisfactionBonus: 0,
     spiceBias: 'any',

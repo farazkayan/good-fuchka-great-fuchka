@@ -12,7 +12,9 @@ export type DailyGoalMetric =
   | 'perfect_orders'
   | 'successful_orders'
   | 'tips_earned'
-  | 'sales_revenue';
+  | 'sales_revenue'
+  | 'returning_customers'
+  | 'customised_orders';
 
 export interface DailyGoalDefinition {
   readonly id: string;
@@ -51,7 +53,8 @@ export type AchievementMetric =
   | 'upgrades_installed'
   | 'decorations_owned'
   | 'total_doi_fuchka_served'
-  | 'total_doi_fuchka_perfect';
+  | 'total_doi_fuchka_perfect'
+  | 'total_returning_orders';
 
 export interface AchievementDefinition {
   readonly id: string;
@@ -88,6 +91,7 @@ export interface LifetimeStats {
   readonly totalRevenueEarned: number;
   readonly totalDoiFuchkaServed?: number;
   readonly totalDoiFuchkaPerfect?: number;
+  readonly totalReturningOrdersServed?: number;
 }
 
 export interface MyPadProgressState {

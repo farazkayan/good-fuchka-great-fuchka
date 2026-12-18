@@ -22,13 +22,19 @@ export interface DialogueBubbleUpdate {
 }
 
 const BUBBLE_WIDTH = 760;
-const BUBBLE_HEIGHT = 132;
+const MIN_BUBBLE_HEIGHT = 132;
+const MAX_BUBBLE_HEIGHT = 196;
+const BUBBLE_TOP_Y = -MIN_BUBBLE_HEIGHT / 2;
 const BUBBLE_RADIUS = 24;
+const BUBBLE_PAD_X = 32;
+/** Generous top interior clearance so text never touches the tucked speaker name badge. */
+const BUBBLE_TOP_PAD = 26;
+const BUBBLE_BOTTOM_PAD = 22;
 
 const REPLY_BTN_WIDTH = 228;
 const REPLY_BTN_HEIGHT = 58;
 const REPLY_BTN_GAP = 24;
-const REPLY_ROW_Y = BUBBLE_HEIGHT / 2 + 46;
+const REPLY_ROW_OFFSET_BELOW_BUBBLE = 44;
 
 type ReplyVariant = 'confirm' | 'clarify';
 
@@ -187,26 +193,30 @@ class SpeechReplyButton extends Phaser.GameObjects.Container {
 /**
  * Illustrated TapBlaze-style customer speech bubble positioned cleanly to the right of the customer,
  * paired with floating hand-drawn response buttons ("Okay" / "What?") directly underneath.
+ * Dynamically adapts its vertical height and typography so long multi-addon Foodie orders
+ * always stay cleanly inside the parchment frame with zero overlap against the speaker badge.
  */
 export class DialogueBubble extends Phaser.GameObjects.Container {
+  private readonly bubbleGraphics: Phaser.GameObjects.Graphics;
   private readonly tagBg: Phaser.GameObjects.Graphics;
   private readonly speakerTagText: Phaser.GameObjects.Text;
   private readonly messageText: Phaser.GameObjects.Text;
   private readonly primaryButton: SpeechReplyButton;
   private readonly secondaryButton: SpeechReplyButton;
+  private currentBubbleHeight = MIN_BUBBLE_HEIGHT;
   private lastDialogue = '';
   private lastTagLabel = '';
 
   public constructor(scene: Phaser.Scene, options: DialogueBubbleOptions) {
     super(scene, options.x, options.y);
 
-    const bubbleGraphics = scene.add.graphics();
-    this.drawBubbleShape(bubbleGraphics);
+    this.bubbleGraphics = scene.add.graphics();
+    this.drawBubbleShape(this.bubbleGraphics, MIN_BUBBLE_HEIGHT);
 
     // Subtle tucked speaker tag perched on the upper-left edge of the speech bubble
     this.tagBg = scene.add.graphics();
     const tagX = -BUBBLE_WIDTH / 2 + 24;
-    const tagY = -BUBBLE_HEIGHT / 2 - 14;
+    const tagY = BUBBLE_TOP_Y - 14;
 
     this.speakerTagText = scene.add
       .text(tagX + 14, tagY + 14, options.speakerName, {
@@ -220,21 +230,24 @@ export class DialogueBubble extends Phaser.GameObjects.Container {
     this.redrawSpeakerTag(options.speakerName);
 
     this.messageText = scene.add
-      .text(-BUBBLE_WIDTH / 2 + 34, -2, options.dialogue, {
+      .text(-BUBBLE_WIDTH / 2 + BUBBLE_PAD_X, 0, options.dialogue, {
         fontFamily: FONTS.UI,
-        fontSize: '24px',
+        fontSize: '23px',
         fontStyle: '700',
         color: COLORS.PLUM_INK_HEX,
-        wordWrap: { width: BUBBLE_WIDTH - 68, useAdvancedWrap: true },
-        lineSpacing: 8,
+        wordWrap: { width: BUBBLE_WIDTH - BUBBLE_PAD_X * 2, useAdvancedWrap: true },
+        lineSpacing: 7,
         resolution: TEXT_RESOLUTION,
       })
       .setOrigin(0, 0.5);
 
+    const initialReplyRowY =
+      BUBBLE_TOP_Y + MIN_BUBBLE_HEIGHT + REPLY_ROW_OFFSET_BELOW_BUBBLE;
+
     this.primaryButton = new SpeechReplyButton(
       scene,
       -(REPLY_BTN_WIDTH / 2 + REPLY_BTN_GAP / 2),
-      REPLY_ROW_Y,
+      initialReplyRowY,
       options.primaryLabel,
       'confirm',
       options.onPrimaryAction,
@@ -243,14 +256,14 @@ export class DialogueBubble extends Phaser.GameObjects.Container {
     this.secondaryButton = new SpeechReplyButton(
       scene,
       REPLY_BTN_WIDTH / 2 + REPLY_BTN_GAP / 2,
-      REPLY_ROW_Y,
+      initialReplyRowY,
       options.secondaryLabel ?? 'What?',
       'clarify',
       () => options.onSecondaryAction?.(),
     );
 
     this.add([
-      bubbleGraphics,
+      this.bubbleGraphics,
       this.tagBg,
       this.speakerTagText,
       this.messageText,
@@ -261,6 +274,7 @@ export class DialogueBubble extends Phaser.GameObjects.Container {
     scene.add.existing(this);
 
     this.lastDialogue = options.dialogue;
+    this.reflowDialogueLayout(options.dialogue);
     this.layoutButtons(Boolean(options.primaryLabel), Boolean(options.secondaryLabel));
 
     // Cozy pop-in entrance after the customer steps up to the counter
@@ -325,9 +339,7 @@ export class DialogueBubble extends Phaser.GameObjects.Container {
     const dialogueChanged = this.lastDialogue !== params.dialogue;
     if (dialogueChanged) {
       this.lastDialogue = params.dialogue;
-      const fontSize = params.dialogue.length > 108 ? '21px' : '24px';
-      this.messageText.setFontSize(fontSize);
-      this.messageText.setText(params.dialogue);
+      this.reflowDialogueLayout(params.dialogue);
 
       // Gentle pop animation so advancing dialogue feels responsive and alive
       this.scene.tweens.killTweensOf(this.messageText);
@@ -354,11 +366,82 @@ export class DialogueBubble extends Phaser.GameObjects.Container {
     this.layoutButtons(hasPrimary, hasSecondary);
   }
 
+  /**
+   * Measures the wrapped dialogue text and adaptively selects typography + bubble height
+   * so short lines stay cozy and long Foodie orders expand cleanly downward without ever
+   * colliding with the speaker badge or spilling outside the parchment border.
+   */
+  private reflowDialogueLayout(dialogue: string): void {
+    const wrapWidth = BUBBLE_WIDTH - BUBBLE_PAD_X * 2;
+    const maxTextHeight = MAX_BUBBLE_HEIGHT - BUBBLE_TOP_PAD - BUBBLE_BOTTOM_PAD;
+
+    const presets: readonly { readonly fontSize: number; readonly lineSpacing: number }[] = [
+      { fontSize: 23, lineSpacing: 7 },
+      { fontSize: 21, lineSpacing: 6 },
+      { fontSize: 19.5, lineSpacing: 5 },
+      { fontSize: 18, lineSpacing: 4 },
+      { fontSize: 16.5, lineSpacing: 3.5 },
+      { fontSize: 15.5, lineSpacing: 3 },
+    ];
+
+    const startIdx =
+      dialogue.length > 205
+        ? 3
+        : dialogue.length > 150
+          ? 2
+          : dialogue.length > 100
+            ? 1
+            : 0;
+
+    let chosenPreset = presets[startIdx]!;
+    for (let i = startIdx; i < presets.length; i += 1) {
+      const candidate = presets[i]!;
+      this.messageText.setWordWrapWidth(wrapWidth, true);
+      this.messageText.setFontSize(`${candidate.fontSize}px`);
+      this.messageText.setLineSpacing(candidate.lineSpacing);
+      this.messageText.setText(dialogue);
+      chosenPreset = candidate;
+      if (this.messageText.height <= maxTextHeight) {
+        break;
+      }
+    }
+
+    // Re-apply final preset cleanly and compute exact safe bubble height
+    this.messageText.setFontSize(`${chosenPreset.fontSize}px`);
+    this.messageText.setLineSpacing(chosenPreset.lineSpacing);
+    this.messageText.setText(dialogue);
+
+    const neededHeight = Math.ceil(
+      this.messageText.height + BUBBLE_TOP_PAD + BUBBLE_BOTTOM_PAD,
+    );
+    const nextHeight = Math.max(
+      MIN_BUBBLE_HEIGHT,
+      Math.min(MAX_BUBBLE_HEIGHT, neededHeight),
+    );
+
+    if (nextHeight !== this.currentBubbleHeight) {
+      this.currentBubbleHeight = nextHeight;
+      this.drawBubbleShape(this.bubbleGraphics, nextHeight);
+    }
+
+    // Vertically center text within the safe interior zone below the speaker badge
+    const safeTop = BUBBLE_TOP_Y + BUBBLE_TOP_PAD;
+    const safeBottom = BUBBLE_TOP_Y + this.currentBubbleHeight - BUBBLE_BOTTOM_PAD;
+    const safeCenterY = Math.round((safeTop + safeBottom) / 2);
+    this.messageText.setPosition(-BUBBLE_WIDTH / 2 + BUBBLE_PAD_X, safeCenterY);
+
+    // Shift response buttons smoothly beneath the bubble bottom edge
+    const replyRowY =
+      BUBBLE_TOP_Y + this.currentBubbleHeight + REPLY_ROW_OFFSET_BELOW_BUBBLE;
+    this.primaryButton.setY(replyRowY);
+    this.secondaryButton.setY(replyRowY);
+  }
+
   private redrawSpeakerTag(label: string): void {
     this.lastTagLabel = label;
     this.speakerTagText.setText(label);
     const tagX = -BUBBLE_WIDTH / 2 + 24;
-    const tagY = -BUBBLE_HEIGHT / 2 - 14;
+    const tagY = BUBBLE_TOP_Y - 14;
     const tagW = Math.max(96, Math.ceil(this.speakerTagText.width) + 28);
     this.tagBg.clear();
     this.tagBg.fillStyle(0x733f3b, 1);
@@ -379,41 +462,60 @@ export class DialogueBubble extends Phaser.GameObjects.Container {
     }
   }
 
-  private drawBubbleShape(g: Phaser.GameObjects.Graphics): void {
+  private drawBubbleShape(
+    g: Phaser.GameObjects.Graphics,
+    bubbleHeight: number,
+  ): void {
     const left = -BUBBLE_WIDTH / 2;
-    const top = -BUBBLE_HEIGHT / 2;
-    const bottom = BUBBLE_HEIGHT / 2;
+    const top = BUBBLE_TOP_Y;
+    const bottom = top + bubbleHeight;
+
+    g.clear();
 
     // Grounded warm plum shadow beneath bubble & tail
     g.fillStyle(COLORS.PLUM_INK, 0.18);
-    g.fillRoundedRect(left + 3, top + 6, BUBBLE_WIDTH, BUBBLE_HEIGHT, BUBBLE_RADIUS);
+    g.fillRoundedRect(left + 3, top + 6, BUBBLE_WIDTH, bubbleHeight, BUBBLE_RADIUS);
 
-    // Speech pointer tail pointing down-left toward Clara's face (just like GPGP!)
+    // Speech pointer tail pointing down-left toward customer's face
     const tailBaseLeftX = left + 36;
     const tailBaseRightX = left + 74;
     const tailTipX = left - 18;
-    const tailTipY = bottom + 30;
+    const tailTipY = bottom + 28;
 
     g.fillStyle(COLORS.PLUM_INK, 0.18);
-    g.fillTriangle(tailBaseLeftX + 2, bottom + 2, tailTipX + 2, tailTipY + 4, tailBaseRightX + 2, bottom + 2);
+    g.fillTriangle(
+      tailBaseLeftX + 2,
+      bottom + 2,
+      tailTipX + 2,
+      tailTipY + 4,
+      tailBaseRightX + 2,
+      bottom + 2,
+    );
 
     // Lower subtle warm cream bevel
     g.fillStyle(0xf0dec6, 1);
-    g.fillRoundedRect(left, top, BUBBLE_WIDTH, BUBBLE_HEIGHT, BUBBLE_RADIUS);
+    g.fillRoundedRect(left, top, BUBBLE_WIDTH, bubbleHeight, BUBBLE_RADIUS);
 
     // Main bright warm parchment body
     g.fillStyle(0xfff9ee, 1);
-    g.fillRoundedRect(left, top, BUBBLE_WIDTH, BUBBLE_HEIGHT - 8, BUBBLE_RADIUS);
+    g.fillRoundedRect(left, top, BUBBLE_WIDTH, bubbleHeight - 8, BUBBLE_RADIUS);
 
     // Fill pointer tail
     g.fillStyle(0xf0dec6, 1);
     g.fillTriangle(tailBaseLeftX, bottom - 6, tailTipX, tailTipY, tailBaseRightX, bottom - 6);
     g.fillStyle(0xfff9ee, 1);
-    g.fillTriangle(tailBaseLeftX + 2, bottom - 8, tailTipX + 3, tailTipY - 4, tailBaseRightX - 4, bottom - 8);
+    g.fillTriangle(
+      tailBaseLeftX + 2,
+      bottom - 8,
+      tailTipX + 3,
+      tailTipY - 4,
+      tailBaseRightX - 4,
+      bottom - 8,
+    );
 
     // Crisp warm plum-brown outer border
     g.lineStyle(3.4, COLORS.PLUM_INK, 1);
-    g.strokeRoundedRect(left, top, BUBBLE_WIDTH, BUBBLE_HEIGHT, BUBBLE_RADIUS);
+    g.strokeRoundedRect(left, top, BUBBLE_WIDTH, bubbleHeight, BUBBLE_RADIUS);
 
     // Seam cover + crisp hand-drawn outline along the two tail sides
     g.fillStyle(0xf0dec6, 1);

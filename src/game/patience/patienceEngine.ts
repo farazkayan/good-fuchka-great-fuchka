@@ -65,17 +65,36 @@ export function calculateOrderPatienceBudgetSeconds(spec: FuchkaOrderSpec): numb
   const spiceTier =
     spec.spiceLevel === 'spicy' ? 2 : spec.spiceLevel === 'medium' ? 1 : 0;
 
+  const isDoi = spec.dish === 'doi_fuchka';
+  const doiWorkflowBonus = isDoi
+    ? 6 +
+      (spec.doiLevel === 'extra' ? 4 : 0) +
+      (spec.chutneyLevel === 'extra' ? 4 : 0) +
+      (spec.includeSev ? 3 : 0) +
+      (spec.includeCucumber ? 3 : 0)
+    : 0;
+
+  const specialtyBonus =
+    (spec.includeBhajaMasala ? 4 : 0) +
+    (spec.includeBlackSalt ? 4 : 0) +
+    (spec.includeEgg ? 5 : 0) +
+    (spec.includeMustardOil ? 4 : 0) +
+    (spec.includeNagaChili ? 4 : 0) +
+    (spec.includeLime ? 4 : 0) +
+    (spec.includeMint ? 4 : 0) +
+    (spec.includeKhejurGur ? 4 : 0);
+
   return (
     ORDER_COMPLEXITY_PATIENCE.baseSeconds +
     extraShells * ORDER_COMPLEXITY_PATIENCE.secondsPerExtraShell +
     (spec.includeOnion ? ORDER_COMPLEXITY_PATIENCE.onionBonusSeconds : 0) +
     (spec.includeCilantro ? ORDER_COMPLEXITY_PATIENCE.cilantroBonusSeconds : 0) +
     spiceTier * ORDER_COMPLEXITY_PATIENCE.spiceLevelBonusSeconds +
-    (spec.tokLevel === 'extra'
+    (!isDoi && spec.tokLevel === 'extra'
       ? ORDER_COMPLEXITY_PATIENCE.extraTokBonusSeconds
       : 0) +
-    (spec.includeBhajaMasala ? 4 : 0) +
-    (spec.includeBlackSalt ? 4 : 0)
+    doiWorkflowBonus +
+    specialtyBonus
   );
 }
 

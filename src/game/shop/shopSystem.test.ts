@@ -4,6 +4,13 @@ import { spawnNextCustomerOrder } from '../customers/customerSpawner';
 import { createInitialDailyStats, recordIngredientExpense } from '../day/dailyStats';
 import { getEffectiveCloseMinutes, isClosingTime } from '../day/dayClock';
 import { formatTaka } from '../day/economy';
+import {
+  DECORATION_PRICES,
+  EQUIPMENT_REPAIR_PRICES,
+  INGREDIENT_UNLOCK_PRICES,
+  MENU_PRICING_CONFIG,
+  UPGRADE_TIER_PRICES,
+} from '../day/economyConfig';
 import { evaluateFuchkaPlate } from '../prep/recipeEvaluator';
 import {
   applyGarnishToSlot,
@@ -106,7 +113,7 @@ test('after-hours hub exposes exactly five sections and strictly excludes any Ga
 
 test('purchasing upgrades deducts Taka, enforces max levels and funds, and applies real gameplay effects', () => {
   let progress = createInitialShopProgress();
-  let money = 100;
+  let money = 300;
 
   // Insufficient funds rejected cleanly
   const broke = purchaseUpgrade(10, progress, 'extended_hours', 1);
@@ -115,15 +122,15 @@ test('purchasing upgrades deducts Taka, enforces max levels and funds, and appli
   assert.equal(broke.money, 10);
   assert.equal(broke.shopProgress.upgradeLevels.extended_hours, 0);
 
-  // Purchase Extended Hours Lv.1 (৳18) -> extends closing time by +60 min (to 10:00 PM)
+  // Purchase Extended Hours Lv.1 -> extends closing time by +60 min (to 10:00 PM)
   const lv1 = purchaseUpgrade(money, progress, 'extended_hours', 1);
   assert.equal(lv1.ok, true);
-  assert.equal(lv1.money, 82);
+  assert.equal(lv1.money, money - UPGRADE_TIER_PRICES.extended_hours[0]!);
   assert.equal(lv1.shopProgress.upgradeLevels.extended_hours, 1);
   money = lv1.money;
   progress = lv1.shopProgress;
 
-  // Purchase Warm Hospitality Lv.1 (৳16) and Fresh Cooler Storage Lv.1 (৳15)
+  // Purchase Warm Hospitality Lv.1 and Fresh Cooler Storage Lv.1
   const serviceLv1 = purchaseUpgrade(money, progress, 'customer_service', 1);
   assert.equal(serviceLv1.ok, true);
   money = serviceLv1.money;
@@ -155,8 +162,8 @@ test('purchasing upgrades deducts Taka, enforces max levels and funds, and appli
   );
   assert.ok(upgradedExpense.stats.ingredientCosts < baseExpense.stats.ingredientCosts);
 
-  // Max out serving_counter (2 levels: 18 + 34 = 52) and verify Lv.3 is rejected
-  const sc1 = purchaseUpgrade(100, progress, 'serving_counter', 1);
+  // Max out serving_counter (2 levels) and verify Lv.3 is rejected
+  const sc1 = purchaseUpgrade(300, progress, 'serving_counter', 1);
   assert.equal(sc1.ok, true);
   const sc2 = purchaseUpgrade(sc1.money, sc1.shopProgress, 'serving_counter', 1);
   assert.equal(sc2.ok, true);
@@ -191,14 +198,14 @@ test('unlockable seasonings work in customer orders and plate evaluation, while 
   assert.equal(earlyDoiAttempt.ok, false);
   assert.equal(earlyDoiAttempt.reason, 'locked');
 
-  // Unlock Bhaja Masala (৳14) and Bit Lobon (৳18)
-  const unlockBhaja = purchaseIngredient(50, initial, 'bhaja_masala', 1);
+  // Unlock Bhaja Masala and Bit Lobon
+  const unlockBhaja = purchaseIngredient(100, initial, 'bhaja_masala', 1);
   assert.equal(unlockBhaja.ok, true);
-  assert.equal(unlockBhaja.money, 36);
+  assert.equal(unlockBhaja.money, 100 - (INGREDIENT_UNLOCK_PRICES.bhaja_masala ?? 0));
   assert.equal(unlockBhaja.shopProgress.unlockedIngredients.includes('bhaja_masala'), true);
 
   // Duplicate unlock rejected cleanly
-  const dup = purchaseIngredient(50, unlockBhaja.shopProgress, 'bhaja_masala', 1);
+  const dup = purchaseIngredient(100, unlockBhaja.shopProgress, 'bhaja_masala', 1);
   assert.equal(dup.ok, false);
   assert.equal(dup.reason, 'already_owned');
 
@@ -209,7 +216,10 @@ test('unlockable seasonings work in customer orders and plate evaluation, while 
     1,
   );
   assert.equal(unlockBlackSalt.ok, true);
-  assert.equal(unlockBlackSalt.money, 18);
+  assert.equal(
+    unlockBlackSalt.money,
+    unlockBhaja.money - (INGREDIENT_UNLOCK_PRICES.black_salt ?? 0),
+  );
 
   // Once unlocked, customers organically request the new seasonings
   let sawBhaja = false;
@@ -228,7 +238,7 @@ test('unlockable seasonings work in customer orders and plate evaluation, while 
   assert.equal(sawBhaja, true, 'Unlocked Bhaja Masala should appear in customer requests');
   assert.equal(sawBlackSalt, true, 'Unlocked Bit Lobon should appear in customer requests');
 
-  // Evaluating a plate with requested Bhaja Masala earns the +৳1.50 menu bonus
+  // Evaluating a plate with requested Bhaja Masala earns its configured menu bonus
   const baseSpec = {
     dish: 'classic_fuchka' as const,
     pieceCount: 6,
@@ -254,7 +264,10 @@ test('unlockable seasonings work in customer orders and plate evaluation, while 
   );
 
   assert.equal(spicedEval.tier, 'perfect');
-  assert.equal(spicedEval.basePayment, baseEval.basePayment + 1.5);
+  assert.equal(
+    spicedEval.basePayment,
+    baseEval.basePayment + MENU_PRICING_CONFIG.specialtyAddonBonuses.bhaja_masala,
+  );
   assert.ok(missedSpiceEval.accuracyPercent < spicedEval.accuracyPercent);
   assert.ok(INGREDIENT_CATALOG.length >= 10);
 });
@@ -268,10 +281,10 @@ test('decorations can be bought, auto-equipped, and switched freely between owne
   assert.equal(unowned.ok, false);
   assert.equal(unowned.reason, 'not_owned');
 
-  // Buying rickshaw art frame deducts ৳14 and auto-equips it in interior
+  // Buying rickshaw art frame deducts its configured cost and auto-equips it in interior
   const bought = purchaseDecoration(60, initial, 'interior_rickshaw_frame', 1);
   assert.equal(bought.ok, true);
-  assert.equal(bought.money, 46);
+  assert.equal(bought.money, 60 - DECORATION_PRICES.interior_rickshaw_frame);
   assert.equal(bought.shopProgress.ownedDecorations.includes('interior_rickshaw_frame'), true);
   assert.equal(bought.shopProgress.equippedDecorations.interior, 'interior_rickshaw_frame');
 
@@ -300,15 +313,15 @@ test('equipment degrades gradually with usage, applies real penalties below 50%,
   assert.equal(noRepairNeeded.ok, false);
   assert.equal(noRepairNeeded.reason, 'not_needed');
 
-  // Simulate several busy restaurant days of real usage wear
+  // Simulate several busy restaurant days of real usage wear (6 business days)
   const busyDayStats = {
     ...createInitialDailyStats(1, 50),
-    completedOrders: 6,
-    customersServed: 6,
-    ingredientCosts: 18,
+    completedOrders: 8,
+    customersServed: 8,
+    ingredientCosts: 28,
   };
   let equipment = initial.equipment;
-  for (let day = 0; day < 3; day += 1) {
+  for (let day = 0; day < 6; day += 1) {
     equipment = applyDailyEquipmentWear(equipment, busyDayStats);
   }
   assert.ok(equipment.ingredient_cooler.condition < EQUIPMENT_REPAIR_THRESHOLD);
@@ -320,23 +333,23 @@ test('equipment degrades gradually with usage, applies real penalties below 50%,
   assert.ok(wornMods.ingredientCostMultiplier > healthyMods.ingredientCostMultiplier);
   assert.ok(wornMods.tipBonusRatio < healthyMods.tipBonusRatio);
 
-  // Repairing cooler deducts ৳10, restores condition to 100%, increments totalRepairs
+  // Repairing cooler deducts its configured repair cost, restores condition to 100%, increments totalRepairs
   const wornProgress = { ...initial, equipment };
-  const repaired = repairEquipment(50, wornProgress, 'ingredient_cooler', 3);
+  const repaired = repairEquipment(50, wornProgress, 'ingredient_cooler', 6);
   assert.equal(repaired.ok, true);
-  assert.equal(repaired.money, 40);
+  assert.equal(repaired.money, 50 - EQUIPMENT_REPAIR_PRICES.ingredient_cooler);
   assert.equal(repaired.shopProgress.equipment.ingredient_cooler.condition, 100);
   assert.equal(repaired.shopProgress.equipment.ingredient_cooler.totalRepairs, 1);
 
   // Repairing again immediately is rejected
-  const dupRepair = repairEquipment(repaired.money, repaired.shopProgress, 'ingredient_cooler', 3);
+  const dupRepair = repairEquipment(repaired.money, repaired.shopProgress, 'ingredient_cooler', 6);
   assert.equal(dupRepair.ok, false);
   assert.equal(dupRepair.reason, 'not_needed');
 });
 
 test('frozen day-end receipt is untouched by after-hours purchases and next day starts with applied shop state', () => {
   let state = createInitialRestaurantState({ initialDayPhase: 'open' });
-  state = { ...state, money: 80, dayPhase: 'closing', isClosingTimeReached: true };
+  state = { ...state, money: 200, dayPhase: 'closing', isClosingTimeReached: true };
 
   // Finalize Day 1 -> locks frozen receipt
   state = transitionRestaurantState(state, { type: 'FINALIZE_DAY_END' });
@@ -350,7 +363,7 @@ test('frozen day-end receipt is untouched by after-hours purchases and next day 
   assert.equal(state.isShopOpen, true);
   assert.equal(state.activeShopTab, 'results');
 
-  // Purchase upgrade (৳18) + unlock ingredient (৳14) + buy decoration (৳14) in shop
+  // Purchase upgrade + unlock ingredient + buy decoration in shop
   state = transitionRestaurantState(state, {
     type: 'PURCHASE_UPGRADE',
     upgradeId: 'extended_hours',
@@ -365,7 +378,13 @@ test('frozen day-end receipt is untouched by after-hours purchases and next day 
   });
 
   // Live wallet decreased, but frozen Day 1 receipt did NOT mutate
-  assert.equal(state.money, frozenClosingBalance - 18 - 14 - 14);
+  assert.equal(
+    state.money,
+    frozenClosingBalance -
+      UPGRADE_TIER_PRICES.extended_hours[0]! -
+      (INGREDIENT_UNLOCK_PRICES.bhaja_masala ?? 0) -
+      DECORATION_PRICES.interior_rickshaw_frame,
+  );
   assert.equal(state.lastCompletedDayReceipt?.closingBalance, frozenClosingBalance);
   assert.equal(state.lastCompletedDayReceipt?.netProfit, frozenNetProfit);
 

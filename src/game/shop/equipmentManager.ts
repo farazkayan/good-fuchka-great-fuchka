@@ -1,5 +1,6 @@
 import { ASSET_KEYS } from '../assets/assetManifest';
 import type { DailyStats } from '../day/dailyStats';
+import { EQUIPMENT_REPAIR_PRICES } from '../day/economyConfig';
 import type {
   EquipmentConditionEntry,
   EquipmentDefinition,
@@ -14,7 +15,7 @@ export const EQUIPMENT_CATALOG: readonly EquipmentDefinition[] = [
     id: 'ingredient_cooler',
     name: 'Spice & Produce Cooler',
     iconKey: ASSET_KEYS.SHOP_UPGRADE_STORAGE,
-    repairCost: 10,
+    repairCost: EQUIPMENT_REPAIR_PRICES.ingredient_cooler,
     healthyDescription: 'Chilled and sealed tightly — keeping ingredients crisp and economical.',
     wornIssueTitle: 'Cooler seal is leaking warm air',
     wornConsequence: 'Ingredients spoil faster (+15% per-use ingredient supply cost until repaired).',
@@ -23,7 +24,7 @@ export const EQUIPMENT_CATALOG: readonly EquipmentDefinition[] = [
     id: 'prep_station_unit',
     name: 'Fuchka Prep Station',
     iconKey: ASSET_KEYS.SHOP_UPGRADE_PREP,
-    repairCost: 12,
+    repairCost: EQUIPMENT_REPAIR_PRICES.prep_station_unit,
     healthyDescription: 'Prep rails, ladles, and assembly board are smooth and well-aligned.',
     wornIssueTitle: 'Prep tongs & rail latches are loose',
     wornConsequence: 'Slightly tighter assembly snap zone until tightened and serviced.',
@@ -32,7 +33,7 @@ export const EQUIPMENT_CATALOG: readonly EquipmentDefinition[] = [
     id: 'serving_counter_unit',
     name: 'Front Serving Counter',
     iconKey: ASSET_KEYS.COUNTER_POS_REGISTER,
-    repairCost: 11,
+    repairCost: EQUIPMENT_REPAIR_PRICES.serving_counter_unit,
     healthyDescription: 'Counter finish, bell, and register are spotless and welcoming.',
     wornIssueTitle: 'Register hinge & counter bell sticking',
     wornConsequence: 'Guests tip 10% less until the serving counter is serviced.',
@@ -103,9 +104,9 @@ export function applyDailyEquipmentWear(
   const customersSeen = Math.max(0, dailyStats.customersServed);
   const ingredientSpend = Math.max(0, dailyStats.ingredientCosts);
 
-  const coolerWear = Math.min(26, Math.round(8 + ingredientSpend * 0.7));
-  const prepWear = Math.min(28, Math.round(7 + ordersServed * 3.5));
-  const counterWear = Math.min(24, Math.round(6 + customersSeen * 3.0));
+  const coolerWear = Math.min(12, Math.round(4 + ingredientSpend * 0.22));
+  const prepWear = Math.min(13, Math.round(4 + ordersServed * 1.1));
+  const counterWear = Math.min(12, Math.round(3 + customersSeen * 1.0));
 
   const clampCond = (v: number) => Math.max(15, Math.min(100, Math.round(v)));
 

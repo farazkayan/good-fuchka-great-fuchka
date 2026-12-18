@@ -12,22 +12,55 @@ export const CUSTOMER_ROSTER: readonly CustomerDefinition[] = [
     archetype: 'friendly_regular',
     personalityId: 'regular',
     titleTag: 'Neighborhood Regular',
+    neighborhoodNote: 'Stops by after her morning walks; swears extra tangy tok fixes any week.',
     isRegular: true,
     spawnWeight: 1.35,
     patienceLevel: 'high',
     tipMultiplier: 1.0,
+    behaviorTraits: {
+      accuracySensitivity: 0.95,
+      repeatVisitTendency: 1.35,
+      dialogueExpressiveness: 'warm',
+      complexityAffinity: 1.0,
+      curiosityLevel: 0.45,
+    },
     preferences: {
       preferredPieceCount: 6,
       preferredSpice: 'medium',
       preferredTok: 'extra',
       prefersOnion: true,
       prefersCilantro: true,
+      preferredDish: 'either',
       likesBhajaMasala: true,
       likesBoiledEgg: true,
       likesLime: true,
       likesDoiFuchka: true,
       likesSev: true,
       favoriteLabel: '6pc · Medium · Extra Tok',
+    },
+    voiceLines: {
+      firstVisitOpeners: [
+        'Hi! I walk past every day—finally stopping in!',
+        'Hello! This corner smells wonderful.',
+      ],
+      returningHappyOpeners: [
+        'Good to see you again! Last plate hit the spot.',
+        'Back on my walk—your counter never disappoints!',
+      ],
+      returningUsualOpeners: [
+        'Back again for my usual!',
+        'You already know my weak spot—my regular plate!',
+      ],
+      returningAfterMistakeOpeners: [
+        'Hi again! Ready to give my favourite another go today.',
+      ],
+      tryingNewOpeners: [
+        'Good to see you! Feeling like mixing things up today—',
+        'Back again, and I want to try something fresh today—',
+      ],
+      doiExcitedOpeners: [
+        'Ooh, chilled Doi Fuchka sounds perfect for my walk!',
+      ],
     },
     visuals: {
       neutralTexture: ASSET_KEYS.CUSTOMER_CLARA_NEUTRAL,
@@ -109,21 +142,51 @@ export const CUSTOMER_ROSTER: readonly CustomerDefinition[] = [
     archetype: 'quirky_podcaster',
     personalityId: 'spice_enthusiast',
     titleTag: 'Host of "The Crunch Report"',
+    neighborhoodNote: 'Records neighborhood snack reviews on a pocket mic; lives for crisp shells & fire.',
     isRegular: true,
     spawnWeight: 1.25,
     patienceLevel: 'high',
     tipMultiplier: 1.15,
+    behaviorTraits: {
+      accuracySensitivity: 1.05,
+      repeatVisitTendency: 1.25,
+      dialogueExpressiveness: 'vivid',
+      complexityAffinity: 1.18,
+      curiosityLevel: 0.72,
+    },
     preferences: {
       preferredPieceCount: 6,
       preferredSpice: 'spicy',
       preferredTok: 'extra',
       prefersOnion: true,
       prefersCilantro: true,
+      preferredDish: 'classic_fuchka',
       likesBhajaMasala: true,
       likesBlackSalt: true,
       likesMustardOil: true,
       likesNagaChili: true,
       favoriteLabel: '6pc · Spicy · Extra Tok',
+    },
+    voiceLines: {
+      firstVisitOpeners: [
+        '*clicks mic* Recording for The Crunch Report!',
+        'Psst—testing your crunch acoustics for my podcast!',
+      ],
+      returningHappyOpeners: [
+        '*taps mic* Listeners loved last episode—I am back!',
+        'Live from my favourite counter again!',
+      ],
+      returningUsualOpeners: [
+        'Follow-up crunch audit! My usual spicy order—',
+        'Back on air for my go-to fire plate—',
+      ],
+      returningAfterMistakeOpeners: [
+        'Redemption episode today—let us nail the crunch!',
+      ],
+      tryingNewOpeners: [
+        'Bonus segment for the show! Trying something bold—',
+        'Breaking news on The Crunch Report: switching flavors—',
+      ],
     },
     visuals: {
       neutralTexture: ASSET_KEYS.CUSTOMER_NABIL_NEUTRAL,
@@ -205,20 +268,49 @@ export const CUSTOMER_ROSTER: readonly CustomerDefinition[] = [
     archetype: 'impatient_worker',
     personalityId: 'busy_commuter',
     titleTag: 'Lunch-Break Analyst',
+    neighborhoodNote: 'Sprints over between client calls; strictly skips raw onions and values brisk pacing.',
     isRegular: false,
     spawnWeight: 1.0,
     patienceLevel: 'low',
     tipMultiplier: 1.05,
+    behaviorTraits: {
+      accuracySensitivity: 1.08,
+      repeatVisitTendency: 1.05,
+      dialogueExpressiveness: 'terse',
+      complexityAffinity: 0.82,
+      curiosityLevel: 0.35,
+    },
     preferences: {
       preferredPieceCount: 4,
       preferredSpice: 'spicy',
       preferredTok: 'regular',
       prefersOnion: false,
       prefersCilantro: true,
+      preferredDish: 'classic_fuchka',
       likesBlackSalt: true,
       likesMustardOil: true,
       likesLime: true,
       favoriteLabel: '4pc · Spicy · No Onions',
+    },
+    voiceLines: {
+      firstVisitOpeners: [
+        'Ten minutes between calls—quick order:',
+        'Short lunch window. Keep it snappy:',
+      ],
+      returningHappyOpeners: [
+        'Fast service last time—back before my next call!',
+        'Quick repeat run—you nailed the timing before.',
+      ],
+      returningUsualOpeners: [
+        'Tight schedule again—my usual quick plate:',
+        'Same lunch-break order, please—in a rush!',
+      ],
+      returningAfterMistakeOpeners: [
+        'Tight break again—let us get every detail right today:',
+      ],
+      tryingNewOpeners: [
+        'Switching up my lunch run—quick request:',
+      ],
     },
     visuals: {
       neutralTexture: ASSET_KEYS.CUSTOMER_MARCUS_NEUTRAL,
@@ -295,16 +387,25 @@ export const CUSTOMER_ROSTER: readonly CustomerDefinition[] = [
     archetype: 'enthusiastic_foodie',
     personalityId: 'spice_enthusiast',
     titleTag: 'Flavor Enthusiast',
+    neighborhoodNote: 'Chases bold green-chili heat and tangy chutney; brings infectious energy to the lane.',
     isRegular: true,
     spawnWeight: 1.2,
     patienceLevel: 'medium',
     tipMultiplier: 1.2,
+    behaviorTraits: {
+      accuracySensitivity: 1.05,
+      repeatVisitTendency: 1.25,
+      dialogueExpressiveness: 'vivid',
+      complexityAffinity: 1.15,
+      curiosityLevel: 0.78,
+    },
     preferences: {
       preferredPieceCount: 6,
       preferredSpice: 'spicy',
       preferredTok: 'extra',
       prefersOnion: true,
       prefersCilantro: true,
+      preferredDish: 'either',
       likesBhajaMasala: true,
       likesBlackSalt: true,
       likesFreshMint: true,
@@ -313,6 +414,30 @@ export const CUSTOMER_ROSTER: readonly CustomerDefinition[] = [
       preferredChutney: 'extra',
       likesSev: true,
       favoriteLabel: '6pc · Spicy · Extra Tok',
+    },
+    voiceLines: {
+      firstVisitOpeners: [
+        'Oh, the chili aroma pulled me right in!',
+        'Hi! Heard you do proper bold street flavors!',
+      ],
+      returningHappyOpeners: [
+        'Still thinking about that spice kick from last time!',
+        'Back for more—your heat balance is unmatched!',
+      ],
+      returningUsualOpeners: [
+        'You know why I am here—my usual fiery plate!',
+        'Hit me with my go-to spicy order again!',
+      ],
+      returningAfterMistakeOpeners: [
+        'Giving the heat another shot today—bring the punch!',
+      ],
+      tryingNewOpeners: [
+        'Ooh, I want to shake up my flavor game today—',
+        'Feeling adventurous! Let me try something new—',
+      ],
+      doiExcitedOpeners: [
+        'Ooh, sweet chilled Doi with tangy chutney? Yes please!',
+      ],
     },
     visuals: {
       neutralTexture: ASSET_KEYS.CUSTOMER_PRIYA_NEUTRAL,
@@ -390,22 +515,55 @@ export const CUSTOMER_ROSTER: readonly CustomerDefinition[] = [
     archetype: 'budget_student',
     personalityId: 'friendly',
     titleTag: 'University Student',
+    neighborhoodNote: 'Escapes the campus library for four-piece snack breaks; loves hearty egg & sweet-tangy bites.',
     isRegular: true,
     spawnWeight: 1.1,
     patienceLevel: 'high',
     tipMultiplier: 0.9,
+    behaviorTraits: {
+      accuracySensitivity: 0.88,
+      repeatVisitTendency: 1.2,
+      dialogueExpressiveness: 'warm',
+      complexityAffinity: 0.9,
+      curiosityLevel: 0.65,
+    },
     preferences: {
       preferredPieceCount: 4,
       preferredSpice: 'medium',
       preferredTok: 'extra',
       prefersOnion: true,
       prefersCilantro: true,
+      preferredDish: 'either',
       likesBlackSalt: true,
       likesBoiledEgg: true,
       likesKhejurGur: true,
       likesDoiFuchka: true,
       likesSev: true,
       favoriteLabel: '4pc · Medium · Extra Tok',
+    },
+    voiceLines: {
+      firstVisitOpeners: [
+        'Hey! Just escaped the library—need snack fuel!',
+        'Yo! Campus friends said this spot is legit.',
+      ],
+      returningHappyOpeners: [
+        'Back from lecture! Last plate kept me awake all night.',
+        'Hey chef! Ready for another study break.',
+      ],
+      returningUsualOpeners: [
+        'Midterms are rough—my usual study fuel, please!',
+        'Same go-to snack plate as last time!',
+      ],
+      returningAfterMistakeOpeners: [
+        'Back from class! Hoping we nail the snack run today—',
+      ],
+      tryingNewOpeners: [
+        'Got a tiny bit of extra snack budget—trying something new:',
+        'Switching up my study snack today—',
+      ],
+      doiExcitedOpeners: [
+        'Ooh, Doi Fuchka sounds like peak post-exam comfort food!',
+      ],
     },
     visuals: {
       neutralTexture: ASSET_KEYS.CUSTOMER_THEO_NEUTRAL,
@@ -482,23 +640,55 @@ export const CUSTOMER_ROSTER: readonly CustomerDefinition[] = [
     archetype: 'chatty_elder',
     personalityId: 'friendly',
     titleTag: 'Kind Grandmother',
+    neighborhoodNote: 'Strolls over after tending her balcony flowers; adores mild flavors and extra chilled sweet doi.',
     isRegular: true,
     spawnWeight: 1.05,
     patienceLevel: 'high',
     tipMultiplier: 1.25,
+    behaviorTraits: {
+      accuracySensitivity: 0.88,
+      repeatVisitTendency: 1.25,
+      dialogueExpressiveness: 'warm',
+      complexityAffinity: 0.88,
+      curiosityLevel: 0.42,
+    },
     preferences: {
       preferredPieceCount: 4,
       preferredSpice: 'mild',
       preferredTok: 'regular',
       prefersOnion: true,
       prefersCilantro: true,
+      preferredDish: 'doi_fuchka',
       likesBhajaMasala: true,
       likesBoiledEgg: true,
       likesKhejurGur: true,
       likesDoiFuchka: true,
       preferredDoi: 'extra',
       likesCucumber: true,
-      favoriteLabel: '4pc · Mild · Regular Tok',
+      favoriteLabel: '4pc · Mild · Sweet Doi / Regular Tok',
+    },
+    voiceLines: {
+      firstVisitOpeners: [
+        'Good afternoon, dear! What a tidy little shop.',
+        'Hello, sweetheart! My granddaughter recommended you.',
+      ],
+      returningHappyOpeners: [
+        'Hello again, dear! Your last plate was so gentle and crisp.',
+        'Lovely to see you! I brought my appetite from the garden.',
+      ],
+      returningUsualOpeners: [
+        'Just my usual gentle plate today, sweetheart—',
+        'Hello, dear! Same comforting order as before—',
+      ],
+      returningAfterMistakeOpeners: [
+        'Hello, dear! No worries about last time—let us try again:',
+      ],
+      tryingNewOpeners: [
+        'Feeling a little adventurous after my walk, dear—',
+      ],
+      doiExcitedOpeners: [
+        'Oh, chilled Doi Fuchka! Nothing beats cool sweet yogurt, dear.',
+      ],
     },
     visuals: {
       neutralTexture: ASSET_KEYS.CUSTOMER_ELEANOR_NEUTRAL,
@@ -575,20 +765,49 @@ export const CUSTOMER_ROSTER: readonly CustomerDefinition[] = [
     archetype: 'particular_critic',
     personalityId: 'detail_foodie',
     titleTag: 'Exacting Architect',
+    neighborhoodNote: 'Designs civic spaces nearby; inspects every garnish and tips generously for exact execution.',
     isRegular: false,
     spawnWeight: 0.95,
     patienceLevel: 'low',
     tipMultiplier: 1.35,
+    behaviorTraits: {
+      accuracySensitivity: 1.22,
+      repeatVisitTendency: 0.9,
+      dialogueExpressiveness: 'concise',
+      complexityAffinity: 1.32,
+      curiosityLevel: 0.55,
+    },
     preferences: {
       preferredPieceCount: 6,
       preferredSpice: 'medium',
       preferredTok: 'regular',
       prefersOnion: true,
       prefersCilantro: false,
+      preferredDish: 'classic_fuchka',
       likesBhajaMasala: true,
       likesMustardOil: true,
       likesLime: true,
       favoriteLabel: '6pc · Medium · No Cilantro',
+    },
+    voiceLines: {
+      firstVisitOpeners: [
+        'Good day. Let us see how your craft holds up:',
+        'Precision matters in snacks too. My specifications:',
+      ],
+      returningHappyOpeners: [
+        'Your last plate showed real discipline. Today:',
+        'You earned a return visit. Here is my order:',
+      ],
+      returningUsualOpeners: [
+        'Same exact specifications as before:',
+        'Back for my standard plate—no shortcuts:',
+      ],
+      returningAfterMistakeOpeners: [
+        'Giving your kitchen a second review. Exact specs today:',
+      ],
+      tryingNewOpeners: [
+        'Testing a different balance of textures today:',
+      ],
     },
     visuals: {
       neutralTexture: ASSET_KEYS.CUSTOMER_JULIAN_NEUTRAL,
@@ -665,23 +884,56 @@ export const CUSTOMER_ROSTER: readonly CustomerDefinition[] = [
     archetype: 'curious_first_timer',
     personalityId: 'first_timer',
     titleTag: 'Curious First-Timer',
+    neighborhoodNote: 'New to the neighborhood and delighted by crispy street snacks—especially cool Doi Fuchka.',
     isRegular: false,
     spawnWeight: 1.0,
     patienceLevel: 'high',
     tipMultiplier: 1.1,
+    behaviorTraits: {
+      accuracySensitivity: 0.85,
+      repeatVisitTendency: 1.05,
+      dialogueExpressiveness: 'vivid',
+      complexityAffinity: 0.78,
+      curiosityLevel: 0.9,
+    },
     preferences: {
       preferredPieceCount: 4,
       preferredSpice: 'mild',
       preferredTok: 'extra',
       prefersOnion: true,
       prefersCilantro: true,
+      preferredDish: 'doi_fuchka',
       likesFreshMint: true,
       likesKhejurGur: true,
       likesDoiFuchka: true,
       preferredDoi: 'extra',
       likesSev: true,
       likesCucumber: true,
-      favoriteLabel: '4pc · Mild · Extra Tok',
+      favoriteLabel: '4pc · Mild · Sweet Doi / Extra Tok',
+    },
+    voiceLines: {
+      firstVisitOpeners: [
+        'Hi! I have never tried fuchka before—excited to start!',
+        'Ooh, these crispy shells look so fun! First time here—',
+      ],
+      returningHappyOpeners: [
+        'Okay, I am officially hooked after last time!',
+        'Back again! Still dreaming about my last plate!',
+      ],
+      returningUsualOpeners: [
+        'Back for my favourite beginner plate again!',
+        'I cannot resist—same order as before, please!',
+      ],
+      returningAfterMistakeOpeners: [
+        'Hi! Excited to try again—I know it is going to be great!',
+      ],
+      tryingNewOpeners: [
+        'Feeling brave today—I want to try something new!',
+        'Ooh, ready to explore more of your menu!',
+      ],
+      doiExcitedOpeners: [
+        'Wait—sweet yogurt AND crunchy shells?! I have to try Doi Fuchka!',
+      ],
     },
     visuals: {
       neutralTexture: ASSET_KEYS.CUSTOMER_SOFIA_NEUTRAL,
@@ -758,19 +1010,48 @@ export const CUSTOMER_ROSTER: readonly CustomerDefinition[] = [
     archetype: 'quiet_minimalist',
     personalityId: 'busy_commuter',
     titleTag: 'Calm Minimalist',
+    neighborhoodNote: 'Bookbinder down the lane; prefers uncluttered mild plates with zero extra garnish.',
     isRegular: false,
     spawnWeight: 0.95,
     patienceLevel: 'medium',
     tipMultiplier: 1.1,
+    behaviorTraits: {
+      accuracySensitivity: 1.15,
+      repeatVisitTendency: 0.95,
+      dialogueExpressiveness: 'terse',
+      complexityAffinity: 0.72,
+      curiosityLevel: 0.3,
+    },
     preferences: {
       preferredPieceCount: 4,
       preferredSpice: 'mild',
       preferredTok: 'regular',
       prefersOnion: false,
       prefersCilantro: false,
+      preferredDish: 'classic_fuchka',
       likesMustardOil: true,
       likesLime: true,
       favoriteLabel: '4pc · Mild · Plain Garnish',
+    },
+    voiceLines: {
+      firstVisitOpeners: [
+        'Hello. Simple plate today.',
+        'Good afternoon. Clean order, please.',
+      ],
+      returningHappyOpeners: [
+        'Hello again. Last plate was well balanced.',
+        'Back for a quiet snack. Clean flavors.',
+      ],
+      returningUsualOpeners: [
+        'Hello again. My usual simple plate.',
+        'Same uncluttered order, please.',
+      ],
+      returningAfterMistakeOpeners: [
+        'Hello. Simpler this time, please.',
+      ],
+      tryingNewOpeners: [
+        'One subtle change today.',
+      ],
     },
     visuals: {
       neutralTexture: ASSET_KEYS.CUSTOMER_KENJI_NEUTRAL,
@@ -847,16 +1128,25 @@ export const CUSTOMER_ROSTER: readonly CustomerDefinition[] = [
     archetype: 'indecisive_creative',
     personalityId: 'detail_foodie',
     titleTag: 'Neighborhood Illustrator',
+    neighborhoodNote: 'Sketches street-food stalls in her notebook; loves vivid citrus, mint, and Doi toppings—never cilantro.',
     isRegular: false,
     spawnWeight: 1.0,
     patienceLevel: 'high',
     tipMultiplier: 1.15,
+    behaviorTraits: {
+      accuracySensitivity: 1.12,
+      repeatVisitTendency: 1.0,
+      dialogueExpressiveness: 'vivid',
+      complexityAffinity: 1.25,
+      curiosityLevel: 0.85,
+    },
     preferences: {
       preferredPieceCount: 6,
       preferredSpice: 'medium',
       preferredTok: 'extra',
       prefersOnion: true,
       prefersCilantro: false,
+      preferredDish: 'either',
       likesBhajaMasala: true,
       likesBlackSalt: true,
       likesFreshMint: true,
@@ -865,6 +1155,30 @@ export const CUSTOMER_ROSTER: readonly CustomerDefinition[] = [
       preferredChutney: 'extra',
       likesCucumber: true,
       favoriteLabel: '6pc · Medium · No Cilantro',
+    },
+    voiceLines: {
+      firstVisitOpeners: [
+        'Ooh, your spice bowls look like a watercolor palette!',
+        'Hmm, everything looks good—okay, committing!',
+      ],
+      returningHappyOpeners: [
+        'Back with my sketchbook! Last plate gave me great ideas.',
+        'I promised myself I would decide fast today!',
+      ],
+      returningUsualOpeners: [
+        'No overthinking today—my usual plate, final answer!',
+        'Sticking with my favourite combination!',
+      ],
+      returningAfterMistakeOpeners: [
+        'Let us keep the details crystal clear today—',
+      ],
+      tryingNewOpeners: [
+        'Need fresh flavor inspiration—switching it up today!',
+        'Ooh, sketching a new combo in my head:',
+      ],
+      doiExcitedOpeners: [
+        'Chilled Doi Fuchka looks like art on a leaf plate!',
+      ],
     },
     visuals: {
       neutralTexture: ASSET_KEYS.CUSTOMER_HANNAH_NEUTRAL,
@@ -941,16 +1255,25 @@ export const CUSTOMER_ROSTER: readonly CustomerDefinition[] = [
     archetype: 'neighborhood_bookseller',
     personalityId: 'regular',
     titleTag: 'Corner Bookseller',
+    neighborhoodNote: 'Runs the indie bookshop across the lane; pops out between deliveries for classic or Doi plates.',
     isRegular: true,
     spawnWeight: 1.15,
     patienceLevel: 'high',
     tipMultiplier: 1.25,
+    behaviorTraits: {
+      accuracySensitivity: 0.96,
+      repeatVisitTendency: 1.3,
+      dialogueExpressiveness: 'warm',
+      complexityAffinity: 1.05,
+      curiosityLevel: 0.62,
+    },
     preferences: {
       preferredPieceCount: 6,
       preferredSpice: 'medium',
       preferredTok: 'extra',
       prefersOnion: true,
       prefersCilantro: true,
+      preferredDish: 'either',
       likesBhajaMasala: true,
       likesBoiledEgg: true,
       likesKhejurGur: true,
@@ -958,6 +1281,30 @@ export const CUSTOMER_ROSTER: readonly CustomerDefinition[] = [
       preferredDoi: 'extra',
       likesSev: true,
       favoriteLabel: '6pc · Medium · Extra Tok',
+    },
+    voiceLines: {
+      firstVisitOpeners: [
+        'Hello neighbor! Stepped out of the bookshop to say hi.',
+        'What a cheerful counter you have built on our corner!',
+      ],
+      returningHappyOpeners: [
+        'Good to see my favourite chef! Last plate made my afternoon.',
+        'Flipped the back-in-ten sign at the bookshop for you!',
+      ],
+      returningUsualOpeners: [
+        'My usual bookshop-break plate, neighbor!',
+        'Same faithful favourite to keep me shelving books—',
+      ],
+      returningAfterMistakeOpeners: [
+        'Busy shifts happen, neighbor! Ready for a fresh chapter today—',
+      ],
+      tryingNewOpeners: [
+        'Turning a new page on the menu today, neighbor—',
+        'Stepping outside my usual chapter—',
+      ],
+      doiExcitedOpeners: [
+        'A cool plate of Doi Fuchka between book deliveries sounds heavenly!',
+      ],
     },
     visuals: {
       neutralTexture: ASSET_KEYS.CUSTOMER_AMARA_NEUTRAL,
@@ -1034,20 +1381,49 @@ export const CUSTOMER_ROSTER: readonly CustomerDefinition[] = [
     archetype: 'humorous_local',
     personalityId: 'spice_enthusiast',
     titleTag: 'Jovial Neighborhood Local',
+    neighborhoodNote: 'Calls fuchka "crispy domes of joy"; loves spicy classics, boiled egg, and joking at the counter.',
     isRegular: true,
     spawnWeight: 1.1,
     patienceLevel: 'high',
     tipMultiplier: 1.15,
+    behaviorTraits: {
+      accuracySensitivity: 0.92,
+      repeatVisitTendency: 1.22,
+      dialogueExpressiveness: 'vivid',
+      complexityAffinity: 1.0,
+      curiosityLevel: 0.58,
+    },
     preferences: {
       preferredPieceCount: 6,
       preferredSpice: 'spicy',
       preferredTok: 'regular',
       prefersOnion: true,
       prefersCilantro: true,
+      preferredDish: 'classic_fuchka',
       likesBlackSalt: true,
       likesBoiledEgg: true,
       likesNagaChili: true,
       favoriteLabel: '6pc · Spicy · Regular Tok',
+    },
+    voiceLines: {
+      firstVisitOpeners: [
+        'Doctor prescribed more crunch in my diet!',
+        'Afternoon, chef! Ready for some crispy domes of joy!',
+      ],
+      returningHappyOpeners: [
+        'Haha, back again! Still grinning about last plate!',
+        'You ruined all other snacks on this block for me!',
+      ],
+      returningUsualOpeners: [
+        'Back for my daily crunch prescription—the usual!',
+        'Same spicy classics, chef—do not mess with perfection!',
+      ],
+      returningAfterMistakeOpeners: [
+        'Alright chef, let us get my crunch prescription dialed in today!',
+      ],
+      tryingNewOpeners: [
+        'Feeling bold today, chef—let us shake up the usual:',
+      ],
     },
     visuals: {
       neutralTexture: ASSET_KEYS.CUSTOMER_LIAM_NEUTRAL,

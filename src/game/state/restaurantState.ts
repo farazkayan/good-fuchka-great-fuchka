@@ -26,6 +26,7 @@ import {
   recordIngredientUsageBreakdown,
   recordOrderAbandonment,
   recordOrderOutcome,
+  recordRewardIncome,
   settleDayOperatingExpenses,
 } from '../day/dailyStats';
 import {
@@ -158,6 +159,7 @@ function buildAbandonmentTransition(state: RestaurantState): RestaurantState {
     state.dayNumber,
     0,
     state.activeOrder.summary,
+    state.activeOrder.spec,
   );
   const returningFromPrep =
     state.activeView === 'prep' || state.targetView === 'prep';
@@ -707,6 +709,8 @@ export function transitionRestaurantState(
         return state;
       }
       const modifiers = getActiveShopModifiers(state);
+      const priorVisitRecord =
+        state.customerRecords[state.activeOrder.customerId];
       const evaluation = evaluateFuchkaPlate(
         state.preparedPlate,
         state.activeOrder.spec,
@@ -718,8 +722,12 @@ export function transitionRestaurantState(
           fillingBonusPerPlate: modifiers.fillingBonusPerPlate,
           tipBonusRatio: modifiers.tipBonusRatio,
         },
+        priorVisitRecord,
       );
-      const nextDailyStats = recordOrderOutcome(state.dailyStats, evaluation);
+      const nextDailyStats = recordOrderOutcome(state.dailyStats, evaluation, {
+        isReturningCustomer: state.activeOrder.isReturningCustomer,
+        orderCategory: state.activeOrder.orderCategory,
+      });
       const nextCustomerRecords = recordCustomerVisit(
         state.customerRecords,
         state.activeOrder.customerId,
@@ -727,6 +735,7 @@ export function transitionRestaurantState(
         state.dayNumber,
         evaluation.accuracyPercent,
         state.activeOrder.summary,
+        state.activeOrder.spec,
       );
       const nextMyPad = recordCompletedOrderInMyPad({
         mypad: state.mypadProgress,
@@ -736,6 +745,7 @@ export function transitionRestaurantState(
         patienceTier: state.customerPatience.tier,
         dailyStats: nextDailyStats,
         customerRecords: nextCustomerRecords,
+        priorVisitRecord,
         shopProgress: state.shopProgress,
       });
 
@@ -798,11 +808,21 @@ export function transitionRestaurantState(
         };
       }
 
+      const prevOrderHistory = [
+        ...(state.recentOrderHistory ?? []).slice(-5),
+        {
+          dish: state.activeOrder.spec.dish,
+          complexity: state.activeOrder.complexity ?? 'simple',
+          orderCategory: state.activeOrder.orderCategory,
+          templateKey: state.activeOrder.templateKey,
+        },
+      ];
       const nextOrder = spawnNextCustomerOrder({
         orderId: state.activeOrder.id + 1,
         dayNumber: state.dayNumber,
         recentCustomerIds: state.recentCustomerIds,
         visitRecords: state.customerRecords,
+        recentOrderHistory: prevOrderHistory,
         unlockedIngredients: state.shopProgress.unlockedIngredients,
         foodieSpawnBonus: modifiers.foodieSpawnBonus,
         random: action.random,
@@ -816,6 +836,7 @@ export function transitionRestaurantState(
 
       return {
         ...state,
+        recentOrderHistory: prevOrderHistory,
         orderStatus: 'pending',
         dialogueStage: 'initial',
         completedOrderCount: nextCompletedCount,
@@ -1171,6 +1192,7 @@ export function transitionRestaurantState(
         dayNumber: nextDayNumber,
         recentCustomerIds: state.recentCustomerIds,
         visitRecords: state.customerRecords,
+        recentOrderHistory: [],
         unlockedIngredients: state.shopProgress.unlockedIngredients,
         foodieSpawnBonus: modifiers.foodieSpawnBonus,
         random: action.random,
@@ -1209,6 +1231,7 @@ export function transitionRestaurantState(
           ...state.recentCustomerIds.slice(-3),
           nextOrder.customerId,
         ],
+        recentOrderHistory: [],
         preparedPlate: null,
         evaluation: null,
         orderEvaluated: false,
@@ -1232,9 +1255,14 @@ export function transitionRestaurantState(
       if (!outcome.ok) {
         return state;
       }
+      const nextDailyStats =
+        state.dayPhase === 'open' && !state.dailyStats.settled
+          ? recordRewardIncome(state.dailyStats, outcome.rewardAmount)
+          : state.dailyStats;
       return {
         ...state,
         money: outcome.money,
+        dailyStats: nextDailyStats,
         mypadProgress: outcome.mypad,
       };
     }
@@ -1248,9 +1276,14 @@ export function transitionRestaurantState(
       if (!outcome.ok) {
         return state;
       }
+      const nextDailyStats =
+        state.dayPhase === 'open' && !state.dailyStats.settled
+          ? recordRewardIncome(state.dailyStats, outcome.rewardAmount)
+          : state.dailyStats;
       return {
         ...state,
         money: outcome.money,
+        dailyStats: nextDailyStats,
         mypadProgress: outcome.mypad,
       };
     }

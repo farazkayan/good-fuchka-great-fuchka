@@ -233,7 +233,7 @@ test('Ingredient usage scales accurately by quantity, platter context, deduplica
 
 test('Kitchen Garden unlocks on Day 10, enforces ingredient unlocks, grows strictly per business day, harvests cleanly, and expands beds', () => {
   // Day 9: Garden locked
-  const day9Save = { ...createDefaultSaveData(), dayNumber: 9, money: 120 };
+  const day9Save = { ...createDefaultSaveData(), dayNumber: 9, money: 320 };
   let state = createInitialRestaurantState({
     savedData: day9Save,
     initialDayPhase: 'open',
@@ -467,7 +467,7 @@ test('Kitchen Garden state, pendingNextDay crop growth, active shift snapshots, 
   const baseDay10 = {
     ...createDefaultSaveData(),
     dayNumber: 10,
-    money: 90,
+    money: 150,
   };
   let state = createInitialRestaurantState({
     savedData: baseDay10,

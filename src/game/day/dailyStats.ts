@@ -1,3 +1,4 @@
+import type { OrderComplexityClass } from '../customers/customerPersonalities';
 import type { OrderEvaluationResult } from '../prep/recipeEvaluator';
 import {
   DAILY_OPERATING_RENT,
@@ -18,6 +19,8 @@ export interface DailyStats {
   readonly abandonedOrders: number;
   readonly salesTotal: number;
   readonly tipsTotal: number;
+  /** Daily goal & achievement Taka rewards claimed during the open shift. */
+  readonly rewardsTotal?: number;
   readonly refundsTotal: number;
   /** Net ingredient cost actually charged to cash after garden credits are applied. */
   readonly ingredientCosts: number;
@@ -29,6 +32,12 @@ export interface DailyStats {
   readonly gardenPortionsUsed: number;
   readonly operatingExpenses: number;
   readonly satisfactionSum: number;
+  /** Returning neighbourhood guests served during this shift. */
+  readonly returningCustomersServed?: number;
+  /** Specialty or layered craft orders completed (Good or Perfect) during this shift. */
+  readonly specialtyOrdersCompleted?: number;
+  /** Customised or complex orders completed (Good or Perfect) during this shift. */
+  readonly customisedOrdersCompleted?: number;
   readonly settled: boolean;
 }
 
@@ -44,6 +53,8 @@ export interface DayReceiptSummary {
   readonly averageSatisfaction: number;
   readonly salesTotal: number;
   readonly tipsTotal: number;
+  /** Total MyPad goal/achievement rewards claimed during this shift. */
+  readonly rewardsTotal: number;
   readonly refundsTotal: number;
   /** Net ingredient expense actually deducted from profit and cash. */
   readonly ingredientCosts: number;
@@ -71,6 +82,7 @@ export function createInitialDailyStats(
     abandonedOrders: 0,
     salesTotal: 0,
     tipsTotal: 0,
+    rewardsTotal: 0,
     refundsTotal: 0,
     ingredientCosts: 0,
     grossIngredientCosts: 0,
@@ -78,6 +90,9 @@ export function createInitialDailyStats(
     gardenPortionsUsed: 0,
     operatingExpenses: 0,
     satisfactionSum: 0,
+    returningCustomersServed: 0,
+    specialtyOrdersCompleted: 0,
+    customisedOrdersCompleted: 0,
     settled: false,
   };
 }
@@ -85,6 +100,7 @@ export function createInitialDailyStats(
 export function normalizeDailyStats(raw: DailyStats): DailyStats {
   const ingredientCosts = roundCurrency(raw.ingredientCosts ?? 0);
   const gardenSavings = roundCurrency(Math.max(0, raw.gardenSavings ?? 0));
+  const rewardsTotal = roundCurrency(Math.max(0, raw.rewardsTotal ?? 0));
   const grossIngredientCosts =
     typeof raw.grossIngredientCosts === 'number' &&
     Number.isFinite(raw.grossIngredientCosts)
@@ -97,10 +113,38 @@ export function normalizeDailyStats(raw: DailyStats): DailyStats {
       : 0;
   return {
     ...raw,
+    rewardsTotal,
     ingredientCosts,
     grossIngredientCosts,
     gardenSavings,
     gardenPortionsUsed,
+    returningCustomersServed: Math.max(
+      0,
+      Math.floor(raw.returningCustomersServed ?? 0),
+    ),
+    specialtyOrdersCompleted: Math.max(
+      0,
+      Math.floor(raw.specialtyOrdersCompleted ?? 0),
+    ),
+    customisedOrdersCompleted: Math.max(
+      0,
+      Math.floor(raw.customisedOrdersCompleted ?? 0),
+    ),
+  };
+}
+
+export function recordRewardIncome(
+  stats: DailyStats,
+  rewardAmount: number,
+): DailyStats {
+  const safeReward = roundCurrency(Math.max(0, rewardAmount));
+  if (safeReward <= 0) {
+    return stats;
+  }
+  const normalized = normalizeDailyStats(stats);
+  return {
+    ...normalized,
+    rewardsTotal: roundCurrency((normalized.rewardsTotal ?? 0) + safeReward),
   };
 }
 
@@ -145,13 +189,27 @@ export function recordIngredientUsageBreakdown(
   };
 }
 
+export interface OrderOutcomeContext {
+  readonly isReturningCustomer?: boolean;
+  readonly orderCategory?: OrderComplexityClass;
+}
+
 export function recordOrderOutcome(
   stats: DailyStats,
   evaluation: OrderEvaluationResult,
+  context?: OrderOutcomeContext,
 ): DailyStats {
   const isPerfect = evaluation.tier === 'perfect';
   const isGood = evaluation.tier === 'good';
   const isUnsatisfied = evaluation.tier === 'needs_work';
+  const isSuccessful = isPerfect || isGood;
+  const isReturning = Boolean(context?.isReturningCustomer);
+  const isSpecialty =
+    isSuccessful && context?.orderCategory === 'specialty';
+  const isCustomised =
+    isSuccessful &&
+    (context?.orderCategory === 'customised' ||
+      context?.orderCategory === 'complex');
 
   return {
     ...stats,
@@ -164,6 +222,12 @@ export function recordOrderOutcome(
     tipsTotal: roundCurrency(stats.tipsTotal + evaluation.tipAmount),
     refundsTotal: roundCurrency(stats.refundsTotal + evaluation.refundAmount),
     satisfactionSum: stats.satisfactionSum + evaluation.accuracyPercent,
+    returningCustomersServed:
+      (stats.returningCustomersServed ?? 0) + (isReturning ? 1 : 0),
+    specialtyOrdersCompleted:
+      (stats.specialtyOrdersCompleted ?? 0) + (isSpecialty ? 1 : 0),
+    customisedOrdersCompleted:
+      (stats.customisedOrdersCompleted ?? 0) + (isCustomised ? 1 : 0),
   };
 }
 
@@ -207,9 +271,11 @@ export function getDayReceiptSummary(
   currentBalance: number,
 ): DayReceiptSummary {
   const normalized = normalizeDailyStats(stats);
+  const rewardsTotal = normalized.rewardsTotal ?? 0;
   const netProfit = calculateNetProfit({
     salesTotal: normalized.salesTotal,
     tipsTotal: normalized.tipsTotal,
+    rewardsTotal,
     refundsTotal: normalized.refundsTotal,
     ingredientCosts: normalized.ingredientCosts,
     operatingExpenses: normalized.operatingExpenses,
@@ -232,6 +298,7 @@ export function getDayReceiptSummary(
     averageSatisfaction,
     salesTotal: normalized.salesTotal,
     tipsTotal: normalized.tipsTotal,
+    rewardsTotal,
     refundsTotal: normalized.refundsTotal,
     ingredientCosts: normalized.ingredientCosts,
     grossIngredientCosts: normalized.grossIngredientCosts,

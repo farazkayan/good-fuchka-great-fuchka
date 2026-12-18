@@ -1,4 +1,5 @@
 import { ASSET_KEYS } from '../assets/assetManifest';
+import { HELPER_UNLOCK_PRICES } from '../day/economyConfig';
 import type {
   HelperDefinition,
   HelperId,
@@ -24,7 +25,7 @@ export const HELPER_CATALOG: readonly HelperDefinition[] = [
     effectLabel: '1-tap full-plate Aloo & Chola filling',
     iconKey: ASSET_KEYS.PREP_BIN_ALOO_CHOLA,
     accentColor: 0xc97b32,
-    cost: 32,
+    cost: HELPER_UNLOCK_PRICES.aloo_chola_helper,
     associatedTool: 'aloo_chola',
     dishScope: 'shared',
     unlockRequirement: {
@@ -41,7 +42,7 @@ export const HELPER_CATALOG: readonly HelperDefinition[] = [
     effectLabel: 'Order-matched shell staging & batch crack',
     iconKey: ASSET_KEYS.PREP_BIN_SHELLS,
     accentColor: 0xd48d3b,
-    cost: 28,
+    cost: HELPER_UNLOCK_PRICES.shell_prep_helper,
     associatedTool: 'shells',
     dishScope: 'shared',
     unlockRequirement: {
@@ -58,7 +59,7 @@ export const HELPER_CATALOG: readonly HelperDefinition[] = [
     effectLabel: '1-tap full-plate Red Onion garnish',
     iconKey: ASSET_KEYS.PREP_BIN_RED_ONION,
     accentColor: 0x9f4f6b,
-    cost: 26,
+    cost: HELPER_UNLOCK_PRICES.onion_helper,
     associatedTool: 'onion',
     dishScope: 'shared',
     unlockRequirement: {
@@ -75,7 +76,7 @@ export const HELPER_CATALOG: readonly HelperDefinition[] = [
     effectLabel: '1-tap full-plate Cilantro garnish',
     iconKey: ASSET_KEYS.PREP_BIN_CILANTRO,
     accentColor: 0x4f8a4b,
-    cost: 26,
+    cost: HELPER_UNLOCK_PRICES.cilantro_helper,
     associatedTool: 'cilantro',
     dishScope: 'shared',
     unlockRequirement: {
@@ -92,7 +93,7 @@ export const HELPER_CATALOG: readonly HelperDefinition[] = [
     effectLabel: '1-tap controlled Green Chili heat tier',
     iconKey: ASSET_KEYS.PREP_BIN_GREEN_CHILI,
     accentColor: 0xbd4233,
-    cost: 28,
+    cost: HELPER_UNLOCK_PRICES.chili_helper,
     associatedTool: 'chili',
     dishScope: 'shared',
     unlockRequirement: {
@@ -109,7 +110,7 @@ export const HELPER_CATALOG: readonly HelperDefinition[] = [
     effectLabel: 'Controlled 1× / 2× Classic Tok pour',
     iconKey: ASSET_KEYS.PREP_BIN_TAMARIND_TOK,
     accentColor: 0x8b4c2b,
-    cost: 34,
+    cost: HELPER_UNLOCK_PRICES.tok_pour_helper,
     associatedTool: 'tamarind_tok',
     dishScope: 'classic_fuchka',
     unlockRequirement: {
@@ -126,7 +127,7 @@ export const HELPER_CATALOG: readonly HelperDefinition[] = [
     effectLabel: '1-tap full-plate Grated Egg topping',
     iconKey: ASSET_KEYS.SHOP_INGREDIENT_BOILED_EGG,
     accentColor: 0xd9a13b,
-    cost: 36,
+    cost: HELPER_UNLOCK_PRICES.boiled_egg_helper,
     associatedTool: 'boiled_egg',
     dishScope: 'classic_fuchka',
     unlockRequirement: {
@@ -143,7 +144,7 @@ export const HELPER_CATALOG: readonly HelperDefinition[] = [
     effectLabel: 'Controlled 1× / 2× Sweet Doi coating',
     iconKey: ASSET_KEYS.SHOP_INGREDIENT_SWEET_DOI,
     accentColor: 0xc29356,
-    cost: 38,
+    cost: HELPER_UNLOCK_PRICES.doi_application_helper,
     associatedTool: 'sweet_yogurt',
     dishScope: 'doi_fuchka',
     unlockRequirement: {
@@ -160,7 +161,7 @@ export const HELPER_CATALOG: readonly HelperDefinition[] = [
     effectLabel: 'Assisted crisp Crunchy Sev platter finish',
     iconKey: ASSET_KEYS.SHOP_INGREDIENT_SEV_BHUJIA,
     accentColor: 0xd1942e,
-    cost: 30,
+    cost: HELPER_UNLOCK_PRICES.sev_bhujia_helper,
     associatedTool: 'sev_bhujia',
     dishScope: 'doi_fuchka',
     unlockRequirement: {
@@ -177,7 +178,7 @@ export const HELPER_CATALOG: readonly HelperDefinition[] = [
     effectLabel: 'Assisted crisp Cucumber platter finish',
     iconKey: ASSET_KEYS.SHOP_INGREDIENT_CRISP_CUCUMBER,
     accentColor: 0x5c9b6b,
-    cost: 30,
+    cost: HELPER_UNLOCK_PRICES.crisp_cucumber_helper,
     associatedTool: 'crisp_cucumber',
     dishScope: 'doi_fuchka',
     unlockRequirement: {

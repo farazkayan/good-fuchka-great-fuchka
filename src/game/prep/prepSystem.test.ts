@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { MENU_PRICING_CONFIG, TIP_ECONOMY_CONFIG } from '../day/economyConfig';
 import {
   applyGarnishToSlot,
   canServePlate,
@@ -111,9 +112,12 @@ test('recipe evaluator awards perfect score with varied compliments and payout',
   assert.equal(result1.accuracyPercent, 100);
   assert.equal(result1.issues.length, 0);
   assert.equal(result1.customerExpression, 'happy');
-  assert.equal(result1.basePayment, 8.0);
-  assert.equal(result1.tipAmount, 2.5);
-  assert.equal(result1.totalPayout, 10.5);
+  const expectedBase =
+    MENU_PRICING_CONFIG.classicBaseByPieces[6] + MENU_PRICING_CONFIG.extraTokSurcharge;
+  const expectedTip = TIP_ECONOMY_CONFIG.classicPerfectBaseTip[6];
+  assert.equal(result1.basePayment, expectedBase);
+  assert.equal(result1.tipAmount, expectedTip);
+  assert.equal(result1.totalPayout, Number((expectedBase + expectedTip).toFixed(2)));
   assert.notEqual(result1.reactionDialogue, result2.reactionDialogue);
 });
 

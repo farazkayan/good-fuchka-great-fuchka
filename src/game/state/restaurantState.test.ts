@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { MENU_PRICING_CONFIG, TIP_ECONOMY_CONFIG } from '../day/economyConfig';
 import {
   canAcceptOrder,
   canClarifyOrder,
@@ -159,15 +160,23 @@ test('pressing Serve returns to counter with plate preserved without auto-evalua
   assert.equal(reacted.orderStatus, 'reacting');
   assert.equal(reacted.orderEvaluated, true);
   assert.equal(reacted.evaluation?.tier, 'perfect');
-  assert.equal(reacted.evaluation?.totalPayout, 10.5);
-  assert.equal(reacted.money, 35.5);
+  const expectedPayout = Number(
+    (
+      MENU_PRICING_CONFIG.classicBaseByPieces[6] +
+      MENU_PRICING_CONFIG.extraTokSurcharge +
+      TIP_ECONOMY_CONFIG.classicPerfectBaseTip[6]
+    ).toFixed(2),
+  );
+  const expectedWallet = Number((25.0 + expectedPayout).toFixed(2));
+  assert.equal(reacted.evaluation?.totalPayout, expectedPayout);
+  assert.equal(reacted.money, expectedWallet);
 
   // Duplicate handoff is a strict no-op (no double payment!)
   const duplicateHandoff = transitionRestaurantState(reacted, {
     type: 'HANDOFF_PLATE',
   });
   assert.equal(duplicateHandoff, reacted);
-  assert.equal(duplicateHandoff.money, 35.5);
+  assert.equal(duplicateHandoff.money, expectedWallet);
 
   // Next customer cannot spawn while current customer is still reacting
   const blockedDuringReaction = transitionRestaurantState(reacted, {
@@ -192,7 +201,7 @@ test('pressing Serve returns to counter with plate preserved without auto-evalua
   assert.notEqual(nextCustomer.activeOrder.customerName, 'Clara');
   assert.equal(nextCustomer.completedOrderCount, 1);
   assert.equal(nextCustomer.timeLabel, '12:00 PM');
-  assert.equal(nextCustomer.money, 35.5);
+  assert.equal(nextCustomer.money, expectedWallet);
 
   // Duplicate spawn is blocked once next customer is active
   const duplicateSpawn = transitionRestaurantState(nextCustomer, {

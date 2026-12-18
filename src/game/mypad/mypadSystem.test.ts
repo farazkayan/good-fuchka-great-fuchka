@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { ACHIEVEMENT_REWARDS } from '../day/economyConfig';
 import {
   applyGarnishToSlot,
   crackShellInSlot,
@@ -193,7 +194,10 @@ test('MyPad Achievements claim Taka reward strictly once', () => {
     type: 'CLAIM_ACHIEVEMENT',
     achievementId: 'ach_first_shift',
   });
-  assert.equal(state.money, Number((moneyBefore + 6).toFixed(2)));
+  assert.equal(
+    state.money,
+    Number((moneyBefore + (ACHIEVEMENT_REWARDS.ach_first_shift ?? 0)).toFixed(2)),
+  );
   assert.equal(state.mypadProgress.claimedAchievementIds.includes('ach_first_shift'), true);
 
   // Second claim rejected cleanly
