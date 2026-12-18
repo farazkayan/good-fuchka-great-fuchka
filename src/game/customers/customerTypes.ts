@@ -5,11 +5,18 @@ import type {
   SpicePreference,
 } from '../prep/recipes';
 import type { FuchkaRecipeId } from '../prep/recipeCatalog';
+import type { ModularAppearanceConfig } from './art/characterArtTypes';
 import type {
   CustomerBehaviorTraits,
   CustomerPersonalityId,
   CustomerPreferenceProfile,
 } from './customerPersonalities';
+
+export type CustomerPopulationTier =
+  | 'original_cast'
+  | 'signature'
+  | 'resident'
+  | 'dynamic_arrival';
 
 export type CustomerArchetype =
   | 'friendly_regular'
@@ -64,11 +71,17 @@ export interface CustomerVisualConfig {
   readonly originX: number;
   readonly baseScale: number;
   readonly entranceStyle: CustomerEntranceStyle;
+  /** Optional modular layered appearance config for signature & neighbourhood residents. */
+  readonly modularAppearance?: ModularAppearanceConfig;
 }
 
 export interface CustomerDefinition {
   readonly id: string;
   readonly name: string;
+  /** Population tier distinguishing original 12 illustrated cast, curated signature cast, and persistent residents. */
+  readonly populationTier?: CustomerPopulationTier;
+  /** Stable numeric sequence for persistent procedural residents (1..500 initial, 501+ dynamic arrivals). */
+  readonly residentNumber?: number;
   readonly archetype: CustomerArchetype;
   /** Behavioral personality category driving patience, order complexity, dialogue, and reactions. */
   readonly personalityId: CustomerPersonalityId;
@@ -115,3 +128,26 @@ export interface CustomerVisitRecord {
   /** Total completed Classic Fuchka visits recorded for this customer. */
   readonly classicVisitsCount?: number;
 }
+
+/**
+ * Compact persistent state tracking the Infinite Neighbourhood's dynamic newcomer expansion.
+ * Initial 48 signature regulars + 500 initial residents (res_0001..res_0500) are deterministic
+ * from the world seed; dynamic newcomers (res_0501+) are minted cleanly on demand.
+ */
+export interface NeighbourhoodPopulationState {
+  readonly worldSeed: string;
+  readonly nextDynamicResidentSeq: number;
+  readonly discoveredDynamicResidentIds: readonly string[];
+}
+
+export const DEFAULT_NEIGHBOURHOOD_WORLD_SEED = 'maple-row-fuchka-v1';
+export const FIRST_DYNAMIC_RESIDENT_SEQ = 501;
+
+export function createInitialNeighbourhoodState(): NeighbourhoodPopulationState {
+  return {
+    worldSeed: DEFAULT_NEIGHBOURHOOD_WORLD_SEED,
+    nextDynamicResidentSeq: FIRST_DYNAMIC_RESIDENT_SEQ,
+    discoveredDynamicResidentIds: [],
+  };
+}
+

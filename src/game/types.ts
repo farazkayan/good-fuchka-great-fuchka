@@ -4,7 +4,10 @@ import type {
   OrderComplexity,
   OrderComplexityClass,
 } from './customers/customerPersonalities';
-import type { CustomerVisitRecord } from './customers/customerTypes';
+import type {
+  CustomerVisitRecord,
+  NeighbourhoodPopulationState,
+} from './customers/customerTypes';
 import type { DailyStats, DayReceiptSummary } from './day/dailyStats';
 import type {
   IngredientExpenseType,
@@ -102,6 +105,7 @@ export interface RestaurantState {
   readonly lastPayout: number | null;
   readonly dailyStats: DailyStats;
   readonly customerRecords: Readonly<Record<string, CustomerVisitRecord>>;
+  readonly neighbourhoodState?: NeighbourhoodPopulationState;
   readonly recentCustomerIds: readonly string[];
   readonly recentOrderHistory?: readonly RecentOrderHistoryEntry[];
   readonly unlocks: readonly string[];

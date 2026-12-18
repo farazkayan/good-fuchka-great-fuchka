@@ -271,6 +271,8 @@ export class MainMenuScene extends Phaser.Scene {
       pendingNextDay: false,
       shopProgress: this.homeState.shopProgress,
       mypadProgress: this.homeState.mypadProgress,
+      gardenProgress: this.homeState.gardenProgress,
+      neighbourhoodState: this.homeState.neighbourhoodState,
       activeShiftSnapshot: this.activeShiftSnapshot,
     });
   }

@@ -8,6 +8,7 @@ import type {
 import { GAME_WIDTH } from '../constants';
 import { getCustomerById } from '../customers/customerRoster';
 import {
+  advanceNeighbourhoodStateForCustomer,
   recordCustomerVisit,
   spawnNextCustomerOrder,
 } from '../customers/customerSpawner';
@@ -90,7 +91,11 @@ import {
   recordDaySettledInMyPad,
 } from '../mypad/mypadManager';
 import { DEFAULT_CUSTOMER_ORDER } from './customerOrders';
-import type { ActiveShiftSnapshot, SaveGameData } from './saveStorage';
+import {
+  sanitizeNeighbourhoodState,
+  type ActiveShiftSnapshot,
+  type SaveGameData,
+} from './saveStorage';
 
 export { DEFAULT_CUSTOMER_ORDER };
 
@@ -226,6 +231,11 @@ export function createInitialRestaurantState(
   const upgradePatienceDecayMultiplier =
     opts.upgradePatienceDecayMultiplier ?? modifiers.patienceDecayMultiplier;
 
+  const initialNeighbourhoodState = sanitizeNeighbourhoodState(
+    saved?.neighbourhoodState,
+    customerRecords,
+  );
+
   const firstOrder =
     opts.initialOrder ??
     spawnNextCustomerOrder({
@@ -233,12 +243,18 @@ export function createInitialRestaurantState(
       dayNumber,
       recentCustomerIds: [],
       visitRecords: customerRecords,
+      neighbourhoodState: initialNeighbourhoodState,
       forceCustomerId:
         dayNumber === 1 && totalOrdersCompleted === 0 ? 'clara' : undefined,
       unlockedIngredients: shopProgress.unlockedIngredients,
       foodieSpawnBonus: modifiers.foodieSpawnBonus,
       random: opts.random,
     });
+
+  const nextNeighbourhoodState = advanceNeighbourhoodStateForCustomer(
+    initialNeighbourhoodState,
+    firstOrder.customerId,
+  );
 
   const firstCustomer = getCustomerById(firstOrder.customerId);
   const startMinutes = DAY_CLOCK_CONFIG.OPEN_MINUTES;
@@ -273,6 +289,7 @@ export function createInitialRestaurantState(
     lastPayout: null,
     dailyStats: createInitialDailyStats(dayNumber, money),
     customerRecords,
+    neighbourhoodState: nextNeighbourhoodState,
     recentCustomerIds: [firstOrder.customerId],
     unlocks,
     soundEnabled,
@@ -380,6 +397,10 @@ export function restoreRestaurantStateFromSnapshot(
     lastPayout: snap.lastPayout,
     dailyStats: normalizeDailyStats(snap.dailyStats),
     customerRecords: savedData.customerRecords,
+    neighbourhoodState: sanitizeNeighbourhoodState(
+      savedData.neighbourhoodState,
+      savedData.customerRecords,
+    ),
     recentCustomerIds: snap.recentCustomerIds,
     unlocks: savedData.unlocks,
     soundEnabled: savedData.settings.soundEnabled,
@@ -822,6 +843,7 @@ export function transitionRestaurantState(
         dayNumber: state.dayNumber,
         recentCustomerIds: state.recentCustomerIds,
         visitRecords: state.customerRecords,
+        neighbourhoodState: state.neighbourhoodState,
         recentOrderHistory: prevOrderHistory,
         unlockedIngredients: state.shopProgress.unlockedIngredients,
         foodieSpawnBonus: modifiers.foodieSpawnBonus,
@@ -829,6 +851,10 @@ export function transitionRestaurantState(
       });
 
       const nextCustomer = getCustomerById(nextOrder.customerId);
+      const nextNeighbourhood = advanceNeighbourhoodStateForCustomer(
+        state.neighbourhoodState,
+        nextOrder.customerId,
+      );
       const nextRecent = [
         ...state.recentCustomerIds.slice(-4),
         nextOrder.customerId,
@@ -836,6 +862,7 @@ export function transitionRestaurantState(
 
       return {
         ...state,
+        neighbourhoodState: nextNeighbourhood,
         recentOrderHistory: prevOrderHistory,
         orderStatus: 'pending',
         dialogueStage: 'initial',
@@ -1192,15 +1219,21 @@ export function transitionRestaurantState(
         dayNumber: nextDayNumber,
         recentCustomerIds: state.recentCustomerIds,
         visitRecords: state.customerRecords,
+        neighbourhoodState: state.neighbourhoodState,
         recentOrderHistory: [],
         unlockedIngredients: state.shopProgress.unlockedIngredients,
         foodieSpawnBonus: modifiers.foodieSpawnBonus,
         random: action.random,
       });
       const nextCustomer = getCustomerById(nextOrder.customerId);
+      const nextNeighbourhood = advanceNeighbourhoodStateForCustomer(
+        state.neighbourhoodState,
+        nextOrder.customerId,
+      );
 
       return {
         ...state,
+        neighbourhoodState: nextNeighbourhood,
         dayPhase: 'opening',
         isPaused: false,
         isShopOpen: false,

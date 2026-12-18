@@ -1441,6 +1441,7 @@ export class RestaurantScene extends Phaser.Scene {
       shopProgress: this.state.shopProgress,
       mypadProgress: this.state.mypadProgress,
       gardenProgress: this.state.gardenProgress,
+      neighbourhoodState: this.state.neighbourhoodState,
       activeShiftSnapshot,
     });
   }

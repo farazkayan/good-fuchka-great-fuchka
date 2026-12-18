@@ -1,5 +1,7 @@
 import { ASSET_KEYS } from '../assets/assetManifest';
 import type { CustomerDefinition } from './customerTypes';
+import { EXPANDED_SIGNATURE_BY_ID } from './signatureCustomers';
+import { resolveProceduralResidentById } from './proceduralPopulation';
 
 /**
  * Cast of 12 original illustrated customers reflecting a lively multicultural
@@ -1501,5 +1503,14 @@ const ROSTER_BY_ID = new Map<string, CustomerDefinition>(
 );
 
 export function getCustomerById(customerId: string): CustomerDefinition {
-  return ROSTER_BY_ID.get(customerId) ?? CUSTOMER_ROSTER[0]!;
+  const original = ROSTER_BY_ID.get(customerId);
+  if (original) return original;
+
+  const signature = EXPANDED_SIGNATURE_BY_ID.get(customerId);
+  if (signature) return signature;
+
+  const procedural = resolveProceduralResidentById(customerId);
+  if (procedural) return procedural;
+
+  return CUSTOMER_ROSTER[0]!;
 }

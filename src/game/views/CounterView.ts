@@ -338,7 +338,7 @@ export class CounterView {
       this.resetPlateVisibility(false);
 
       this.customer.setPatienceTier('left');
-      this.customer.setExpression('neutral');
+      this.customer.setExpression('disappointed');
       if (this.lastDisappointedOrderId !== state.activeOrder.id) {
         this.lastDisappointedOrderId = state.activeOrder.id;
         this.customer.playDisappointedAnimation();
@@ -364,7 +364,13 @@ export class CounterView {
       this.resetPlateVisibility(false);
 
       this.customer.setPatienceTier('happy');
-      this.customer.setExpression(state.evaluation.customerExpression);
+      const reactionExpression =
+        state.evaluation.tier === 'perfect'
+          ? 'excited'
+          : state.evaluation.tier === 'needs_work'
+            ? 'disappointed'
+            : state.evaluation.customerExpression;
+      this.customer.setExpression(reactionExpression);
       this.dialogueBubble.updateContent({
         speakerName: state.activeOrder.customerName,
         speakerBadge,
@@ -446,7 +452,7 @@ export class CounterView {
         this.dragPrompt.setVisible(this.canDragPlate);
       }
 
-      this.customer.setExpression(isVisiblyImpatient ? 'explaining' : 'happy');
+      this.customer.setExpression(isVisiblyImpatient ? 'impatient' : 'happy');
       this.dialogueBubble.updateContent({
         speakerName: state.activeOrder.customerName,
         speakerBadge,
@@ -470,7 +476,7 @@ export class CounterView {
     this.resetPlateVisibility(false);
 
     if (state.dialogueStage === 'accepted') {
-      this.customer.setExpression(isVisiblyImpatient ? 'explaining' : 'happy');
+      this.customer.setExpression(isVisiblyImpatient ? 'impatient' : 'happy');
       this.dialogueBubble.updateContent({
         speakerName: state.activeOrder.customerName,
         speakerBadge,
@@ -497,7 +503,7 @@ export class CounterView {
       return;
     }
 
-    this.customer.setExpression(isVisiblyImpatient ? 'explaining' : 'neutral');
+    this.customer.setExpression(isVisiblyImpatient ? 'impatient' : 'neutral');
     this.dialogueBubble.updateContent({
       speakerName: state.activeOrder.customerName,
       speakerBadge,

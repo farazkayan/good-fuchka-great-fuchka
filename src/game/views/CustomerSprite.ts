@@ -1,6 +1,11 @@
 import Phaser from 'phaser';
 import { COLORS } from '../constants';
 import type { CustomerDefinition } from '../customers/customerTypes';
+import type { ModularExpressionId } from '../customers/art/characterArtTypes';
+import {
+  pinCustomerPortraitTextures,
+  resolveCustomerPortraitTexture,
+} from '../customers/art/ModularPortraitRenderer';
 import { CUSTOMER_ROSTER } from '../customers/customerRoster';
 import type { PatienceTier } from '../patience/patienceConfig';
 import {
@@ -8,13 +13,16 @@ import {
   type CustomerReactionProfile,
 } from '../prep/prepFeedbackLogic';
 
-export type CustomerExpression = 'neutral' | 'explaining' | 'happy';
+export type CustomerExpression = ModularExpressionId;
+
+const COUNTER_PIN_SCOPE = 'counter_active_customer';
 
 /**
- * Hand-drawn illustrated customer character standing naturally behind the counter.
- * Dynamically renders any of the 12 cast characters with per-character alignment,
- * expression switching, patience-aware body language, personality-matched entrance/departure
- * and serving reactions, warm idle breathing, and reduced-motion accessibility.
+ * Illustrated customer character standing naturally behind the counter.
+ * Renders original hand-illustrated regulars AND runtime-composited modular
+ * signature regulars & infinite neighbourhood residents with per-character alignment,
+ * 7-expression switching, patience-aware body language, personality-matched reactions,
+ * warm idle breathing, and reduced-motion accessibility.
  */
 export class CustomerSprite extends Phaser.GameObjects.Container {
   private readonly characterImage: Phaser.GameObjects.Image;
@@ -39,8 +47,15 @@ export class CustomerSprite extends Phaser.GameObjects.Container {
     this.baseY = y;
     this.activeCustomer = initialCustomer;
 
+    const initialTexture = resolveCustomerPortraitTexture(
+      scene,
+      initialCustomer,
+      'neutral',
+    );
+    pinCustomerPortraitTextures(scene, COUNTER_PIN_SCOPE, [initialTexture]);
+
     this.characterImage = scene.add
-      .image(0, 0, initialCustomer.visuals.neutralTexture)
+      .image(0, 0, initialTexture)
       .setOrigin(initialCustomer.visuals.originX, 1)
       .setScale(initialCustomer.visuals.baseScale);
 
@@ -93,8 +108,14 @@ export class CustomerSprite extends Phaser.GameObjects.Container {
     this.activeCustomer = customer;
     this.expression = 'neutral';
     this.patienceTier = 'happy';
+    const textureKey = resolveCustomerPortraitTexture(
+      this.scene,
+      customer,
+      'neutral',
+    );
+    pinCustomerPortraitTextures(this.scene, COUNTER_PIN_SCOPE, [textureKey]);
     this.characterImage
-      .setTexture(customer.visuals.neutralTexture)
+      .setTexture(textureKey)
       .setOrigin(customer.visuals.originX, 1)
       .setScale(customer.visuals.baseScale)
       .setY(0)
@@ -148,17 +169,23 @@ export class CustomerSprite extends Phaser.GameObjects.Container {
       return;
     }
     this.expression = expression;
+    pinCustomerPortraitTextures(this.scene, COUNTER_PIN_SCOPE, [textureKey]);
     this.characterImage.setTexture(textureKey);
 
     const scale = this.activeCustomer.visuals.baseScale;
     this.scene.tweens.killTweensOf(this.characterImage);
+
+    const isPositiveExpression =
+      expression === 'happy' ||
+      expression === 'excited' ||
+      expression === 'surprised';
 
     if (this.reducedMotion) {
       this.characterImage.setY(0).setAngle(0).setScale(scale);
     } else {
       this.scene.tweens.add({
         targets: this.characterImage,
-        y: expression === 'happy' ? -12 : -6,
+        y: isPositiveExpression ? -12 : -6,
         scaleX: scale * 1.025,
         scaleY: scale * 1.025,
         duration: 135,
@@ -171,7 +198,7 @@ export class CustomerSprite extends Phaser.GameObjects.Container {
       });
     }
 
-    if (expression === 'happy') {
+    if (expression === 'happy' || expression === 'excited') {
       this.scene.tweens.killTweensOf(this.reactionBadge);
       if (this.reducedMotion) {
         this.reactionBadge.setAlpha(1).setY(-6);
@@ -449,8 +476,14 @@ export class CustomerSprite extends Phaser.GameObjects.Container {
 
     const { visuals } = this.activeCustomer;
     this.expression = 'neutral';
+    const neutralTexture = resolveCustomerPortraitTexture(
+      this.scene,
+      this.activeCustomer,
+      'neutral',
+    );
+    pinCustomerPortraitTextures(this.scene, COUNTER_PIN_SCOPE, [neutralTexture]);
     this.characterImage
-      .setTexture(visuals.neutralTexture)
+      .setTexture(neutralTexture)
       .setOrigin(visuals.originX, 1)
       .setY(0)
       .setAngle(0)
@@ -533,14 +566,11 @@ export class CustomerSprite extends Phaser.GameObjects.Container {
   }
 
   private getTextureForExpression(expression: CustomerExpression): string {
-    switch (expression) {
-      case 'happy':
-        return this.activeCustomer.visuals.happyTexture;
-      case 'explaining':
-        return this.activeCustomer.visuals.explainingTexture;
-      default:
-        return this.activeCustomer.visuals.neutralTexture;
-    }
+    return resolveCustomerPortraitTexture(
+      this.scene,
+      this.activeCustomer,
+      expression,
+    );
   }
 
   private startIdleBobbing(): void {

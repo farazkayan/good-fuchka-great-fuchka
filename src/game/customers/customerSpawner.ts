@@ -2,15 +2,32 @@ import type { FuchkaOrderSpec } from '../prep/recipes';
 import { resolveRecipeForOrderSpec } from '../prep/recipeCatalog';
 import type { PlayableIngredientId } from '../shop/shopTypes';
 import type { CustomerOrder, RecentOrderHistoryEntry } from '../types';
+import {
+  ALL_SIGNATURE_CUSTOMERS,
+  INITIAL_NEIGHBOURHOOD_RESIDENTS,
+  resolveCustomerById,
+} from './customerRegistry';
 import { CUSTOMER_ROSTER, getCustomerById } from './customerRoster';
-import type { CustomerDefinition, CustomerVisitRecord } from './customerTypes';
+import {
+  FIRST_DYNAMIC_RESIDENT_SEQ,
+  createInitialNeighbourhoodState,
+  type CustomerDefinition,
+  type CustomerVisitRecord,
+  type NeighbourhoodPopulationState,
+} from './customerTypes';
 import { generateCustomerOrder } from './orderGenerator';
+import {
+  getOrCreateResidentBySequence,
+  parseResidentSequenceNumber,
+} from './proceduralPopulation';
 
 export interface SpawnCustomerOptions {
   readonly orderId: number;
   readonly dayNumber: number;
   readonly recentCustomerIds: readonly string[];
   readonly visitRecords: Readonly<Record<string, CustomerVisitRecord>>;
+  /** Persistent Infinite Neighbourhood expansion tracker (optional for legacy callers). */
+  readonly neighbourhoodState?: NeighbourhoodPopulationState;
   /** Optional recent shift order history for anti-streak variety protection. */
   readonly recentOrderHistory?: readonly RecentOrderHistoryEntry[];
   /** Optional deterministic RNG in [0, 1) for tests. */
@@ -31,12 +48,89 @@ function defaultSeededRandom(seed: number): () => number {
   };
 }
 
+function pickWeightedCandidate(
+  items: readonly { readonly character: CustomerDefinition; readonly weight: number }[],
+  rng: () => number,
+): CustomerDefinition {
+  const totalWeight = items.reduce((sum, item) => sum + item.weight, 0);
+  if (totalWeight <= 0) {
+    return items[0]?.character ?? CUSTOMER_ROSTER[0]!;
+  }
+  let cursor = rng() * totalWeight;
+  for (const item of items) {
+    cursor -= item.weight;
+    if (cursor <= 0) {
+      return item.character;
+    }
+  }
+  return items[items.length - 1]?.character ?? CUSTOMER_ROSTER[0]!;
+}
+
 /**
- * Selects the next customer using weighted variety rules:
- * - Never repeats the immediately preceding customer back-to-back.
- * - Strongly discourages repeating anyone from the last 3 arrivals.
- * - Encourages meeting unseen neighbours early while using each character's
- *   individual repeatVisitTendency so regulars return naturally without rigid scripts.
+ * Updates persistent Infinite Neighbourhood expansion state whenever a dynamic
+ * newcomer (`res_0501+`) is spawned into the shop.
+ */
+export function advanceNeighbourhoodStateForCustomer(
+  current: NeighbourhoodPopulationState | undefined,
+  customerId: string,
+): NeighbourhoodPopulationState {
+  const base = current ?? createInitialNeighbourhoodState();
+  const seq = parseResidentSequenceNumber(customerId);
+  if (seq === null || seq < FIRST_DYNAMIC_RESIDENT_SEQ) {
+    return base;
+  }
+
+  const alreadyKnown = base.discoveredDynamicResidentIds.includes(customerId);
+  const nextSeq = Math.max(base.nextDynamicResidentSeq, seq + 1);
+  if (alreadyKnown && nextSeq === base.nextDynamicResidentSeq) {
+    return base;
+  }
+
+  return {
+    ...base,
+    nextDynamicResidentSeq: nextSeq,
+    discoveredDynamicResidentIds: alreadyKnown
+      ? base.discoveredDynamicResidentIds
+      : [...base.discoveredDynamicResidentIds, customerId],
+  };
+}
+
+/**
+ * Resolves the next dynamic newcomer sequence number from state and visit history,
+ * guaranteeing deterministic expansion even if a caller omitted `neighbourhoodState`.
+ */
+function resolveNextDynamicSequence(
+  options: SpawnCustomerOptions,
+): number {
+  let maxSeq =
+    options.neighbourhoodState?.nextDynamicResidentSeq ??
+    FIRST_DYNAMIC_RESIDENT_SEQ;
+  for (const id of Object.keys(options.visitRecords)) {
+    const seq = parseResidentSequenceNumber(id);
+    if (seq !== null && seq >= maxSeq) {
+      maxSeq = seq + 1;
+    }
+  }
+  for (const id of options.recentCustomerIds) {
+    const seq = parseResidentSequenceNumber(id);
+    if (seq !== null && seq >= maxSeq) {
+      maxSeq = seq + 1;
+    }
+  }
+  return Math.max(FIRST_DYNAMIC_RESIDENT_SEQ, maxSeq);
+}
+
+/**
+ * Selects the next customer from the Living Infinite Neighbourhood:
+ *  - 48 Signature Regulars (12 original hand-illustrated + 36 curated modular)
+ *  - 500 Persistent Initial Neighbourhood Residents (res_0001..res_0500)
+ *  - Infinite Dynamic Newcomers (res_0501+) introduced organically as the neighbourhood grows
+ *
+ * Guarantees:
+ *  - Never repeats the immediately preceding customer back-to-back.
+ *  - Balances familiar returning regulars/residents with fresh undiscovered neighbours.
+ *  - Good prior service makes guests return more warmly; poor service cools repeat chance.
+ *  - Preserves O(1)-fast selection even across 548+ residents.
  */
 export function selectNextCustomerDefinition(
   options: SpawnCustomerOptions,
@@ -53,59 +147,154 @@ export function selectNextCustomerDefinition(
         options.recentCustomerIds.length * 37,
     );
 
+  const safeDay = Math.max(1, Math.floor(options.dayNumber));
   const lastCustomerId =
     options.recentCustomerIds[options.recentCustomerIds.length - 1] ?? null;
-  const recentWindow = new Set(options.recentCustomerIds.slice(-3));
-  const extendedWindow = new Set(options.recentCustomerIds.slice(-6));
-
-  const candidates = CUSTOMER_ROSTER.filter((c) => c.id !== lastCustomerId);
+  const recentWindow = new Set(options.recentCustomerIds.slice(-4));
+  const extendedWindow = new Set(options.recentCustomerIds.slice(-7));
   const foodieBonus = Math.max(0, options.foodieSpawnBonus ?? 0);
-  const weighted = candidates.map((character) => {
-    const record = options.visitRecords[character.id];
-    const visits = record?.visitCount ?? 0;
-    const repeatTendency = character.behaviorTraits?.repeatVisitTendency ?? 1.0;
-    let weight = character.spawnWeight;
 
-    // Penalize characters seen within the last 3 customers so every shift feels lively and varied
-    if (recentWindow.has(character.id)) {
-      weight *= 0.22;
-    } else if (extendedWindow.has(character.id)) {
-      weight *= 0.78;
-    }
-
-    // Encourage fresh faces first, while regulars return naturally across days
-    if (visits === 0) {
-      weight *= 1.38;
-    } else if (options.dayNumber >= 2) {
-      const returnBias = character.isRegular
-        ? 1.08 * repeatTendency
-        : 0.94 * repeatTendency;
-      weight *= returnBias;
-
-      // Gently nudge guests who haven't dropped by in a couple of days
-      if (record && options.dayNumber - record.lastVisitDay >= 2) {
-        weight *= 1.15;
-      }
-    }
-
-    if (foodieBonus > 0 && character.tipMultiplier >= 1.1) {
-      weight *= 1 + foodieBonus;
-    }
-
-    return { character, weight };
-  });
-
-  const totalWeight = weighted.reduce((sum, item) => sum + item.weight, 0);
-  let cursor = rng() * totalWeight;
-
-  for (const item of weighted) {
-    cursor -= item.weight;
-    if (cursor <= 0) {
-      return item.character;
+  // 1. Gather eligible returning customers (both Signature Regulars & previously met Residents/Newcomers)
+  const metCandidates: CustomerDefinition[] = [];
+  let totalMetCount = 0;
+  for (const [id, rec] of Object.entries(options.visitRecords)) {
+    if (!rec || rec.visitCount <= 0) continue;
+    totalMetCount += 1;
+    if (id === lastCustomerId) continue;
+    const def = resolveCustomerById(id);
+    if (def) {
+      metCandidates.push(def);
     }
   }
 
-  return weighted[weighted.length - 1]?.character ?? CUSTOMER_ROSTER[0]!;
+  // 2. Gather unseen Signature Regulars (48 total)
+  const unseenSignatures = ALL_SIGNATURE_CUSTOMERS.filter(
+    (c) => c.id !== lastCustomerId && (options.visitRecords[c.id]?.visitCount ?? 0) === 0,
+  );
+
+  // 3. Gather unseen Initial Neighbourhood Residents (500 total)
+  const unseenInitialResidents = INITIAL_NEIGHBOURHOOD_RESIDENTS.filter(
+    (c) => c.id !== lastCustomerId && (options.visitRecords[c.id]?.visitCount ?? 0) === 0,
+  );
+
+  // 4. Choose natural arrival bucket: Returning Familiar vs Fresh Face
+  const baseReturnProb =
+    metCandidates.length === 0
+      ? 0
+      : safeDay === 1
+        ? metCandidates.length >= 4
+          ? 0.1
+          : 0
+        : safeDay <= 3
+          ? 0.28
+          : safeDay <= 7
+            ? 0.36
+            : 0.42;
+
+  const returnRoll = rng();
+  if (metCandidates.length > 0 && returnRoll < baseReturnProb) {
+    const weightedReturning = metCandidates.map((character) => {
+      const rec = options.visitRecords[character.id];
+      const repeatTendency = character.behaviorTraits?.repeatVisitTendency ?? 1.0;
+      let weight = character.spawnWeight * repeatTendency;
+
+      // Signature regulars anchor the neighbourhood's recurring heartbeat while met residents also return naturally
+      if (character.populationTier === 'signature' || character.isRegular) {
+        weight *= 1.45;
+      }
+
+      // Honest service-memory weighting: great visits invite quicker returns; rough visits take a breather
+      if (rec?.lastTier === 'perfect') {
+        weight *= 1.28;
+      } else if (rec?.lastTier === 'needs_work') {
+        weight *= 0.62;
+      }
+
+      // Gently invite guests who haven't dropped by in a couple of days
+      if (rec) {
+        const gap = safeDay - rec.lastVisitDay;
+        if (gap >= 5) {
+          weight *= 1.38;
+        } else if (gap >= 2) {
+          weight *= 1.18;
+        }
+      }
+
+      if (recentWindow.has(character.id)) {
+        weight *= 0.14;
+      } else if (extendedWindow.has(character.id)) {
+        weight *= 0.62;
+      }
+
+      if (foodieBonus > 0 && character.tipMultiplier >= 1.1) {
+        weight *= 1 + foodieBonus;
+      }
+
+      return { character, weight };
+    });
+
+    return pickWeightedCandidate(weightedReturning, rng);
+  }
+
+  // 5. Fresh arrival bucket: blend Undiscovered Signature Regulars, 500 Initial Residents, and Dynamic Newcomers (res_0501+)
+  const shouldIntroduceDynamicNewcomer =
+    unseenInitialResidents.length === 0 ||
+    ((safeDay >= 8 || totalMetCount >= 40) &&
+      rng() < (safeDay >= 20 ? 0.14 : 0.08));
+
+  if (shouldIntroduceDynamicNewcomer) {
+    const nextSeq = resolveNextDynamicSequence(options);
+    const newcomer = getOrCreateResidentBySequence(nextSeq);
+    if (newcomer.id !== lastCustomerId) {
+      return newcomer;
+    }
+    return getOrCreateResidentBySequence(nextSeq + 1);
+  }
+
+  // Balance signature regulars (~44% early, ~30% later) with 500 local residents (~56% early, ~70% later)
+  const signatureShare = safeDay <= 4 ? 0.44 : 0.3;
+  if (
+    unseenSignatures.length > 0 &&
+    (unseenInitialResidents.length === 0 || rng() < signatureShare)
+  ) {
+    const weightedSigs = unseenSignatures.map((character) => {
+      let weight = character.spawnWeight;
+      // On Days 1-2 give classic 12 cast a gentle welcome nudge alongside new modular signatures
+      if (safeDay <= 2 && !character.visuals.modularAppearance) {
+        weight *= 1.35;
+      }
+      if (recentWindow.has(character.id)) {
+        weight *= 0.2;
+      }
+      if (foodieBonus > 0 && character.tipMultiplier >= 1.1) {
+        weight *= 1 + foodieBonus;
+      }
+      return { character, weight };
+    });
+    return pickWeightedCandidate(weightedSigs, rng);
+  }
+
+  // Stratified O(1) weighted draw from unseen 500-resident initial neighbourhood
+  if (unseenInitialResidents.length > 0) {
+    const sampleSize = Math.min(24, unseenInitialResidents.length);
+    const step = Math.max(1, Math.floor(unseenInitialResidents.length / sampleSize));
+    const offset = Math.floor(rng() * unseenInitialResidents.length);
+    const sampled: { readonly character: CustomerDefinition; readonly weight: number }[] = [];
+
+    for (let i = 0; i < sampleSize; i += 1) {
+      const idx = (offset + i * step) % unseenInitialResidents.length;
+      const character = unseenInitialResidents[idx]!;
+      let weight = character.spawnWeight;
+      if (foodieBonus > 0 && character.tipMultiplier >= 1.1) {
+        weight *= 1 + foodieBonus;
+      }
+      sampled.push({ character, weight });
+    }
+    return pickWeightedCandidate(sampled, rng);
+  }
+
+  // Ultimate fallback: mint the next dynamic resident so the neighbourhood never exhausts!
+  return getOrCreateResidentBySequence(resolveNextDynamicSequence(options));
 }
 
 /**

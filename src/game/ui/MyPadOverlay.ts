@@ -7,8 +7,15 @@ import {
   GAME_WIDTH,
   TEXT_RESOLUTION,
 } from '../constants';
+import {
+  clearPinnedCustomerPortraitScope,
+  pinCustomerPortraitTextures,
+  resolveCustomerPortraitTexture,
+} from '../customers/art/ModularPortraitRenderer';
 import { getPersonalityProfile } from '../customers/customerPersonalities';
-import { CUSTOMER_ROSTER, getCustomerById } from '../customers/customerRoster';
+import { ALL_SIGNATURE_CUSTOMERS } from '../customers/customerRegistry';
+import { getCustomerById } from '../customers/customerRoster';
+import type { CustomerDefinition } from '../customers/customerTypes';
 import { formatTaka } from '../day/economy';
 import {
   ACHIEVEMENT_CATALOG,
@@ -295,6 +302,7 @@ export class MyPadOverlay {
 
   public hide(): void {
     this.isOpen = false;
+    clearPinnedCustomerPortraitScope(this.scene, 'mypad_portraits');
     this.root.setVisible(false);
   }
 
@@ -314,11 +322,15 @@ export class MyPadOverlay {
   }
 
   public destroy(): void {
+    clearPinnedCustomerPortraitScope(this.scene, 'mypad_portraits');
     this.root.destroy(true);
   }
 
   private render(state: RestaurantState): void {
     this.screenContent.removeAll(true);
+    if (this.activeView !== 'reviews' && this.activeView !== 'neighbourhood') {
+      clearPinnedCustomerPortraitScope(this.scene, 'mypad_portraits');
+    }
 
     const isHome = this.activeView === 'home';
     this.backPill.setVisible(!isHome);
@@ -463,7 +475,7 @@ export class MyPadOverlay {
       .text(
         cx,
         stripY,
-        `${formatTaka(state.money)}  ·  ${ratingStr}  ·  ${dishesCount} ${dishesCount === 1 ? 'Dish' : 'Dishes'}  ·  Recipes: ${unlockedRecipes.length}/${FUCHKA_RECIPE_CATALOG.length}  ·  Guests: ${metCount}/${CUSTOMER_ROSTER.length}`,
+        `${formatTaka(state.money)}  ·  ${ratingStr}  ·  ${dishesCount} ${dishesCount === 1 ? 'Dish' : 'Dishes'}  ·  Recipes: ${unlockedRecipes.length}/${FUCHKA_RECIPE_CATALOG.length}  ·  Neighbours: ${metCount} met`,
         {
           fontFamily: FONTS.UI,
           fontSize: '12.5px',
@@ -1108,6 +1120,8 @@ export class MyPadOverlay {
       this.reviewsPage * perPage + perPage,
     );
 
+    const pinnedReviewKeys: string[] = [];
+
     slice.forEach((rev, idx) => {
       const ry = leftY + idx * 126;
       const rh = 114;
@@ -1127,12 +1141,22 @@ export class MyPadOverlay {
 
       const charDef = getCustomerById(rev.customerId);
       if (charDef) {
+        const expr =
+          rev.tier === 'perfect'
+            ? 'happy'
+            : rev.tier === 'needs_work'
+              ? 'disappointed'
+              : 'neutral';
+        const portraitKey = resolveCustomerPortraitTexture(
+          this.scene,
+          charDef,
+          expr,
+        );
+        pinnedReviewKeys.push(portraitKey);
         const portrait = this.scene.add.image(
           rightX + 38,
           ry + 44,
-          rev.tier === 'perfect'
-            ? charDef.visuals.happyTexture
-            : charDef.visuals.neutralTexture,
+          portraitKey,
         );
         const sc = Math.min(44 / portrait.width, 44 / portrait.height);
         portrait.setScale(sc);
@@ -1179,6 +1203,8 @@ export class MyPadOverlay {
       this.screenContent.add([nameTxt, starsTxt, commentTxt]);
     });
 
+    pinCustomerPortraitTextures(this.scene, 'mypad_portraits', pinnedReviewKeys);
+
     if (totalPages > 1) {
       this.renderCompactPager(
         rightX + rightW / 2,
@@ -1197,18 +1223,23 @@ export class MyPadOverlay {
   // APP 4: NEIGHBOURHOOD (Encountered Customer Directory)
   // =========================================================================
   private renderNeighbourhoodApp(state: RestaurantState): void {
-    const metCount = Object.values(state.customerRecords).filter(
+    const metEntries = Object.values(state.customerRecords).filter(
       (r) => r.visitCount > 0,
+    );
+    const metCount = metEntries.length;
+    const signatureIdSet = new Set(ALL_SIGNATURE_CUSTOMERS.map((c) => c.id));
+    const metSigCount = metEntries.filter((r) =>
+      signatureIdSet.has(r.customerId),
     ).length;
 
     const header = this.scene.add
       .text(
         SCREEN_X + 24,
         SCREEN_Y + STATUS_H + 20,
-        `Neighbourhood Regulars Met: ${metCount} / ${CUSTOMER_ROSTER.length} · Meet more guests during service!`,
+        `Neighbours Met: ${metCount} · Signature Regulars: ${metSigCount}/${ALL_SIGNATURE_CUSTOMERS.length} · Living Neighbourhood`,
         {
           fontFamily: FONTS.UI,
-          fontSize: '13.5px',
+          fontSize: '13px',
           fontStyle: '700',
           color: MUTED_INK,
           resolution: TEXT_RESOLUTION,
@@ -1217,13 +1248,35 @@ export class MyPadOverlay {
       .setOrigin(0, 0.5);
     this.screenContent.add(header);
 
+    // Build directory: discovered guests first (highest visits / most recent / signature priority),
+    // followed by undiscovered signature regulars so the player has clear milestones without 500 blank cards.
+    const discoveredChars: CustomerDefinition[] = metEntries
+      .slice()
+      .sort((a, b) => {
+        const aSig = signatureIdSet.has(a.customerId) ? 1 : 0;
+        const bSig = signatureIdSet.has(b.customerId) ? 1 : 0;
+        if (b.visitCount !== a.visitCount) return b.visitCount - a.visitCount;
+        if (bSig !== aSig) return bSig - aSig;
+        return b.lastVisitDay - a.lastVisitDay;
+      })
+      .map((rec) => getCustomerById(rec.customerId));
+
+    const discoveredIdSet = new Set(discoveredChars.map((c) => c.id));
+    const unseenSignatures = ALL_SIGNATURE_CUSTOMERS.filter(
+      (c) => !discoveredIdSet.has(c.id),
+    );
+    const directoryList: readonly CustomerDefinition[] = [
+      ...discoveredChars,
+      ...unseenSignatures,
+    ];
+
     const perPage = 6;
-    const totalPages = Math.max(1, Math.ceil(CUSTOMER_ROSTER.length / perPage));
+    const totalPages = Math.max(1, Math.ceil(directoryList.length / perPage));
     this.neighbourhoodPage = Math.max(
       0,
       Math.min(totalPages - 1, this.neighbourhoodPage),
     );
-    const slice = CUSTOMER_ROSTER.slice(
+    const slice = directoryList.slice(
       this.neighbourhoodPage * perPage,
       this.neighbourhoodPage * perPage + perPage,
     );
@@ -1234,6 +1287,7 @@ export class MyPadOverlay {
     const gapY = 14;
     const startX = SCREEN_X + 24;
     const startY = SCREEN_Y + STATUS_H + 40;
+    const pinnedPortraitKeys: string[] = [];
 
     slice.forEach((char, idx) => {
       const col = idx % 3;
@@ -1258,18 +1312,27 @@ export class MyPadOverlay {
       this.screenContent.add(g);
 
       if (discovered && rec) {
+        const portraitKey = resolveCustomerPortraitTexture(
+          this.scene,
+          char,
+          'happy',
+        );
+        pinnedPortraitKeys.push(portraitKey);
         const portrait = this.scene.add.image(
           x + cardW / 2,
           y + 50,
-          char.visuals.happyTexture,
+          portraitKey,
         );
         const sc = Math.min(58 / portrait.width, 58 / portrait.height);
         portrait.setScale(sc);
 
+        const displayName =
+          char.name.length > 18 ? `${char.name.slice(0, 17)}…` : char.name;
+        const tierStar = signatureIdSet.has(char.id) ? '★ ' : '';
         const name = this.scene.add
-          .text(x + cardW / 2, y + 98, char.name, {
+          .text(x + cardW / 2, y + 98, `${tierStar}${displayName}`, {
             fontFamily: FONTS.TITLE,
-            fontSize: '16.5px',
+            fontSize: '15.5px',
             fontStyle: 'bold',
             color: COLORS.PLUM_INK_HEX,
             resolution: TEXT_RESOLUTION,
@@ -1279,7 +1342,7 @@ export class MyPadOverlay {
         const personality = getPersonalityProfile(char.personalityId);
         const rawFav = char.preferences.favoriteLabel;
         const compactFav =
-          rawFav.length > 24 ? `${rawFav.slice(0, 23)}…` : rawFav;
+          rawFav.length > 22 ? `${rawFav.slice(0, 21)}…` : rawFav;
         const tag = this.scene.add
           .text(
             x + cardW / 2,
@@ -1287,7 +1350,7 @@ export class MyPadOverlay {
             `${personality.shortBadge} · ${compactFav}`,
             {
               fontFamily: FONTS.UI,
-              fontSize: '10.4px',
+              fontSize: '10.2px',
               fontStyle: '700',
               color: '#9D5A28',
               resolution: TEXT_RESOLUTION,
@@ -1308,7 +1371,7 @@ export class MyPadOverlay {
             `Visits: ${rec.visitCount} · Perfect: ${rec.perfectCount} · ${avgAcc}%`,
             {
               fontFamily: FONTS.UI,
-              fontSize: '10.8px',
+              fontSize: '10.6px',
               fontStyle: '700',
               color: MUTED_INK,
               align: 'center',
@@ -1320,7 +1383,7 @@ export class MyPadOverlay {
         const rawNote =
           char.neighborhoodNote ?? `Last seen: Day ${rec.lastVisitDay}`;
         const noteText =
-          rawNote.length > 68 ? `${rawNote.slice(0, 67)}…` : rawNote;
+          rawNote.length > 66 ? `${rawNote.slice(0, 65)}…` : rawNote;
         const note = this.scene.add
           .text(x + cardW / 2, y + 159, noteText, {
             fontFamily: FONTS.UI,
@@ -1347,9 +1410,9 @@ export class MyPadOverlay {
           .setOrigin(0.5);
 
         const unknown = this.scene.add
-          .text(x + cardW / 2, y + 106, 'Undiscovered Guest', {
+          .text(x + cardW / 2, y + 106, 'Undiscovered Regular', {
             fontFamily: FONTS.TITLE,
-            fontSize: '14.5px',
+            fontSize: '14px',
             fontStyle: 'bold',
             color: '#8C7274',
             resolution: TEXT_RESOLUTION,
@@ -1357,7 +1420,7 @@ export class MyPadOverlay {
           .setOrigin(0.5);
 
         const hint = this.scene.add
-          .text(x + cardW / 2, y + 138, 'Serve more shifts to\nmeet this neighbor', {
+          .text(x + cardW / 2, y + 138, 'Serve more shifts to\nmeet this neighbour', {
             fontFamily: FONTS.UI,
             fontSize: '11.5px',
             fontStyle: '600',
@@ -1370,6 +1433,8 @@ export class MyPadOverlay {
         this.screenContent.add([qMark, unknown, hint]);
       }
     });
+
+    pinCustomerPortraitTextures(this.scene, 'mypad_portraits', pinnedPortraitKeys);
 
     if (totalPages > 1) {
       this.renderCompactPager(

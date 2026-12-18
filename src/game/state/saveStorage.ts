@@ -1,4 +1,11 @@
-import type { CustomerVisitRecord } from '../customers/customerTypes';
+import {
+  DEFAULT_NEIGHBOURHOOD_WORLD_SEED,
+  FIRST_DYNAMIC_RESIDENT_SEQ,
+  createInitialNeighbourhoodState,
+  type CustomerVisitRecord,
+  type NeighbourhoodPopulationState,
+} from '../customers/customerTypes';
+import { parseResidentSequenceNumber } from '../customers/proceduralPopulation';
 import { normalizeDailyStats, type DailyStats } from '../day/dailyStats';
 import { STARTING_BALANCE, roundCurrency } from '../day/economy';
 import {
@@ -116,6 +123,7 @@ export interface SaveGameData {
   readonly shopProgress?: ShopProgressState;
   readonly mypadProgress?: MyPadProgressState;
   readonly gardenProgress?: GardenProgressState;
+  readonly neighbourhoodState?: NeighbourhoodPopulationState;
   /**
    * Complete serializable snapshot of an unfinished shift (Save & Return Home / auto-save on tab hide).
    * Cleared cleanly when the shift ends (normally or via Close Restaurant Early).
@@ -154,7 +162,58 @@ export function createDefaultSaveData(): SaveGameData {
     shopProgress: createInitialShopProgress(),
     mypadProgress: createInitialMyPadProgress(1, 0),
     gardenProgress: createInitialGardenState(1),
+    neighbourhoodState: createInitialNeighbourhoodState(),
     activeShiftSnapshot: null,
+  };
+}
+
+export function sanitizeNeighbourhoodState(
+  raw: unknown,
+  customerRecords?: Readonly<Record<string, CustomerVisitRecord>>,
+): NeighbourhoodPopulationState {
+  const defaults = createInitialNeighbourhoodState();
+  const parsed =
+    raw && typeof raw === 'object'
+      ? (raw as Partial<NeighbourhoodPopulationState>)
+      : {};
+
+  const worldSeed =
+    typeof parsed.worldSeed === 'string' && parsed.worldSeed.trim().length > 0
+      ? parsed.worldSeed.slice(0, 64)
+      : DEFAULT_NEIGHBOURHOOD_WORLD_SEED;
+
+  const discoveredSet = new Set<string>();
+  let nextSeq =
+    typeof parsed.nextDynamicResidentSeq === 'number' &&
+    Number.isFinite(parsed.nextDynamicResidentSeq)
+      ? Math.max(FIRST_DYNAMIC_RESIDENT_SEQ, Math.floor(parsed.nextDynamicResidentSeq))
+      : defaults.nextDynamicResidentSeq;
+
+  if (Array.isArray(parsed.discoveredDynamicResidentIds)) {
+    for (const id of parsed.discoveredDynamicResidentIds) {
+      if (typeof id !== 'string') continue;
+      const seq = parseResidentSequenceNumber(id);
+      if (seq !== null && seq >= FIRST_DYNAMIC_RESIDENT_SEQ) {
+        discoveredSet.add(id);
+        if (seq >= nextSeq) nextSeq = seq + 1;
+      }
+    }
+  }
+
+  if (customerRecords) {
+    for (const id of Object.keys(customerRecords)) {
+      const seq = parseResidentSequenceNumber(id);
+      if (seq !== null && seq >= FIRST_DYNAMIC_RESIDENT_SEQ) {
+        discoveredSet.add(id);
+        if (seq >= nextSeq) nextSeq = seq + 1;
+      }
+    }
+  }
+
+  return {
+    worldSeed,
+    nextDynamicResidentSeq: nextSeq,
+    discoveredDynamicResidentIds: Array.from(discoveredSet),
   };
 }
 
@@ -679,13 +738,15 @@ export function loadSavedProgress(
       ? advanceGardenGrowthForNewDay(sanitizedGardenBase, resolvedDay)
       : sanitizeGardenProgress(parsed.gardenProgress, resolvedDay);
 
+    const sanitizedRecords = sanitizeCustomerRecords(parsed.customerRecords);
+
     return {
       version: SAVE_SCHEMA_VERSION,
       dayNumber: resolvedDay,
       money,
       customerHappiness,
       totalOrdersCompleted,
-      customerRecords: sanitizeCustomerRecords(parsed.customerRecords),
+      customerRecords: sanitizedRecords,
       unlocks: baseUnlocks,
       settings,
       pendingNextDay: false,
@@ -696,6 +757,10 @@ export function loadSavedProgress(
         totalOrdersCompleted,
       ),
       gardenProgress: resolvedGarden,
+      neighbourhoodState: sanitizeNeighbourhoodState(
+        parsed.neighbourhoodState,
+        sanitizedRecords,
+      ),
       activeShiftSnapshot,
     };
   } catch {
@@ -736,6 +801,10 @@ export function saveGameProgress(
       gardenProgress: sanitizeGardenProgress(
         data.gardenProgress,
         Math.max(1, Math.floor(data.dayNumber)),
+      ),
+      neighbourhoodState: sanitizeNeighbourhoodState(
+        data.neighbourhoodState,
+        data.customerRecords,
       ),
       activeShiftSnapshot: data.pendingNextDay
         ? null
@@ -823,6 +892,9 @@ export function validateAndImportSaveJson(
     importedUnlocks.push('doi_fuchka');
   }
 
+    const sanitizedImportedRecords = sanitizeCustomerRecords(
+    candidate.customerRecords,
+  );
   const sanitized: SaveGameData = {
     version: SAVE_SCHEMA_VERSION,
     dayNumber: Math.max(1, Math.floor(candidate.dayNumber)),
@@ -837,7 +909,7 @@ export function validateAndImportSaveJson(
       Number.isFinite(candidate.totalOrdersCompleted)
         ? Math.max(0, Math.floor(candidate.totalOrdersCompleted))
         : 0,
-    customerRecords: sanitizeCustomerRecords(candidate.customerRecords),
+    customerRecords: sanitizedImportedRecords,
     unlocks: importedUnlocks,
     settings: sanitizeUserSettings(candidate.settings),
     pendingNextDay: Boolean(candidate.pendingNextDay),
@@ -852,6 +924,10 @@ export function validateAndImportSaveJson(
     gardenProgress: sanitizeGardenProgress(
       candidate.gardenProgress,
       Math.max(1, Math.floor(candidate.dayNumber)),
+    ),
+    neighbourhoodState: sanitizeNeighbourhoodState(
+      candidate.neighbourhoodState,
+      sanitizedImportedRecords,
     ),
     activeShiftSnapshot: candidate.pendingNextDay
       ? null

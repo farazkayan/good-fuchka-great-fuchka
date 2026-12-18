@@ -1,3 +1,5 @@
+import { MODULAR_COMPONENT_ASSETS } from '../customers/art/componentCatalog';
+
 export const LOADING_ASSET_KEYS = {
   LOADING_PREP_BG: 'loading_prep_bg',
   LOADING_FUCHKA_PLATE: 'loading_fuchka_plate',
@@ -189,7 +191,7 @@ export const LOADING_ASSET_MANIFEST: readonly ImageAssetEntry<LoadingAssetKey>[]
  * Central manifest of essential hand-drawn 2D gameplay artwork stored under `public/assets/`.
  * Loaded by PreloadScene with cache deduplication so already-loaded scenes transition immediately.
  */
-export const IMAGE_ASSET_MANIFEST: readonly ImageAssetEntry[] = [
+export const IMAGE_ASSET_MANIFEST: readonly ImageAssetEntry<string>[] = [
   {
     key: ASSET_KEYS.TITLE_STREET_BG,
     path: '/assets/title/title_street_bg.jpg',
@@ -918,4 +920,14 @@ export const IMAGE_ASSET_MANIFEST: readonly ImageAssetEntry[] = [
     essential: false,
     category: 'backgrounds',
   },
+  // Task 016.5: 87 modular character-art PNG layers (~630 KB total) for the Infinite Neighbourhood
+  ...MODULAR_COMPONENT_ASSETS.map(
+    (entry): ImageAssetEntry<string> => ({
+      key: entry.assetKey,
+      path: entry.path,
+      group: 'counter',
+      essential: false,
+      category: 'characters',
+    }),
+  ),
 ];
