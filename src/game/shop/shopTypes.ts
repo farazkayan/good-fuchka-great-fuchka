@@ -24,6 +24,8 @@ export const SHOP_TABS: readonly {
   { id: 'repairs', label: 'Repairs', shortLabel: 'Repairs' },
 ];
 
+export type UpgradeCategory = 'restaurant' | 'tools';
+
 export type UpgradeId =
   | 'extended_hours'
   | 'customer_service'
@@ -32,6 +34,32 @@ export type UpgradeId =
   | 'serving_counter'
   | 'customer_capacity'
   | 'filling_dispenser';
+
+export type HelperId =
+  | 'shell_prep_helper'
+  | 'aloo_chola_helper'
+  | 'onion_helper'
+  | 'cilantro_helper'
+  | 'chili_helper'
+  | 'tok_pour_helper'
+  | 'boiled_egg_helper'
+  | 'doi_application_helper'
+  | 'sev_bhujia_helper'
+  | 'crisp_cucumber_helper';
+
+export interface HelperDefinition {
+  readonly id: HelperId;
+  readonly name: string;
+  readonly shortName: string;
+  readonly shortDescription: string;
+  readonly effectLabel: string;
+  readonly iconKey: AssetKey;
+  readonly accentColor: number;
+  readonly cost: number;
+  readonly associatedTool: PlayableIngredientId;
+  readonly dishScope: 'shared' | 'classic_fuchka' | 'doi_fuchka';
+  readonly unlockRequirement?: ShopUnlockRequirement;
+}
 
 export type KitchenEquipmentId =
   | 'shell_staging_rack'
@@ -105,12 +133,19 @@ export type IngredientPrepTarget = 'base' | 'shell' | 'katori' | 'platter';
 
 export type SupportedDishType = 'classic_fuchka' | 'doi_fuchka' | 'chotpoti';
 
-export type UnlockTriggerType = 'day' | 'dish' | 'recipe' | 'story' | 'festival';
+export type UnlockTriggerType =
+  | 'day'
+  | 'dish'
+  | 'ingredient'
+  | 'recipe'
+  | 'story'
+  | 'festival';
 
 export interface ShopUnlockRequirement {
   readonly type: UnlockTriggerType;
   readonly minDay?: number;
   readonly requiresDish?: 'doi_fuchka';
+  readonly requiresIngredient?: PlayableIngredientId;
   readonly label: string;
 }
 
@@ -169,6 +204,7 @@ export interface ShopTransactionRecord {
   readonly dayNumber: number;
   readonly category:
     | 'upgrade'
+    | 'helper'
     | 'kitchen_equipment'
     | 'ingredient'
     | 'decoration'
@@ -180,6 +216,8 @@ export interface ShopTransactionRecord {
 
 export interface ShopProgressState {
   readonly upgradeLevels: Readonly<Record<UpgradeId, number>>;
+  readonly ownedHelpers?: readonly HelperId[];
+  readonly enabledHelpers?: readonly HelperId[];
   readonly kitchenEquipmentLevels?: Readonly<Record<KitchenEquipmentId, number>>;
   readonly unlockedIngredients: readonly PlayableIngredientId[];
   readonly ownedDecorations: readonly DecorationId[];
@@ -196,6 +234,7 @@ export interface UpgradeLevelTier {
 
 export interface UpgradeDefinition {
   readonly id: UpgradeId;
+  readonly category: UpgradeCategory;
   readonly name: string;
   readonly shortDescription: string;
   readonly iconKey: AssetKey;
@@ -272,6 +311,8 @@ export interface DerivedUpgradeModifiers {
   readonly fillingBonusPerPlate: number;
   /** Shell/garnish snap radius in PrepView (px). */
   readonly prepSnapRadiusPx: number;
+  /** Animation duration multiplier for manual prep actions (1.0 down to 0.72). */
+  readonly prepSpeedMultiplier: number;
   /** Extra customer handoff drop radius on serving counter (px). */
   readonly counterHandoffBonusPx: number;
   /** Hospitality tip bonus ratio (+0.0, +0.10, +0.20, offset by worn counter penalty). */

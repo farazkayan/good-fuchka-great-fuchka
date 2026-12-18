@@ -216,6 +216,10 @@ export function readAchievementMetric(
         (sum, lvl) => sum + lvl,
         0,
       );
+      const ownedHelpersCount = (ctx.shopProgress.ownedHelpers ?? []).length;
+      if (ownedHelpersCount > 0) {
+        return shopUpgrades + ownedHelpersCount;
+      }
       const kitchenEquip = Object.values(
         ctx.shopProgress.kitchenEquipmentLevels ?? {},
       ).reduce((sum, lvl) => sum + lvl, 0);

@@ -19,10 +19,12 @@ import {
 import type { GardenCropId } from '../garden/gardenTypes';
 import { PATIENCE_CONFIG } from '../patience/patienceConfig';
 import { getEquipmentNeedingRepair } from '../shop/equipmentManager';
+import { HELPER_CATALOG } from '../shop/helperCatalog';
 import { createInitialKitchenEquipmentLevels } from '../shop/kitchenEquipmentCatalog';
 import type {
   DecorationId,
   EquipmentId,
+  HelperId,
   KitchenEquipmentId,
   PlayableIngredientId,
   ShopIngredientId,
@@ -43,7 +45,9 @@ import {
   canStartNextDay,
   createActiveShiftSnapshot,
   createInitialRestaurantState,
+  getActiveEnabledHelpers,
   getActiveKitchenEquipmentLevels,
+  getActiveOwnedHelpers,
   getActiveShopModifiers,
   getCameraScrollXForView,
   restoreRestaurantStateFromSnapshot,
@@ -150,6 +154,7 @@ export class RestaurantScene extends Phaser.Scene {
     if (
       (shopQuery.testDay !== null ||
         shopQuery.equipLevel !== null ||
+        shopQuery.helpersMode !== null ||
         shopQuery.testDish !== null) &&
       !restoredState
     ) {
@@ -169,6 +174,23 @@ export class RestaurantScene extends Phaser.Scene {
             }
           : this.state.shopProgress.kitchenEquipmentLevels ?? baseEquip;
 
+      const allHelperIds: HelperId[] = HELPER_CATALOG.map((h) => h.id);
+      let seededOwnedHelpers: readonly HelperId[] =
+        this.state.shopProgress.ownedHelpers ?? [];
+      let seededEnabledHelpers: readonly HelperId[] =
+        this.state.shopProgress.enabledHelpers ?? [];
+
+      if (shopQuery.helpersMode === 'all') {
+        seededOwnedHelpers = allHelperIds;
+        seededEnabledHelpers = allHelperIds;
+      } else if (shopQuery.helpersMode === 'off') {
+        seededOwnedHelpers = allHelperIds;
+        seededEnabledHelpers = [];
+      } else if (shopQuery.equipLevel !== null && shopQuery.equipLevel > 0) {
+        seededOwnedHelpers = allHelperIds;
+        seededEnabledHelpers = allHelperIds;
+      }
+
       let unlockedIngredients: PlayableIngredientId[] = [
         ...this.state.shopProgress.unlockedIngredients,
       ];
@@ -184,7 +206,6 @@ export class RestaurantScene extends Phaser.Scene {
           }
         }
       } else if (shopQuery.equipLevel !== null && shopQuery.equipLevel >= 3) {
-        // Ensure a Tok infusion is available when verifying Lv 3 Tok Dispenser
         if (!unlockedIngredients.includes('lime')) {
           unlockedIngredients.push('lime');
         }
@@ -233,6 +254,8 @@ export class RestaurantScene extends Phaser.Scene {
         shopProgress: {
           ...this.state.shopProgress,
           unlockedIngredients,
+          ownedHelpers: seededOwnedHelpers,
+          enabledHelpers: seededEnabledHelpers,
           kitchenEquipmentLevels: seededEquipLevels,
         },
       };
@@ -281,6 +304,8 @@ export class RestaurantScene extends Phaser.Scene {
     this.afterHoursShopOverlay = new AfterHoursManagementOverlay(this, {
       onSelectTab: (tab) => this.handleShopSelectTab(tab),
       onPurchaseUpgrade: (id) => this.handleShopPurchaseUpgrade(id),
+      onPurchaseHelper: (id) => this.handleShopPurchaseHelper(id),
+      onToggleHelper: (id) => this.handleShopToggleHelper(id),
       onPurchaseKitchenEquipment: (id) =>
         this.handleShopPurchaseKitchenEquipment(id),
       onPurchaseIngredient: (id) => this.handleShopPurchaseIngredient(id),
@@ -740,6 +765,33 @@ export class RestaurantScene extends Phaser.Scene {
       uiSound.playServeComplete(true);
       this.persistCurrentProgress(true);
     }
+    this.afterHoursShopOverlay?.sync(this.state);
+    this.syncViewsAndDom();
+  }
+
+  private handleShopPurchaseHelper(helperId: HelperId): void {
+    const prevMoney = this.state.money;
+    this.state = transitionRestaurantState(this.state, {
+      type: 'PURCHASE_HELPER',
+      helperId,
+    });
+    if (this.state.money < prevMoney) {
+      uiSound.playEquipmentPurchase();
+      this.persistCurrentProgress(true);
+    } else {
+      uiSound.playInvalidAction();
+    }
+    this.afterHoursShopOverlay?.sync(this.state);
+    this.syncViewsAndDom();
+  }
+
+  private handleShopToggleHelper(helperId: HelperId): void {
+    this.state = transitionRestaurantState(this.state, {
+      type: 'TOGGLE_HELPER',
+      helperId,
+    });
+    uiSound.playTap();
+    this.persistCurrentProgress(true);
     this.afterHoursShopOverlay?.sync(this.state);
     this.syncViewsAndDom();
   }
@@ -1455,6 +1507,8 @@ export class RestaurantScene extends Phaser.Scene {
     const kitchenEquipmentInstalled = Object.values(
       getActiveKitchenEquipmentLevels(this.state),
     ).reduce((sum, lvl) => sum + lvl, 0);
+    const helpersOwned = getActiveOwnedHelpers(this.state).length;
+    const helpersEnabled = getActiveEnabledHelpers(this.state).length;
     const repairsNeeded = getEquipmentNeedingRepair(
       this.state.shopProgress.equipment,
     ).length;
@@ -1487,6 +1541,8 @@ export class RestaurantScene extends Phaser.Scene {
       shopFeedback: this.state.lastShopFeedback ?? '',
       upgradesInstalled,
       kitchenEquipmentInstalled,
+      helpersOwned,
+      helpersEnabled,
       unlockedIngredients: this.state.shopProgress.unlockedIngredients.join(','),
       equippedInterior: this.state.shopProgress.equippedDecorations.interior,
       equippedCounter: this.state.shopProgress.equippedDecorations.counter,

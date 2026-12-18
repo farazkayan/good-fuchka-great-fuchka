@@ -10,6 +10,7 @@ import type {
 export const UPGRADE_CATALOG: readonly UpgradeDefinition[] = [
   {
     id: 'extended_hours',
+    category: 'restaurant',
     name: 'Extended Hours',
     shortDescription: 'Keep the fuchka stall lit later to welcome evening regulars.',
     iconKey: ASSET_KEYS.SHOP_UPGRADE_HOURS,
@@ -22,6 +23,7 @@ export const UPGRADE_CATALOG: readonly UpgradeDefinition[] = [
   },
   {
     id: 'customer_service',
+    category: 'restaurant',
     name: 'Warm Hospitality',
     shortDescription: 'Complimentary spice-chai aroma keeps waiting guests calmer.',
     iconKey: ASSET_KEYS.SHOP_UPGRADE_SERVICE,
@@ -34,6 +36,7 @@ export const UPGRADE_CATALOG: readonly UpgradeDefinition[] = [
   },
   {
     id: 'ingredient_storage',
+    category: 'tools',
     name: 'Fresh Cooler Storage',
     shortDescription: 'Insulated spice & produce storage cuts daily ingredient waste.',
     iconKey: ASSET_KEYS.SHOP_UPGRADE_STORAGE,
@@ -46,17 +49,19 @@ export const UPGRADE_CATALOG: readonly UpgradeDefinition[] = [
   },
   {
     id: 'prep_station',
+    category: 'tools',
     name: 'Precision Prep Tools',
-    shortDescription: 'Balanced brass ladle & tongs make manual prep smoother and wider.',
+    shortDescription: 'Balanced brass ladle & tongs make manual prep faster and wider.',
     iconKey: ASSET_KEYS.SHOP_UPGRADE_PREP,
     accentColor: 0xd58a3b,
     levels: [
-      { level: 1, cost: 20, effectLabel: 'Wider shell & garnish snap zone' },
-      { level: 2, cost: 36, effectLabel: 'Master-grade snap & smooth assembly' },
+      { level: 1, cost: 20, effectLabel: 'Wider snap zone & 16% faster prep motion' },
+      { level: 2, cost: 36, effectLabel: 'Master snap zone & 28% faster prep motion' },
     ],
   },
   {
     id: 'serving_counter',
+    category: 'restaurant',
     name: 'Serving Counter Polish',
     shortDescription: 'Smooth mahogany pass-through makes handoffs effortless and ups tips.',
     iconKey: ASSET_KEYS.SHOP_UPGRADE_SERVING_COUNTER,
@@ -68,6 +73,7 @@ export const UPGRADE_CATALOG: readonly UpgradeDefinition[] = [
   },
   {
     id: 'customer_capacity',
+    category: 'restaurant',
     name: 'Extra Seating & Foot Traffic',
     shortDescription: 'Expanded seating & street aroma welcome lively neighborhood foodies faster.',
     iconKey: ASSET_KEYS.SHOP_UPGRADE_FOOT_TRAFFIC,
@@ -84,6 +90,7 @@ export const UPGRADE_CATALOG: readonly UpgradeDefinition[] = [
   },
   {
     id: 'filling_dispenser',
+    category: 'tools',
     name: 'Assisted Filling Scoop',
     shortDescription: 'Portions spiced potato-chickpea filling cleanly with less waste.',
     iconKey: ASSET_KEYS.SHOP_UPGRADE_FILLING_SCOOP,
@@ -156,6 +163,7 @@ export function computeUpgradeModifiers(
   const scoopCostTable = [1.0, 0.85, 0.75];
   const scoopBonusTable = [0, 0.5, 1.0];
   const prepRadiusTable = [74, 92, 108];
+  const prepSpeedTable = [1.0, 0.84, 0.72];
   const counterTipTable = [0, 0.1, 0.2];
   const counterZoneTable = [0, 34, 64];
   const turnaroundTable = [1.0, 0.82, 0.68];
@@ -172,6 +180,11 @@ export function computeUpgradeModifiers(
   const basePrepRadius = pick(prepRadiusTable, prepLvl, 74);
   const prepSnapRadiusPx = prepWorn ? Math.max(58, basePrepRadius - 14) : basePrepRadius;
 
+  const basePrepSpeed = pick(prepSpeedTable, prepLvl, 1.0);
+  const prepSpeedMultiplier = prepWorn
+    ? Math.round(basePrepSpeed * 1.12 * 100) / 100
+    : basePrepSpeed;
+
   const baseTipBonus = pick(counterTipTable, counterLvl, 0);
   const tipBonusRatio = counterWorn ? baseTipBonus - 0.1 : baseTipBonus;
 
@@ -182,6 +195,7 @@ export function computeUpgradeModifiers(
     fillingCostMultiplier: pick(scoopCostTable, scoopLvl, 1.0),
     fillingBonusPerPlate: pick(scoopBonusTable, scoopLvl, 0),
     prepSnapRadiusPx,
+    prepSpeedMultiplier,
     counterHandoffBonusPx: pick(counterZoneTable, counterLvl, 0),
     tipBonusRatio,
     doorwayTurnaroundMultiplier: pick(turnaroundTable, capacityLvl, 1.0),

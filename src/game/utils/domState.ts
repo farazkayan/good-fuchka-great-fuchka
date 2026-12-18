@@ -45,6 +45,8 @@ export interface DomStatePatch {
   shopFeedback?: string;
   upgradesInstalled?: number;
   kitchenEquipmentInstalled?: number;
+  helpersOwned?: number;
+  helpersEnabled?: number;
   unlockedIngredients?: string;
   equippedInterior?: string;
   equippedCounter?: string;
@@ -176,6 +178,12 @@ export function syncDomGameState(patch: DomStatePatch): void {
   if (patch.kitchenEquipmentInstalled !== undefined) {
     dataset.kitchenEquipmentInstalled = String(patch.kitchenEquipmentInstalled);
   }
+  if (patch.helpersOwned !== undefined) {
+    dataset.helpersOwned = String(patch.helpersOwned);
+  }
+  if (patch.helpersEnabled !== undefined) {
+    dataset.helpersEnabled = String(patch.helpersEnabled);
+  }
   if (patch.unlockedIngredients !== undefined) {
     dataset.unlockedIngredients = patch.unlockedIngredients;
   }
@@ -269,6 +277,7 @@ export interface ShopTestQueryParams {
   readonly bonusFunds: number;
   readonly testRepair: boolean;
   readonly equipLevel: number | null;
+  readonly helpersMode: 'all' | 'off' | null;
   readonly testDish: 'classic_fuchka' | 'doi_fuchka' | null;
 }
 
@@ -281,6 +290,7 @@ export function getShopTestQueryParams(): ShopTestQueryParams {
       bonusFunds: 0,
       testRepair: false,
       equipLevel: null,
+      helpersMode: null,
       testDish: null,
     };
   }
@@ -300,8 +310,24 @@ export function getShopTestQueryParams(): ShopTestQueryParams {
     Number.isFinite(parsedEquip) && parsedEquip >= 0
       ? Math.min(3, Math.floor(parsedEquip))
       : null;
+  const rawHelpers = params.get('helpers');
+  const helpersMode =
+    rawHelpers === 'all' || rawHelpers === 'on'
+      ? 'all'
+      : rawHelpers === 'off'
+        ? 'off'
+        : null;
   const rawDish = params.get('dish');
   const testDish =
     rawDish === 'doi_fuchka' || rawDish === 'classic_fuchka' ? rawDish : null;
-  return { openShop, openGarden, testDay, bonusFunds, testRepair, equipLevel, testDish };
+  return {
+    openShop,
+    openGarden,
+    testDay,
+    bonusFunds,
+    testRepair,
+    equipLevel,
+    helpersMode,
+    testDish,
+  };
 }

@@ -10,6 +10,9 @@ import {
   isEquipmentNeedingRepair,
 } from './equipmentManager';
 import {
+  HELPER_CATALOG_BY_ID,
+} from './helperCatalog';
+import {
   INGREDIENT_CATALOG_BY_ID,
   createInitialUnlockedIngredients,
 } from './ingredientCatalog';
@@ -21,6 +24,7 @@ import {
 import type {
   DecorationId,
   EquipmentId,
+  HelperId,
   KitchenEquipmentId,
   PlayableIngredientId,
   ShopActionOutcome,
@@ -30,6 +34,11 @@ import type {
   ShopUnlockRequirement,
   UpgradeId,
 } from './shopTypes';
+import {
+  UPGRADE_CATALOG_BY_ID,
+  createInitialUpgradeLevels,
+  getNextUpgradeTier,
+} from './upgradeCatalog';
 
 export function isDoiFuchkaUnlocked(
   unlockedIngredients: readonly PlayableIngredientId[],
@@ -58,18 +67,42 @@ export function isUnlockRequirementMet(
     }
     return false;
   }
+  if (requirement.type === 'ingredient') {
+    const dayMet = dayNumber >= (requirement.minDay ?? 1);
+    if (!dayMet) {
+      return false;
+    }
+    if (requirement.requiresIngredient) {
+      return (unlockedIngredients ?? []).includes(requirement.requiresIngredient);
+    }
+    return false;
+  }
   // Future recipe/story/festival gates remain locked until explicitly enabled
   return false;
 }
-import {
-  UPGRADE_CATALOG_BY_ID,
-  createInitialUpgradeLevels,
-  getNextUpgradeTier,
-} from './upgradeCatalog';
+
+export function isHelperOwned(
+  shopProgress: ShopProgressState,
+  helperId: HelperId,
+): boolean {
+  return (shopProgress.ownedHelpers ?? []).includes(helperId);
+}
+
+export function isHelperEnabled(
+  shopProgress: ShopProgressState,
+  helperId: HelperId,
+): boolean {
+  return (
+    isHelperOwned(shopProgress, helperId) &&
+    (shopProgress.enabledHelpers ?? []).includes(helperId)
+  );
+}
 
 export function createInitialShopProgress(): ShopProgressState {
   return {
     upgradeLevels: createInitialUpgradeLevels(),
+    ownedHelpers: [],
+    enabledHelpers: [],
     kitchenEquipmentLevels: createInitialKitchenEquipmentLevels(),
     unlockedIngredients: createInitialUnlockedIngredients(),
     ownedDecorations: createInitialOwnedDecorations(),
@@ -243,6 +276,130 @@ export function purchaseKitchenEquipment(
         : `Upgraded ${def.name} to Lv.${nextTier.level} — ${nextTier.name}!`,
     money: nextMoney,
     shopProgress: nextProgress,
+  };
+}
+
+export function purchaseHelper(
+  money: number,
+  shopProgress: ShopProgressState,
+  helperId: HelperId,
+  dayNumber: number,
+): ShopActionOutcome {
+  const def = HELPER_CATALOG_BY_ID[helperId];
+  if (!def) {
+    return {
+      ok: false,
+      reason: 'unknown_item',
+      message: 'Preparation helper not found.',
+      money,
+      shopProgress,
+    };
+  }
+
+  if (
+    !isUnlockRequirementMet(
+      def.unlockRequirement,
+      dayNumber,
+      shopProgress.unlockedIngredients,
+    )
+  ) {
+    return {
+      ok: false,
+      reason: 'locked',
+      message: def.unlockRequirement?.label ?? `${def.name} is currently locked.`,
+      money,
+      shopProgress,
+    };
+  }
+
+  const owned = shopProgress.ownedHelpers ?? [];
+  if (owned.includes(helperId)) {
+    return {
+      ok: false,
+      reason: 'already_owned',
+      message: `${def.name} is already owned. Toggle it ON or OFF anytime.`,
+      money,
+      shopProgress,
+    };
+  }
+
+  if (roundCurrency(money) < def.cost) {
+    return {
+      ok: false,
+      reason: 'insufficient_funds',
+      message: `Need ${formatTaka(def.cost)} to hire ${def.name}.`,
+      money,
+      shopProgress,
+    };
+  }
+
+  const nextMoney = roundCurrency(money - def.cost);
+  const enabled = shopProgress.enabledHelpers ?? [];
+  const nextProgress: ShopProgressState = {
+    ...shopProgress,
+    ownedHelpers: [...owned, helperId],
+    enabledHelpers: enabled.includes(helperId) ? enabled : [...enabled, helperId],
+    transactions: appendTransaction(shopProgress.transactions, {
+      id: `hlp_${helperId}_d${dayNumber}`,
+      dayNumber,
+      category: 'helper',
+      itemId: helperId,
+      label: `Unlocked ${def.name}`,
+      amount: def.cost,
+    }),
+  };
+
+  return {
+    ok: true,
+    message: `${def.name} unlocked & switched ON!`,
+    money: nextMoney,
+    shopProgress: nextProgress,
+  };
+}
+
+export function toggleHelper(
+  money: number,
+  shopProgress: ShopProgressState,
+  helperId: HelperId,
+): ShopActionOutcome {
+  const def = HELPER_CATALOG_BY_ID[helperId];
+  if (!def) {
+    return {
+      ok: false,
+      reason: 'unknown_item',
+      message: 'Preparation helper not found.',
+      money,
+      shopProgress,
+    };
+  }
+
+  const owned = shopProgress.ownedHelpers ?? [];
+  if (!owned.includes(helperId)) {
+    return {
+      ok: false,
+      reason: 'not_owned',
+      message: `Purchase ${def.name} before switching it ON.`,
+      money,
+      shopProgress,
+    };
+  }
+
+  const enabled = shopProgress.enabledHelpers ?? [];
+  const isCurrentlyOn = enabled.includes(helperId);
+  const nextEnabled = isCurrentlyOn
+    ? enabled.filter((id) => id !== helperId)
+    : [...enabled, helperId];
+
+  return {
+    ok: true,
+    message: isCurrentlyOn
+      ? `${def.name} switched OFF (manual mode).`
+      : `${def.name} switched ON!`,
+    money,
+    shopProgress: {
+      ...shopProgress,
+      enabledHelpers: nextEnabled,
+    },
   };
 }
 

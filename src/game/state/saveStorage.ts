@@ -25,6 +25,10 @@ import {
   createInitialEquipmentState,
 } from '../shop/equipmentManager';
 import {
+  HELPER_CATALOG_BY_ID,
+  migrateLegacyEquipmentToHelpers,
+} from '../shop/helperCatalog';
+import {
   INGREDIENT_CATALOG_BY_ID,
   STARTER_UNLOCKED_INGREDIENTS,
 } from '../shop/ingredientCatalog';
@@ -39,6 +43,7 @@ import type {
   DecorationId,
   EquipmentConditionEntry,
   EquipmentId,
+  HelperId,
   KitchenEquipmentId,
   PlayableIngredientId,
   ShopProgressState,
@@ -422,6 +427,36 @@ export function sanitizeShopProgress(raw: unknown): ShopProgressState {
     }
   }
 
+  // 1c. Task 015.5 Preparation Helpers (owned & independently toggled ON/OFF)
+  const ownedHelperSet = new Set<HelperId>();
+  const hasExplicitHelpersField = Array.isArray(parsed.ownedHelpers);
+  if (Array.isArray(parsed.ownedHelpers)) {
+    for (const item of parsed.ownedHelpers) {
+      if (typeof item === 'string' && item in HELPER_CATALOG_BY_ID) {
+        ownedHelperSet.add(item as HelperId);
+      }
+    }
+  }
+  // Seamless backward migration for players upgrading from Task 015 saves
+  if (!hasExplicitHelpersField) {
+    for (const migratedId of migrateLegacyEquipmentToHelpers(kitchenEquipmentLevels)) {
+      ownedHelperSet.add(migratedId);
+    }
+  }
+
+  const enabledHelperSet = new Set<HelperId>();
+  if (Array.isArray(parsed.enabledHelpers)) {
+    for (const item of parsed.enabledHelpers) {
+      if (typeof item === 'string' && ownedHelperSet.has(item as HelperId)) {
+        enabledHelperSet.add(item as HelperId);
+      }
+    }
+  } else if (!hasExplicitHelpersField) {
+    for (const migratedId of ownedHelperSet) {
+      enabledHelperSet.add(migratedId);
+    }
+  }
+
   // 2. Unlocked playable ingredients (always preserve starter ingredients)
   const unlockedSet = new Set<PlayableIngredientId>(STARTER_UNLOCKED_INGREDIENTS);
   if (Array.isArray(parsed.unlockedIngredients)) {
@@ -507,6 +542,7 @@ export function sanitizeShopProgress(raw: unknown): ShopProgressState {
         typeof rec.amount === 'number' &&
         Number.isFinite(rec.amount) &&
         (rec.category === 'upgrade' ||
+          rec.category === 'helper' ||
           rec.category === 'kitchen_equipment' ||
           rec.category === 'ingredient' ||
           rec.category === 'decoration' ||
@@ -529,6 +565,8 @@ export function sanitizeShopProgress(raw: unknown): ShopProgressState {
 
   return {
     upgradeLevels,
+    ownedHelpers: Array.from(ownedHelperSet),
+    enabledHelpers: Array.from(enabledHelperSet),
     kitchenEquipmentLevels,
     unlockedIngredients: Array.from(unlockedSet),
     ownedDecorations: Array.from(ownedSet),

@@ -64,13 +64,16 @@ import {
   equipDecoration,
   isDoiFuchkaUnlocked,
   purchaseDecoration,
+  purchaseHelper,
   purchaseIngredient,
   purchaseKitchenEquipment,
   purchaseUpgrade,
   repairEquipment,
+  toggleHelper,
 } from '../shop/shopManager';
 import type {
   DerivedUpgradeModifiers,
+  HelperId,
   KitchenEquipmentId,
   ShopProgressState,
 } from '../shop/shopTypes';
@@ -106,6 +109,19 @@ export function getActiveKitchenEquipmentLevels(
     state.shopProgress.kitchenEquipmentLevels ??
     createInitialKitchenEquipmentLevels()
   );
+}
+
+export function getActiveOwnedHelpers(
+  state: Pick<RestaurantState, 'shopProgress'>,
+): readonly HelperId[] {
+  return state.shopProgress.ownedHelpers ?? [];
+}
+
+export function getActiveEnabledHelpers(
+  state: Pick<RestaurantState, 'shopProgress'>,
+): readonly HelperId[] {
+  const owned = new Set(state.shopProgress.ownedHelpers ?? []);
+  return (state.shopProgress.enabledHelpers ?? []).filter((id) => owned.has(id));
 }
 
 function clampHappiness(value: number): number {
@@ -984,6 +1000,50 @@ export function transitionRestaurantState(
           },
           state.dayNumber,
         ),
+      };
+    }
+
+    case 'PURCHASE_HELPER': {
+      if (state.dayPhase !== 'day_end') {
+        return state;
+      }
+      const outcome = purchaseHelper(
+        state.money,
+        state.shopProgress,
+        action.helperId,
+        state.dayNumber,
+      );
+      return {
+        ...state,
+        money: outcome.money,
+        shopProgress: outcome.shopProgress,
+        lastShopFeedback: outcome.message,
+        mypadProgress: evaluateAchievementCompletions(
+          state.mypadProgress,
+          {
+            lifetimeStats: state.mypadProgress.lifetimeStats,
+            customerRecords: state.customerRecords,
+            shopProgress: outcome.shopProgress,
+          },
+          state.dayNumber,
+        ),
+      };
+    }
+
+    case 'TOGGLE_HELPER': {
+      if (state.dayPhase !== 'day_end') {
+        return state;
+      }
+      const outcome = toggleHelper(
+        state.money,
+        state.shopProgress,
+        action.helperId,
+      );
+      return {
+        ...state,
+        money: outcome.money,
+        shopProgress: outcome.shopProgress,
+        lastShopFeedback: outcome.message,
       };
     }
 
