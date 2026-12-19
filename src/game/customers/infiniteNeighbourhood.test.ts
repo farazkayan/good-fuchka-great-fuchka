@@ -20,6 +20,7 @@ import {
   buildFaceAnatomySvg,
 } from './art/faceAnatomyRenderer';
 import {
+  ASYMMETRY_PRESET_IDS,
   FACE_FOUNDATIONS,
   computeFacialMajorFeaturesKey,
   computeFacialStructureKey,
@@ -481,15 +482,19 @@ test('save persistence migrates legacy v4 saves seamlessly and round-trips Infin
   assert.ok(isKnownCustomerId(state.activeOrder.customerId));
 });
 
-test('Task 016.6: >=80 face foundations, 536/536 unique structural facial blueprints, balanced spread & 36/36 distinct signature foundations', () => {
+test('Task 016.7: 120 curated face foundations, 536/536 unique permanent faceDesignIds, structural blueprints & balanced spread', () => {
   assert.ok(
-    FACE_FOUNDATIONS.length >= 80,
-    `Expected >=80 curated face foundations, got ${FACE_FOUNDATIONS.length}`,
+    FACE_FOUNDATIONS.length >= 120,
+    `Expected >=120 curated face foundations, got ${FACE_FOUNDATIONS.length}`,
   );
 
-  // All 36 modular signatures must have 36 distinct Face Foundations
+  // All 36 modular signatures must have 36 distinct Face Foundations & permanent face_001..face_036 IDs
   const sigFoundations = new Set<string>();
-  for (const sig of EXPANDED_SIGNATURE_CUSTOMERS) {
+  const designIds = new Set<string>();
+  const asymmetryCounts = new Map<string, number>();
+
+  for (let i = 0; i < EXPANDED_SIGNATURE_CUSTOMERS.length; i += 1) {
+    const sig = EXPANDED_SIGNATURE_CUSTOMERS[i]!;
     const bp = sig.visuals.modularAppearance?.facialBlueprint;
     assert.ok(bp, `Signature ${sig.id} missing facialBlueprint`);
     assert.ok(
@@ -497,11 +502,16 @@ test('Task 016.6: >=80 face foundations, 536/536 unique structural facial bluepr
       `Duplicate signature face foundation on ${sig.id}: ${bp.foundationId}`,
     );
     sigFoundations.add(bp.foundationId);
+    assert.equal(bp.faceDesignId, `face_${String(i + 1).padStart(3, '0')}`);
+    assert.ok(
+      bp.asymmetryPreset && ASYMMETRY_PRESET_IDS.includes(bp.asymmetryPreset),
+      `Signature ${sig.id} missing valid asymmetryPreset`,
+    );
   }
   assert.equal(sigFoundations.size, 36);
 
-  // All 536 modular identities must have 100% unique pure facial structure keys AND major-feature keys
-  // (completely ignoring hair, clothes, glasses, hats, accessories, and skin tone)
+  // All 536 modular identities must have 100% unique permanent faceDesignIds, pure facial structure keys,
+  // AND major-feature keys (completely ignoring hair, clothes, glasses, hats, accessories, and skin tone)
   const allModular = [
     ...EXPANDED_SIGNATURE_CUSTOMERS,
     ...INITIAL_NEIGHBOURHOOD_RESIDENTS,
@@ -513,6 +523,16 @@ test('Task 016.6: >=80 face foundations, 536/536 unique structural facial bluepr
   for (const c of allModular) {
     const bp = c.visuals.modularAppearance?.facialBlueprint;
     assert.ok(bp, `${c.id} missing facialBlueprint`);
+    assert.ok(bp.faceDesignId, `${c.id} missing permanent faceDesignId`);
+    assert.ok(!designIds.has(bp.faceDesignId), `Duplicate faceDesignId on ${c.id}: ${bp.faceDesignId}`);
+    designIds.add(bp.faceDesignId);
+
+    assert.ok(
+      bp.asymmetryPreset && ASYMMETRY_PRESET_IDS.includes(bp.asymmetryPreset),
+      `${c.id} missing valid asymmetryPreset`,
+    );
+    asymmetryCounts.set(bp.asymmetryPreset, (asymmetryCounts.get(bp.asymmetryPreset) ?? 0) + 1);
+
     const sk = computeFacialStructureKey(bp);
     const mk = computeFacialMajorFeaturesKey(bp);
     assert.ok(!structureKeys.has(sk), `Facial structure collision on ${c.id}: ${sk}`);
@@ -522,6 +542,7 @@ test('Task 016.6: >=80 face foundations, 536/536 unique structural facial bluepr
     foundationCounts.set(bp.foundationId, (foundationCounts.get(bp.foundationId) ?? 0) + 1);
   }
 
+  assert.equal(designIds.size, 536);
   assert.equal(structureKeys.size, 536);
   assert.equal(majorKeys.size, 536);
   assert.equal(
@@ -531,12 +552,32 @@ test('Task 016.6: >=80 face foundations, 536/536 unique structural facial bluepr
   );
   const maxPerFoundation = Math.max(...foundationCounts.values());
   assert.ok(
-    maxPerFoundation <= 9,
+    maxPerFoundation <= 6,
     `No single face foundation should dominate; max observed = ${maxPerFoundation}`,
   );
+  assert.equal(
+    asymmetryCounts.size,
+    ASYMMETRY_PRESET_IDS.length,
+    'All organic asymmetry presets should be represented across the cast',
+  );
+
+  // Verify Sraboni C. (res_0247) retains her exact identity and permanent Task 016.7 faceDesignId
+  const sraboni = INITIAL_NEIGHBOURHOOD_RESIDENTS.find((c) => c.id === 'res_0247');
+  assert.ok(sraboni);
+  assert.equal(sraboni.name, 'Sraboni C.');
+  assert.equal(sraboni.visuals.modularAppearance?.facialBlueprint?.faceDesignId, 'face_283');
+
+  // Dynamic newcomers res_0501..res_0550 deterministically get face_537..face_586 + valid asymmetryPreset
+  for (let seq = 501; seq <= 550; seq += 1) {
+    const newcomer = getOrCreateResidentBySequence(seq);
+    const bp = newcomer.visuals.modularAppearance?.facialBlueprint;
+    assert.ok(bp);
+    assert.equal(bp.faceDesignId, `face_${String(36 + seq).padStart(3, '0')}`);
+    assert.ok(bp.asymmetryPreset && ASYMMETRY_PRESET_IDS.includes(bp.asymmetryPreset));
+  }
 });
 
-test('Task 016.6: all 7 expressions preserve character anatomical anchors while varying expressive SVG output', () => {
+test('Task 016.7: all 7 expressions preserve character anatomical anchors, vary expressive SVG cleanly, and render fast', () => {
   const expressions: readonly ModularExpressionId[] = [
     'neutral',
     'happy',
@@ -546,12 +587,18 @@ test('Task 016.6: all 7 expressions preserve character anatomical anchors while 
     'impatient',
     'surprised',
   ];
+  const sraboni = INITIAL_NEIGHBOURHOOD_RESIDENTS.find((c) => c.id === 'res_0247')!;
   const sampleChars = [
+    sraboni,
     EXPANDED_SIGNATURE_CUSTOMERS[0]!,
     EXPANDED_SIGNATURE_CUSTOMERS[1]!,
     EXPANDED_SIGNATURE_CUSTOMERS[6]!,
     INITIAL_NEIGHBOURHOOD_RESIDENTS[0]!,
+    INITIAL_NEIGHBOURHOOD_RESIDENTS[120]!,
   ];
+
+  const t0 = performance.now();
+  let renderCount = 0;
 
   for (const c of sampleChars) {
     const app = c.visuals.modularAppearance!;
@@ -567,7 +614,9 @@ test('Task 016.6: all 7 expressions preserve character anatomical anchors while 
       assert.equal(r.hairScaleX, baseRender.hairScaleX);
       const svg = buildFaceAnatomySvg(bp, expr, app.skinTone, app.hairColor);
       assert.ok(svg.startsWith('<svg ') && svg.endsWith('</svg>'));
+      assert.ok(!svg.includes('NaN') && !svg.includes('undefined'), `Invalid SVG output for ${c.id}/${expr}`);
       svgs.add(svg);
+      renderCount += 1;
     }
     assert.equal(
       svgs.size,
@@ -575,16 +624,28 @@ test('Task 016.6: all 7 expressions preserve character anatomical anchors while 
       `All 7 expressions should produce distinct SVG geometry for ${c.id}`,
     );
   }
+
+  const elapsedMs = performance.now() - t0;
+  const avgMs = elapsedMs / renderCount;
+  assert.ok(
+    avgMs < 5,
+    `Face anatomy build + SVG serialization should remain fast (<5ms/face), got ${avgMs.toFixed(2)}ms`,
+  );
 });
 
-test('Task 016.6: legacy ModularAppearanceConfig without facialBlueprint migrates deterministically', () => {
+test('Task 016.7: legacy ModularAppearanceConfig without facialBlueprint migrates deterministically with valid asymmetryPreset', () => {
   const sigApp = EXPANDED_SIGNATURE_CUSTOMERS[0]!.visuals.modularAppearance!;
   const legacyApp = { ...sigApp, facialBlueprint: undefined };
   const normA = normalizeAppearanceConfig(legacyApp);
   const normB = normalizeAppearanceConfig(legacyApp);
 
   assert.ok(normA.facialBlueprint, 'Normalized legacy appearance must resolve a facialBlueprint');
+  assert.ok(
+    normA.facialBlueprint.asymmetryPreset &&
+      ASYMMETRY_PRESET_IDS.includes(normA.facialBlueprint.asymmetryPreset),
+  );
   assert.deepEqual(normA.facialBlueprint, normB.facialBlueprint);
   assert.equal(validateAppearanceConfig(normA).valid, true);
 });
+
 

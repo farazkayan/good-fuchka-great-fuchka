@@ -38,6 +38,7 @@ import {
   normalizeAppearanceConfig,
 } from './art/componentCatalog';
 import {
+  ASYMMETRY_PRESET_IDS,
   DISTINGUISHING_MARK_IDS,
   EYE_SCALE_IDS,
   EYE_SPACING_IDS,
@@ -582,8 +583,8 @@ const ELDER_FOUNDATIONS = FACE_FOUNDATIONS.filter(
 /**
  * Deterministically synthesizes a rich anatomical FacialBlueprint for any resident
  * using a dedicated RNG stream (preserving all original name/role/preference RNG streams).
- * Uses balanced foundation rotation + anatomical compatibility pools so all 84 foundations
- * are evenly distributed across the neighbourhood with zero facial clones.
+ * Uses balanced foundation rotation across all 120 curated foundations so every resident
+ * receives a permanent finished face design ID (face_037..face_536+) with zero facial clones.
  */
 function synthesizeFacialBlueprint(
   seq: number,
@@ -593,10 +594,11 @@ function synthesizeFacialBlueprint(
   foundationUsageCounts?: Map<string, number>,
 ): FacialBlueprint {
   const faceRng = createMulberry32(
-    fnv1aHash(`${WORLD_POPULATION_SEED}:face_v2:${seq}:a${attempt}`),
+    fnv1aHash(`${WORLD_POPULATION_SEED}:face_v3:${seq}:a${attempt}`),
   );
+  const faceDesignId = `face_${String(36 + seq).padStart(3, '0')}`;
 
-  // Pick a balanced foundation: prefer least-used eligible foundations across the 84-foundation library
+  // Pick a balanced foundation: prefer least-used eligible foundations across the 120-foundation library
   const pool = isElderRole ? ELDER_FOUNDATIONS : NON_ELDER_FOUNDATIONS;
   let foundation = pool[(seq * 17 + attempt * 7) % pool.length]!;
   if (foundationUsageCounts) {
@@ -638,7 +640,10 @@ function synthesizeFacialBlueprint(
     distinguishingMark = pick(DISTINGUISHING_MARK_IDS.slice(1), faceRng);
   }
 
+  const asymmetryPreset = pick(ASYMMETRY_PRESET_IDS, faceRng);
+
   return {
+    faceDesignId,
     foundationId: foundation.id,
     jawContour: foundation.defaultBlueprint.jawContour,
     cheekStructure,
@@ -651,6 +656,7 @@ function synthesizeFacialBlueprint(
     earStyle,
     agePresentation,
     distinguishingMark,
+    asymmetryPreset,
   };
 }
 

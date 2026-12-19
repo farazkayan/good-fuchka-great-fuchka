@@ -7,6 +7,7 @@ import type {
   EyeScaleId,
   EyeShapeId,
   EyeSpacingId,
+  FaceAsymmetryPresetId,
   FaceFoundationId,
   FacialBlueprint,
   HeadShapeId,
@@ -15,6 +16,7 @@ import type {
   MouthDesignId,
   NoseDesignId,
 } from './characterArtTypes';
+import { EXTENDED_36_FOUNDATION_SEEDS } from './faceFoundationsExtended';
 
 export type FaceFamilyId =
   | 'oval_balanced'
@@ -178,8 +180,17 @@ export const DISTINGUISHING_MARK_IDS: readonly DistinguishingMarkId[] = [
   'under_eye_charm',
 ];
 
+export const ASYMMETRY_PRESET_IDS: readonly FaceAsymmetryPresetId[] = [
+  'balanced_organic',
+  'left_brow_poise',
+  'right_brow_curious',
+  'warm_left_smirk',
+  'warm_right_smirk',
+  'gentle_head_tilt_feel',
+];
+
 // ============================================================================
-// 84 CURATED FACE FOUNDATIONS (7 ANATOMICAL FAMILIES x 12 ARCHETYPES EACH)
+// 120 CURATED FACE FOUNDATIONS (7 ANATOMICAL FAMILIES + 36 EXTENDED ARCHETYPES)
 // ============================================================================
 
 interface FoundationSeedTuple {
@@ -201,7 +212,44 @@ interface FoundationSeedTuple {
   readonly mark: DistinguishingMarkId;
 }
 
-function buildSpec(s: FoundationSeedTuple): FaceFoundationSpec {
+/**
+ * Enforces warm, natural human storybook proportions inspired by the original 12 cast:
+ * eliminates pinched triangular spear-chins, extreme cheekbone overhang, and tiny
+ * underdeveloped nose/mouth scales while preserving distinct anatomical silhouettes.
+ */
+function harmonizeGeometry(g: FaceFoundationGeometry): FaceFoundationGeometry {
+  const cheekHalfW = Math.max(68, Math.min(84, g.cheekHalfW));
+  const templeHalfW = Math.max(Math.min(78, Math.max(g.templeHalfW, cheekHalfW - 5)), 67);
+  const foreheadHalfW = Math.max(Math.min(76, Math.max(g.foreheadHalfW, cheekHalfW - 8)), 65);
+  const jawHalfW = Math.max(Math.max(56, cheekHalfW - 15), Math.min(78, g.jawHalfW));
+  const chinHalfW = Math.max(
+    25,
+    Math.min(46, Math.max(g.chinHalfW, Math.round(jawHalfW * 0.44))),
+  );
+  const chinY = Math.max(289, Math.min(305, g.chinY));
+  const eyeYOffset = Math.max(-3, Math.min(3, g.eyeYOffset));
+  const mouthYOffset = Math.max(-3, Math.min(4, g.mouthYOffset));
+  const noseLengthScale = Math.max(0.9, Math.min(1.18, g.noseLengthScale));
+  const noseWidthScale = Math.max(0.92, Math.min(1.24, g.noseWidthScale));
+  const mouthWidthScale = Math.max(0.94, Math.min(1.18, g.mouthWidthScale));
+
+  return {
+    ...g,
+    foreheadHalfW,
+    templeHalfW,
+    cheekHalfW,
+    jawHalfW,
+    chinHalfW,
+    chinY,
+    eyeYOffset,
+    mouthYOffset,
+    noseLengthScale,
+    noseWidthScale,
+    mouthWidthScale,
+  };
+}
+
+function buildSpec(s: FoundationSeedTuple, index: number): FaceFoundationSpec {
   // Family-appropriate curated variation pools so every resident built on a foundation
   // remains anatomically coherent while offering huge genuine structural diversity.
   const eyePools: Record<FaceFamilyId, readonly EyeShapeId[]> = {
@@ -277,12 +325,14 @@ function buildSpec(s: FoundationSeedTuple): FaceFoundationSpec {
   const ensureIncludes = <T>(pool: readonly T[], item: T): readonly T[] =>
     pool.includes(item) ? pool : [item, ...pool];
 
+  const defaultAsymmetry = ASYMMETRY_PRESET_IDS[index % ASYMMETRY_PRESET_IDS.length]!;
+
   return {
     id: s.id,
     label: s.label,
     family: s.family,
     legacyHeadShape: s.legacyHeadShape,
-    geometry: s.geom,
+    geometry: harmonizeGeometry(s.geom),
     defaultBlueprint: {
       jawContour: s.jaw,
       cheekStructure: s.cheek,
@@ -295,6 +345,7 @@ function buildSpec(s: FoundationSeedTuple): FaceFoundationSpec {
       earStyle: s.ear,
       agePresentation: s.age,
       distinguishingMark: s.mark,
+      asymmetryPreset: defaultAsymmetry,
     },
     compatibleEyes: ensureIncludes(eyePools[s.family], s.eye),
     compatibleBrows: ensureIncludes(browPools[s.family], s.brow),
@@ -756,7 +807,10 @@ const RAW_FOUNDATION_SEEDS: readonly FoundationSeedTuple[] = [
   },
 ];
 
-export const FACE_FOUNDATIONS: readonly FaceFoundationSpec[] = RAW_FOUNDATION_SEEDS.map(buildSpec);
+export const FACE_FOUNDATIONS: readonly FaceFoundationSpec[] = [
+  ...RAW_FOUNDATION_SEEDS,
+  ...EXTENDED_36_FOUNDATION_SEEDS,
+].map((seed, idx) => buildSpec(seed, idx));
 
 export const FACE_FOUNDATION_BY_ID: ReadonlyMap<FaceFoundationId, FaceFoundationSpec> = new Map(
   FACE_FOUNDATIONS.map((f) => [f.id, f]),
@@ -787,6 +841,7 @@ export function computeFacialStructureKey(bp: FacialBlueprint): string {
     bp.earStyle,
     bp.agePresentation,
     bp.distinguishingMark,
+    bp.asymmetryPreset ?? 'balanced_organic',
   ].join('|');
 }
 
@@ -861,6 +916,8 @@ export function deriveFacialBlueprintFromLegacy(
           ? 'dimples'
           : foundation.defaultBlueprint.distinguishingMark;
 
+  const asymmetryPreset = ASYMMETRY_PRESET_IDS[(h2 >>> 16) % ASYMMETRY_PRESET_IDS.length]!;
+
   return {
     foundationId: foundation.id,
     jawContour: foundation.defaultBlueprint.jawContour,
@@ -874,6 +931,7 @@ export function deriveFacialBlueprintFromLegacy(
     earStyle,
     agePresentation: foundation.defaultBlueprint.agePresentation,
     distinguishingMark,
+    asymmetryPreset,
   };
 }
 

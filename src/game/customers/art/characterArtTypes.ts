@@ -330,11 +330,21 @@ export type DistinguishingMarkId =
   | 'brow_notch'
   | 'under_eye_charm';
 
+export type FaceAsymmetryPresetId =
+  | 'balanced_organic'
+  | 'left_brow_poise'
+  | 'right_brow_curious'
+  | 'warm_left_smirk'
+  | 'warm_right_smirk'
+  | 'gentle_head_tilt_feel';
+
 /**
  * Structural facial identity blueprint independent of hairstyle, clothing,
  * accessories, expression, or skin-tone palette.
  */
 export interface FacialBlueprint {
+  /** Permanent finished face design identifier (e.g. face_001..face_536+ or legacy derived). */
+  readonly faceDesignId?: string;
   readonly foundationId: FaceFoundationId;
   readonly jawContour: JawContourId;
   readonly cheekStructure: CheekStructureId;
@@ -347,6 +357,8 @@ export interface FacialBlueprint {
   readonly earStyle: EarStyleId;
   readonly agePresentation: AgePresentationId;
   readonly distinguishingMark: DistinguishingMarkId;
+  /** Subtle intentional hand-illustrated asymmetry (never grotesque distortion). */
+  readonly asymmetryPreset?: FaceAsymmetryPresetId;
 }
 
 /**

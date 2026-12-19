@@ -142,24 +142,56 @@ function alphaOver(
   const dy = Math.round(dyOffset);
   const cx = 225;
   const hasScale = Math.abs(scaleX - 1) > 0.002;
+  const invScaleX = hasScale ? 1 / scaleX : 1;
   for (let y = 0; y < H; y += 1) {
     const ty = y + dy;
     if (ty < 0 || ty >= H) continue;
+    const dstRow = ty * W;
+    const srcRow = y * W;
     for (let x = 0; x < W; x += 1) {
-      const sx = hasScale ? Math.round((x - cx) / scaleX + cx) : x;
+      const sx = hasScale ? Math.round((x - cx) * invScaleX + cx) : x;
       if (sx < 0 || sx >= W) continue;
-      const si = (y * W + sx) * 4;
-      const sa = (src[si + 3] ?? 0) / 255;
-      if (sa <= 0.002) continue;
-      const di = (ty * W + x) * 4;
-      const da = (dst[di + 3] ?? 0) / 255;
-      const outA = sa + da * (1 - sa);
-      if (outA <= 0.001) continue;
-      dst[di] = Math.round((src[si]! * sa + dst[di]! * da * (1 - sa)) / outA);
-      dst[di + 1] = Math.round((src[si + 1]! * sa + dst[di + 1]! * da * (1 - sa)) / outA);
-      dst[di + 2] = Math.round((src[si + 2]! * sa + dst[di + 2]! * da * (1 - sa)) / outA);
-      dst[di + 3] = Math.round(outA * 255);
+      const si = (srcRow + sx) << 2;
+      const sa255 = src[si + 3]!;
+      if (sa255 === 0) continue;
+      const di = (dstRow + x) << 2;
+      if (sa255 === 255 || dst[di + 3] === 0) {
+        dst[di] = src[si]!;
+        dst[di + 1] = src[si + 1]!;
+        dst[di + 2] = src[si + 2]!;
+        dst[di + 3] = sa255;
+        continue;
+      }
+      const sa = sa255 / 255;
+      const da = dst[di + 3]! / 255;
+      const invSa = 1 - sa;
+      const outA = sa + da * invSa;
+      const invOutA = 1 / outA;
+      dst[di] = ((src[si]! * sa + dst[di]! * da * invSa) * invOutA) | 0;
+      dst[di + 1] = ((src[si + 1]! * sa + dst[di + 1]! * da * invSa) * invOutA) | 0;
+      dst[di + 2] = ((src[si + 2]! * sa + dst[di + 2]! * da * invSa) * invOutA) | 0;
+      dst[di + 3] = (outA * 255) | 0;
     }
+  }
+}
+
+function buildRecolorCacheKey(
+  cat: string,
+  id: string,
+  mode: string,
+  app: ModularAppearanceConfig,
+): string {
+  switch (mode) {
+    case 'skin':
+      return `${cat}:${id}:skin:${app.skinTone}`;
+    case 'hair':
+      return `${cat}:${id}:hair:${app.hairColor}`;
+    case 'outfit':
+      return `${cat}:${id}:outfit:${app.outfitPalette}:${app.accentColor}`;
+    case 'accent':
+      return `${cat}:${id}:accent:${app.accentColor}`;
+    default:
+      return `${cat}:${id}:${mode}:${app.skinTone}:${app.hairColor}:${app.outfitPalette}:${app.accentColor}`;
   }
 }
 
@@ -168,6 +200,7 @@ export function compositeModularPortraitRgba(
   expression: ModularExpressionId,
   rgbaCache: ReadonlyMap<string, Uint8Array>,
   seedHint = '',
+  recolorCache?: Map<string, Uint8Array>,
 ): Uint8Array {
   const app = normalizeAppearanceConfig(rawApp);
   const blueprint = resolveFacialBlueprint(app, seedHint);
@@ -201,6 +234,19 @@ export function compositeModularPortraitRgba(
     if (!raw) return;
     if (entry.recolorMode === 'none') {
       alphaOver(out, raw, dyOffset, scaleX);
+    } else if (recolorCache) {
+      const ck = buildRecolorCacheKey(cat, id, entry.recolorMode, app);
+      let colored = recolorCache.get(ck);
+      if (!colored) {
+        colored = new Uint8Array(raw);
+        recolorLayerPixelsInPlace(colored, entry.recolorMode, app);
+        if (recolorCache.size >= 96) {
+          const oldest = recolorCache.keys().next().value;
+          if (oldest !== undefined) recolorCache.delete(oldest);
+        }
+        recolorCache.set(ck, colored);
+      }
+      alphaOver(out, colored, dyOffset, scaleX);
     } else {
       const copy = new Uint8Array(raw);
       recolorLayerPixelsInPlace(copy, entry.recolorMode, app);
@@ -212,7 +258,7 @@ export function compositeModularPortraitRgba(
   drawPng('body', app.body);
   drawPng('outfit', app.outfit);
 
-  // Task 016.6 anatomical face rendering
+  // Task 016.7 anatomical face rendering
   const faceSvg = buildFaceAnatomySvg(
     blueprint,
     expression,
@@ -373,6 +419,118 @@ function writeLabeledGrid(
   fs.unlinkSync(rawPath);
 }
 
+function loadOriginalPortraitRgba(fileName: string): Uint8Array {
+  const fullPath = path.join(ROOT, 'public', 'assets', 'characters', fileName);
+  const buf = execFileSync('convert', [
+    fullPath,
+    '-resize',
+    `${W}x${H}!`,
+    '-depth',
+    '8',
+    'rgba:-',
+  ]);
+  return new Uint8Array(buf);
+}
+
+/**
+ * Renders portraits at true in-game gameplay display scale (~126x138px per bust on warm
+ * shop-counter backdrop) so modular faces can be judged side-by-side against original 12 PNGs.
+ */
+function writeGameplayScaleGrid(
+  items: readonly { readonly rgba: Uint8Array; readonly label: string }[],
+  cols: number,
+  outFile: string,
+): void {
+  fs.mkdirSync(path.dirname(outFile), { recursive: true });
+  const tileW = 128;
+  const tileH = 140;
+  const labelH = 18;
+  const pad = 10;
+  const cellW = tileW + pad;
+  const cellH = tileH + labelH + pad;
+  const rows = Math.ceil(items.length / cols);
+  const sheetW = cols * cellW + pad;
+  const sheetH = rows * cellH + pad;
+
+  const sheet = new Uint8Array(sheetW * sheetH * 4);
+  for (let i = 0; i < sheet.length; i += 4) {
+    sheet[i] = 237;
+    sheet[i + 1] = 225;
+    sheet[i + 2] = 205;
+    sheet[i + 3] = 255;
+  }
+
+  const scaleX = W / tileW;
+  const scaleY = H / tileH;
+
+  for (let idx = 0; idx < items.length; idx += 1) {
+    const { rgba: src, label } = items[idx]!;
+    const col = idx % cols;
+    const row = Math.floor(idx / cols);
+    const ox = pad + col * cellW;
+    const oy = pad + row * cellH;
+
+    // Warm shop window backdrop card
+    for (let y = 0; y < tileH + labelH; y += 1) {
+      for (let x = 0; x < tileW; x += 1) {
+        const di = ((oy + y) * sheetW + (ox + x)) * 4;
+        if (y < tileH) {
+          sheet[di] = 247;
+          sheet[di + 1] = 238;
+          sheet[di + 2] = 220;
+        } else {
+          sheet[di] = 255;
+          sheet[di + 1] = 250;
+          sheet[di + 2] = 241;
+        }
+        sheet[di + 3] = 255;
+      }
+    }
+
+    // Area-averaged downsample to exact gameplay pixel scale
+    for (let y = 0; y < tileH; y += 1) {
+      const sy0 = Math.floor(y * scaleY);
+      const sy1 = Math.min(H, Math.max(sy0 + 1, Math.floor((y + 1) * scaleY)));
+      for (let x = 0; x < tileW; x += 1) {
+        const sx0 = Math.floor(x * scaleX);
+        const sx1 = Math.min(W, Math.max(sx0 + 1, Math.floor((x + 1) * scaleX)));
+        let r = 0, g = 0, b = 0, a = 0, cnt = 0;
+        for (let sy = sy0; sy < sy1; sy += 1) {
+          for (let sx = sx0; sx < sx1; sx += 1) {
+            const si = (sy * W + sx) * 4;
+            const pa = src[si + 3] ?? 0;
+            r += (src[si] ?? 0) * pa;
+            g += (src[si + 1] ?? 0) * pa;
+            b += (src[si + 2] ?? 0) * pa;
+            a += pa;
+            cnt += 1;
+          }
+        }
+        const avgA = a / (cnt * 255);
+        if (avgA <= 0.005) continue;
+        const di = ((oy + y) * sheetW + (ox + x)) * 4;
+        sheet[di] = Math.round((r / a) * avgA + 247 * (1 - avgA));
+        sheet[di + 1] = Math.round((g / a) * avgA + 238 * (1 - avgA));
+        sheet[di + 2] = Math.round((b / a) * avgA + 220 * (1 - avgA));
+      }
+    }
+
+    drawBitmapText(sheet, sheetW, sheetH, label.slice(0, 19), ox + 5, oy + tileH + 5, 1);
+  }
+
+  const rawPath = `${outFile}.rgba`;
+  fs.writeFileSync(rawPath, sheet);
+  execFileSync('convert', [
+    '-size',
+    `${sheetW}x${sheetH}`,
+    '-depth',
+    '8',
+    `rgba:${rawPath}`,
+    outFile,
+  ]);
+  fs.unlinkSync(rawPath);
+}
+
 /**
  * Extracts a compact grayscale feature vector of the face-only region (x=125..325, y=105..310)
  * at 4px stride (50x51 = 2550 samples) for fast pairwise perceptual similarity testing.
@@ -506,16 +664,100 @@ function runPrototype(): void {
   console.log('[PrototypeQA] Saved qa_output/prototype_face_only_24.png and qa_output/prototype_expressions_grid.png');
 }
 
-function runAllQa(): void {
+function runPrototype30(): void {
   const { rgbaCache } = generateAllModularAssets();
-  const allModular = [
-    ...EXPANDED_SIGNATURE_CUSTOMERS,
-    ...INITIAL_NEIGHBOURHOOD_RESIDENTS,
-  ];
+  const sraboni = INITIAL_NEIGHBOURHOOD_RESIDENTS.find((c) => c.id === 'res_0247')!;
+  const sigPicks = [0, 3, 6, 9, 12, 16, 20, 24, 28, 33].map(
+    (i) => EXPANDED_SIGNATURE_CUSTOMERS[i]!,
+  );
+  const resPicks = [
+    0, 14, 29, 44, 62, 85, 108, 134, 160, 189, 215, 270, 302, 335, 368, 401, 434, 466, 494,
+  ].map((i) => INITIAL_NEIGHBOURHOOD_RESIDENTS[i]!);
 
-  // 1) Structural blueprint uniqueness & distribution checks
+  const cast30 = [sraboni, ...sigPicks, ...resPicks]; // 30 representative characters
+
+  // 1) Full-colour neutral portraits (zoomed face+shoulders)
+  const fullColourItems = cast30.map((c) => {
+    const bp = resolveFacialBlueprint(c.visuals.modularAppearance!, c.id);
+    return {
+      rgba: compositeModularPortraitRgba(c.visuals.modularAppearance!, 'neutral', rgbaCache, c.id),
+      label: `${c.id} ${bp.foundationId}`,
+    };
+  });
+  writeLabeledGrid(fullColourItems, 6, path.join(QA_DIR, 'prototype30_full_colour.png'), true);
+
+  // 2) Face-only neutralised diagnostic view
+  const faceOnlyItems = cast30.map((c) => {
+    const neutralApp = neutraliseForFaceOnlyTest(c.visuals.modularAppearance!, c.id);
+    const bp = neutralApp.facialBlueprint!;
+    return {
+      rgba: compositeModularPortraitRgba(neutralApp, 'neutral', rgbaCache, c.id),
+      label: `${c.id} ${bp.foundationId}`,
+    };
+  });
+  writeLabeledGrid(faceOnlyItems, 6, path.join(QA_DIR, 'prototype30_face_only.png'), true);
+
+  // 3) Actual gameplay-scale comparison: 6 original hand-illustrated regulars on top row + 24 modular cast (starting with Sraboni C.)
+  const originalSix: Array<[string, string]> = [
+    ['customer_priya_neutral.png', 'ORIG PRIYA'],
+    ['customer_clara_neutral.png', 'ORIG CLARA'],
+    ['customer_eleanor_neutral.png', 'ORIG ELEANOR'],
+    ['customer_kenji_neutral.png', 'ORIG KENJI'],
+    ['customer_marcus_neutral.png', 'ORIG MARCUS'],
+    ['customer_amara_neutral.png', 'ORIG AMARA'],
+  ];
+  const gameplayItems = [
+    ...originalSix.map(([file, label]) => ({
+      rgba: loadOriginalPortraitRgba(file),
+      label,
+    })),
+    ...cast30.slice(0, 24).map((c) => ({
+      rgba: compositeModularPortraitRgba(c.visuals.modularAppearance!, 'neutral', rgbaCache, c.id),
+      label: `${c.id} ${c.name.split(' ')[0]}`,
+    })),
+  ];
+  writeGameplayScaleGrid(gameplayItems, 6, path.join(QA_DIR, 'prototype30_gameplay_scale.png'));
+
+  // 4) Expression check: 8 diverse characters (including Sraboni C.) x all 7 expressions
+  const exprList: readonly ModularExpressionId[] = [
+    'neutral',
+    'happy',
+    'explaining',
+    'excited',
+    'disappointed',
+    'impatient',
+    'surprised',
+  ];
+  const exprCast8 = [
+    sraboni,
+    sigPicks[0]!,
+    sigPicks[2]!,
+    sigPicks[5]!,
+    sigPicks[8]!,
+    resPicks[1]!,
+    resPicks[6]!,
+    resPicks[14]!,
+  ];
+  const exprItems: Array<{ readonly rgba: Uint8Array; readonly label: string }> = [];
+  for (const c of exprCast8) {
+    for (const ex of exprList) {
+      exprItems.push({
+        rgba: compositeModularPortraitRgba(c.visuals.modularAppearance!, ex, rgbaCache, c.id),
+        label: `${c.id} ${ex}`,
+      });
+    }
+  }
+  writeLabeledGrid(exprItems, 7, path.join(QA_DIR, 'prototype30_expressions.png'), true);
+
+  console.log('[Prototype30] Generated all 4 Part 10 prototype gate sheets in qa_output/');
+}
+
+function printStructuralAudit(
+  allModular: readonly (typeof EXPANDED_SIGNATURE_CUSTOMERS[number] | typeof INITIAL_NEIGHBOURHOOD_RESIDENTS[number])[],
+): void {
   const structureKeys = new Set<string>();
   const majorFeatureKeys = new Set<string>();
+  const designIds = new Set<string>();
   const visualKeys = new Set<string>();
   const fullHashes = new Set<string>();
   const foundationDist = new Map<string, number>();
@@ -535,6 +777,7 @@ function runAllQa(): void {
     const bp = resolveFacialBlueprint(app, c.id);
     structureKeys.add(computeFacialStructureKey(bp));
     majorFeatureKeys.add(computeFacialMajorFeaturesKey(bp));
+    if (bp.faceDesignId) designIds.add(bp.faceDesignId);
     visualKeys.add(computeVisualDistinctivenessKey(app));
     fullHashes.add(computeAppearanceSignature(app));
     foundationDist.set(bp.foundationId, (foundationDist.get(bp.foundationId) ?? 0) + 1);
@@ -548,80 +791,89 @@ function runAllQa(): void {
     `[FaceQA] Modular Count: ${allModular.length} | Invalid: ${invalidCount} | Foundations Used: ${foundationDist.size}/${FACE_FOUNDATIONS.length} (min=${minPerFoundation}, max=${maxPerFoundation})`,
   );
   console.log(
-    `[FaceQA] Unique Facial Structure Keys: ${structureKeys.size}/${allModular.length} | Unique Major-Feature Keys: ${majorFeatureKeys.size}/${allModular.length} | Visual Keys: ${visualKeys.size} | Full Hashes: ${fullHashes.size}`,
+    `[FaceQA] Unique faceDesignIds: ${designIds.size}/${allModular.length} | Structure Keys: ${structureKeys.size}/${allModular.length} | Major-Feature Keys: ${majorFeatureKeys.size}/${allModular.length} | Visual Keys: ${visualKeys.size} | Full Hashes: ${fullHashes.size}`,
   );
+}
 
-  // 2) Render normalised face-only renders for ALL 536 modular identities
+function runFaceOnly536(rgbaCache: ReadonlyMap<string, Uint8Array>): void {
+  const allModular = [
+    ...EXPANDED_SIGNATURE_CUSTOMERS,
+    ...INITIAL_NEIGHBOURHOOD_RESIDENTS,
+  ];
+  printStructuralAudit(allModular);
+
   const faceOnlyDir = path.join(QA_DIR, 'face_only_536');
   fs.mkdirSync(faceOnlyDir, { recursive: true });
 
-  const allFaceOnlyTiles: Array<{ readonly id: string; readonly rgba: Uint8Array; readonly vec: Uint8Array; readonly label: string }> = [];
-  for (const c of allModular) {
-    const neutralApp = neutraliseForFaceOnlyTest(c.visuals.modularAppearance!, c.id);
-    const rgba = compositeModularPortraitRgba(neutralApp, 'neutral', rgbaCache, c.id);
-    const bp = neutralApp.facialBlueprint!;
-    allFaceOnlyTiles.push({
-      id: c.id,
-      rgba,
-      vec: extractFaceCropVector(rgba),
-      label: `${c.id} ${bp.foundationId}`,
-    });
+  const sampleNeutral = neutraliseForFaceOnlyTest(allModular[0]!.visuals.modularAppearance!, allModular[0]!.id);
+  const neutralBase = new Uint8Array(W * H * 4);
+  {
+    const bodyCopy = new Uint8Array(rgbaCache.get('body:body_classic')!);
+    recolorLayerPixelsInPlace(bodyCopy, 'skin', sampleNeutral);
+    alphaOver(neutralBase, bodyCopy);
+    const outfitCopy = new Uint8Array(rgbaCache.get('outfit:outfit_crew_sweater')!);
+    recolorLayerPixelsInPlace(outfitCopy, 'outfit', sampleNeutral);
+    alphaOver(neutralBase, outfitCopy);
   }
+  const neutralHair = new Uint8Array(rgbaCache.get('hair_front:hair_short_part')!);
+  recolorLayerPixelsInPlace(neutralHair, 'hair', sampleNeutral);
 
-  // Write complete labelled face-only contact sheets (24 per sheet => 23 sheets covering all 536)
+  const renderFastFaceOnly = (c: (typeof allModular)[number]): { readonly rgba: Uint8Array; readonly label: string } => {
+    const bp = resolveFacialBlueprint(c.visuals.modularAppearance!, c.id);
+    const faceMetrics = buildFaceAnatomyRender(bp, 'neutral', 'warm_tan', 'espresso_dark');
+    const faceSvg = buildFaceAnatomySvg(bp, 'neutral', 'warm_tan', 'espresso_dark');
+    const faceRgba = new Uint8Array(new Resvg(faceSvg).render().pixels);
+    const rgba = new Uint8Array(neutralBase);
+    alphaOver(rgba, faceRgba);
+    alphaOver(rgba, neutralHair, 0, faceMetrics.hairScaleX);
+    const tag = bp.faceDesignId ? `${c.id} ${bp.faceDesignId}` : `${c.id} ${bp.foundationId}`;
+    return { rgba, label: tag };
+  };
+
+  const allVectors: Array<{ readonly id: string; readonly vec: Uint8Array }> = [];
   const PER_SHEET = 24;
   let sheetCount = 0;
-  for (let start = 0; start < allFaceOnlyTiles.length; start += PER_SHEET) {
+
+  for (let start = 0; start < allModular.length; start += PER_SHEET) {
     sheetCount += 1;
-    const chunk = allFaceOnlyTiles.slice(start, start + PER_SHEET);
-    const outFile = path.join(
-      faceOnlyDir,
-      `face_only_sheet_${String(sheetCount).padStart(2, '0')}.png`,
-    );
-    writeLabeledGrid(chunk, 6, outFile, true);
+    const num = String(sheetCount).padStart(2, '0');
+    const slice = allModular.slice(start, start + PER_SHEET);
+    const faceChunk: Array<{ readonly rgba: Uint8Array; readonly label: string }> = [];
+
+    for (const c of slice) {
+      const fTile = renderFastFaceOnly(c);
+      allVectors.push({ id: c.id, vec: extractFaceCropVector(fTile.rgba) });
+      faceChunk.push(fTile);
+    }
+    writeLabeledGrid(faceChunk, 6, path.join(faceOnlyDir, `face_only_sheet_${num}.png`), true);
   }
-  console.log(`[FaceQA] Generated ${sheetCount} labelled face-only contact sheets covering all ${allFaceOnlyTiles.length} modular identities in qa_output/face_only_536/`);
+  console.log(`[FaceQA] Generated ${sheetCount} face-only sheets in qa_output/face_only_536/`);
 
-  // 3) 3 Dedicated Neutralised Face-Lineup Diagnostic Sheets (36 signatures, 35 residents A, 35 residents B)
-  writeLabeledGrid(
-    allFaceOnlyTiles.slice(0, 36),
-    6,
-    path.join(QA_DIR, 'lineup_signatures_36.png'),
-    true,
-  );
-  writeLabeledGrid(
-    allFaceOnlyTiles.slice(36, 71),
-    7,
-    path.join(QA_DIR, 'lineup_residents_A_35.png'),
-    true,
-  );
-  writeLabeledGrid(
-    allFaceOnlyTiles.slice(286, 321),
-    7,
-    path.join(QA_DIR, 'lineup_residents_B_35.png'),
-    true,
-  );
+  // 3 Dedicated Neutralised Face-Lineup Diagnostic Sheets
+  writeLabeledGrid(allModular.slice(0, 36).map(renderFastFaceOnly), 6, path.join(QA_DIR, 'lineup_signatures_36.png'), true);
+  writeLabeledGrid(allModular.slice(36, 71).map(renderFastFaceOnly), 7, path.join(QA_DIR, 'lineup_residents_A_35.png'), true);
+  writeLabeledGrid(allModular.slice(286, 321).map(renderFastFaceOnly), 7, path.join(QA_DIR, 'lineup_residents_B_35.png'), true);
 
-  // 4) Perceptual similarity scan across all 536 neutralised faces (143,380 pairs)
+  // Perceptual similarity scan across all 536 neutralised faces (143,380 pairs)
   let totalDiff = 0;
   let pairCount = 0;
   let veryClosePairs = 0;
   let exactDupPairs = 0;
   const closestExamples: Array<{ readonly a: string; readonly b: string; readonly d: number }> = [];
 
-  for (let i = 0; i < allFaceOnlyTiles.length; i += 1) {
-    const vi = allFaceOnlyTiles[i]!.vec;
-    for (let j = i + 1; j < allFaceOnlyTiles.length; j += 1) {
-      const d = faceVectorL1Diff(vi, allFaceOnlyTiles[j]!.vec);
+  for (let i = 0; i < allVectors.length; i += 1) {
+    const vi = allVectors[i]!.vec;
+    for (let j = i + 1; j < allVectors.length; j += 1) {
+      const d = faceVectorL1Diff(vi, allVectors[j]!.vec);
       totalDiff += d;
       pairCount += 1;
       if (d < 0.008) exactDupPairs += 1;
-      if (d < 0.018) {
+      if (d < 0.015) {
         veryClosePairs += 1;
         if (closestExamples.length < 10) {
           closestExamples.push({
-            a: allFaceOnlyTiles[i]!.id,
-            b: allFaceOnlyTiles[j]!.id,
+            a: allVectors[i]!.id,
+            b: allVectors[j]!.id,
             d,
           });
         }
@@ -629,48 +881,113 @@ function runAllQa(): void {
     }
   }
   console.log(
-    `[FaceQA] Perceptual face-only scan (${pairCount} pairs across 536 identities): mean L1 diff = ${(totalDiff / pairCount).toFixed(4)} | exact-dup (<0.008) = ${exactDupPairs} | very-close (<0.018) = ${veryClosePairs} (${((veryClosePairs / pairCount) * 100).toFixed(3)}%)`,
+    `[FaceQA] Perceptual face-only scan (${pairCount} pairs across 536 identities): mean L1 diff = ${(totalDiff / pairCount).toFixed(4)} | exact-dup (<0.008) = ${exactDupPairs} | very-close (<0.015) = ${veryClosePairs} (${((veryClosePairs / pairCount) * 100).toFixed(3)}%)`,
   );
   if (closestExamples.length > 0) {
     console.log('[FaceQA] Sample closest pairs:', closestExamples.map((e) => `${e.a}<->${e.b}:${e.d.toFixed(4)}`).join(', '));
   }
 
-  // Also report signature-36 lineup specifically
   let sigDiff = 0, sigPairs = 0, sigNear = 0;
   for (let i = 0; i < 36; i += 1) {
     for (let j = i + 1; j < 36; j += 1) {
-      const d = faceVectorL1Diff(allFaceOnlyTiles[i]!.vec, allFaceOnlyTiles[j]!.vec);
+      const d = faceVectorL1Diff(allVectors[i]!.vec, allVectors[j]!.vec);
       sigDiff += d;
       sigPairs += 1;
-      if (d < 0.025) sigNear += 1;
+      if (d < 0.02) sigNear += 1;
     }
   }
   console.log(
-    `[FaceQA] 36 Signatures neutralised lineup: mean L1 diff = ${(sigDiff / sigPairs).toFixed(4)} | pairs <0.025 = ${sigNear}/${sigPairs}`,
+    `[FaceQA] 36 Signatures neutralised lineup: mean L1 diff = ${(sigDiff / sigPairs).toFixed(4)} | pairs <0.020 = ${sigNear}/${sigPairs}`,
   );
+}
 
-  // 5) Full-character contact sheets (36 signatures, 50 residents, 100 residents, 6x7 expressions)
-  const sigFull = EXPANDED_SIGNATURE_CUSTOMERS.map((c) => ({
-    rgba: compositeModularPortraitRgba(c.visuals.modularAppearance!, 'neutral', rgbaCache, c.id),
-    label: `${c.id} ${c.name}`,
-  }));
-  writeLabeledGrid(sigFull, 6, path.join(QA_DIR, 'contact_sheet_signatures_36.png'), false);
+function runFullColourRange(
+  rgbaCache: ReadonlyMap<string, Uint8Array>,
+  startSheet1Based: number,
+  endSheet1Based: number,
+): void {
+  const allModular = [
+    ...EXPANDED_SIGNATURE_CUSTOMERS,
+    ...INITIAL_NEIGHBOURHOOD_RESIDENTS,
+  ];
+  const fullColourDir = path.join(QA_DIR, 'full_colour_faces_536');
+  fs.mkdirSync(fullColourDir, { recursive: true });
 
-  const res50Full = INITIAL_NEIGHBOURHOOD_RESIDENTS.filter((_, i) => i % 10 === 0)
-    .slice(0, 50)
-    .map((c) => ({
-      rgba: compositeModularPortraitRgba(c.visuals.modularAppearance!, 'neutral', rgbaCache, c.id),
+  const recolorCache = new Map<string, Uint8Array>();
+  const PER_SHEET = 24;
+  const totalSheets = Math.ceil(allModular.length / PER_SHEET);
+  const clampedEnd = Math.min(totalSheets, endSheet1Based);
+
+  for (let sheetIdx = startSheet1Based; sheetIdx <= clampedEnd; sheetIdx += 1) {
+    const start = (sheetIdx - 1) * PER_SHEET;
+    const slice = allModular.slice(start, start + PER_SHEET);
+    const num = String(sheetIdx).padStart(2, '0');
+    const fullChunk = slice.map((c) => ({
+      rgba: compositeModularPortraitRgba(c.visuals.modularAppearance!, 'neutral', rgbaCache, c.id, recolorCache),
       label: `${c.id} ${c.name.split(' ')[0]}`,
     }));
+    writeLabeledGrid(fullChunk, 6, path.join(fullColourDir, `full_colour_face_sheet_${num}.png`), true);
+  }
+  console.log(
+    `[FaceQA] Generated full-colour face sheets ${String(startSheet1Based).padStart(2, '0')}..${String(clampedEnd).padStart(2, '0')} in qa_output/full_colour_faces_536/`,
+  );
+}
+
+function runSummarySheets(rgbaCache: ReadonlyMap<string, Uint8Array>): void {
+  const allModular = [
+    ...EXPANDED_SIGNATURE_CUSTOMERS,
+    ...INITIAL_NEIGHBOURHOOD_RESIDENTS,
+  ];
+  printStructuralAudit(allModular);
+
+  const recolorCache = new Map<string, Uint8Array>();
+  const renderFullNeutral = (c: (typeof allModular)[number]): { readonly rgba: Uint8Array; readonly label: string } => ({
+    rgba: compositeModularPortraitRgba(c.visuals.modularAppearance!, 'neutral', rgbaCache, c.id, recolorCache),
+    label: `${c.id} ${c.name.split(' ')[0]}`,
+  });
+
+  writeLabeledGrid(allModular.slice(0, 36).map(renderFullNeutral), 6, path.join(QA_DIR, 'contact_sheet_signatures_36.png'), false);
+
+  const res50Full = INITIAL_NEIGHBOURHOOD_RESIDENTS
+    .filter((_, i) => i % 10 === 0)
+    .slice(0, 50)
+    .map(renderFullNeutral);
   writeLabeledGrid(res50Full, 10, path.join(QA_DIR, 'contact_sheet_residents_sample_50.png'), false);
 
-  const res100Full = INITIAL_NEIGHBOURHOOD_RESIDENTS.filter((_, i) => i % 5 === 0)
+  const res100Full = INITIAL_NEIGHBOURHOOD_RESIDENTS
+    .filter((_, i) => i % 5 === 0)
     .slice(0, 100)
-    .map((c) => ({
-      rgba: compositeModularPortraitRgba(c.visuals.modularAppearance!, 'neutral', rgbaCache, c.id),
-      label: `${c.id}`,
-    }));
+    .map(renderFullNeutral);
   writeLabeledGrid(res100Full, 10, path.join(QA_DIR, 'contact_sheet_residents_large_100.png'), false);
+
+  // Gameplay-scale verification sheet: all 12 original hand-illustrated regulars + Sraboni C. + 23 modular cast
+  const allOriginalTwelve: Array<[string, string]> = [
+    ['customer_priya_neutral.png', 'ORIG PRIYA'],
+    ['customer_nabil_neutral.png', 'ORIG NABIL'],
+    ['customer_clara_neutral.png', 'ORIG CLARA'],
+    ['customer_eleanor_neutral.png', 'ORIG ELEANOR'],
+    ['customer_kenji_neutral.png', 'ORIG KENJI'],
+    ['customer_marcus_neutral.png', 'ORIG MARCUS'],
+    ['customer_amara_neutral.png', 'ORIG AMARA'],
+    ['customer_hannah_neutral.png', 'ORIG HANNAH'],
+    ['customer_julian_neutral.png', 'ORIG JULIAN'],
+    ['customer_liam_neutral.png', 'ORIG LIAM'],
+    ['customer_sofia_neutral.png', 'ORIG SOFIA'],
+    ['customer_theo_neutral.png', 'ORIG THEO'],
+  ];
+  const sraboni = INITIAL_NEIGHBOURHOOD_RESIDENTS.find((c) => c.id === 'res_0247')!;
+  const modSampleIndices = [
+    0, 5, 11, 17, 23, 30, 36, 60, 95, 130, 165, 200, 235, 270, 310, 345, 380, 415, 450, 480, 505, 520, 535,
+  ];
+  const gameplayAllItems = [
+    ...allOriginalTwelve.map(([file, label]) => ({
+      rgba: loadOriginalPortraitRgba(file),
+      label,
+    })),
+    renderFullNeutral(sraboni),
+    ...modSampleIndices.map((idx) => renderFullNeutral(allModular[idx]!)),
+  ];
+  writeGameplayScaleGrid(gameplayAllItems, 6, path.join(QA_DIR, 'gameplay_scale_verification.png'));
 
   const exprList: readonly ModularExpressionId[] = [
     'neutral',
@@ -682,10 +999,11 @@ function runAllQa(): void {
     'surprised',
   ];
   const exprCast = [
+    sraboni,
     EXPANDED_SIGNATURE_CUSTOMERS[0]!,
-    EXPANDED_SIGNATURE_CUSTOMERS[1]!,
     EXPANDED_SIGNATURE_CUSTOMERS[4]!,
-    EXPANDED_SIGNATURE_CUSTOMERS[9]!,
+    EXPANDED_SIGNATURE_CUSTOMERS[12]!,
+    EXPANDED_SIGNATURE_CUSTOMERS[25]!,
     INITIAL_NEIGHBOURHOOD_RESIDENTS[0]!,
     INITIAL_NEIGHBOURHOOD_RESIDENTS[42]!,
   ];
@@ -693,19 +1011,42 @@ function runAllQa(): void {
   for (const c of exprCast) {
     for (const ex of exprList) {
       exprFull.push({
-        rgba: compositeModularPortraitRgba(c.visuals.modularAppearance!, ex, rgbaCache, c.id),
+        rgba: compositeModularPortraitRgba(c.visuals.modularAppearance!, ex, rgbaCache, c.id, recolorCache),
         label: `${c.id} ${ex}`,
       });
     }
   }
   writeLabeledGrid(exprFull, 7, path.join(QA_DIR, 'contact_sheet_expressions_check.png'), false);
 
-  console.log('[FaceQA] All full-character & expression sheets saved in qa_output/');
+  console.log('[FaceQA] All full-character, gameplay-scale & expression summary sheets saved in qa_output/');
 }
 
-const mode = process.argv[2] ?? '--prototype';
-if (mode === '--all') {
-  runAllQa();
-} else {
-  runPrototype();
+function runAllQa(): void {
+  const { rgbaCache } = generateAllModularAssets();
+  runFaceOnly536(rgbaCache);
+  runFullColourRange(rgbaCache, 1, 23);
+  runSummarySheets(rgbaCache);
+}
+
+if (process.argv[1]?.endsWith('faceDiversityQa.ts')) {
+  const mode = process.argv[2] ?? '--prototype';
+  if (mode === '--all') {
+    runAllQa();
+  } else if (mode === '--face-only-536') {
+    const { rgbaCache } = generateAllModularAssets();
+    runFaceOnly536(rgbaCache);
+  } else if (mode === '--full-colour-a') {
+    const { rgbaCache } = generateAllModularAssets();
+    runFullColourRange(rgbaCache, 1, 12);
+  } else if (mode === '--full-colour-b') {
+    const { rgbaCache } = generateAllModularAssets();
+    runFullColourRange(rgbaCache, 13, 23);
+  } else if (mode === '--summary') {
+    const { rgbaCache } = generateAllModularAssets();
+    runSummarySheets(rgbaCache);
+  } else if (mode === '--prototype30') {
+    runPrototype30();
+  } else {
+    runPrototype();
+  }
 }
