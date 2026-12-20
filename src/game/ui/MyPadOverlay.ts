@@ -8,13 +8,16 @@ import {
   TEXT_RESOLUTION,
 } from '../constants';
 import {
-  clearPinnedCustomerPortraitScope,
-  pinCustomerPortraitTextures,
-  resolveCustomerPortraitTexture,
-} from '../customers/art/ModularPortraitRenderer';
+  ensureNeutralPortraitPlaceholder,
+  getCharacterPortraitAssetManager,
+} from '../customers/art/CharacterPortraitAssetManager';
+import { getSeasonForDay } from '../day/seasonCalendar';
 import { getPersonalityProfile } from '../customers/customerPersonalities';
-import { ALL_SIGNATURE_CUSTOMERS } from '../customers/customerRegistry';
-import { getCustomerById } from '../customers/customerRoster';
+import {
+  CANONICAL_CUSTOMERS,
+  isCanonicalCustomerId,
+  resolveCustomerOrNull,
+} from '../customers/customerRegistry';
 import type { CustomerDefinition } from '../customers/customerTypes';
 import { formatTaka } from '../day/economy';
 import {
@@ -302,7 +305,7 @@ export class MyPadOverlay {
 
   public hide(): void {
     this.isOpen = false;
-    clearPinnedCustomerPortraitScope(this.scene, 'mypad_portraits');
+    getCharacterPortraitAssetManager(this.scene).clearPinnedScope('mypad_portraits');
     this.root.setVisible(false);
   }
 
@@ -322,14 +325,14 @@ export class MyPadOverlay {
   }
 
   public destroy(): void {
-    clearPinnedCustomerPortraitScope(this.scene, 'mypad_portraits');
+    getCharacterPortraitAssetManager(this.scene).clearPinnedScope('mypad_portraits');
     this.root.destroy(true);
   }
 
   private render(state: RestaurantState): void {
     this.screenContent.removeAll(true);
     if (this.activeView !== 'reviews' && this.activeView !== 'neighbourhood') {
-      clearPinnedCustomerPortraitScope(this.scene, 'mypad_portraits');
+      getCharacterPortraitAssetManager(this.scene).clearPinnedScope('mypad_portraits');
     }
 
     const isHome = this.activeView === 'home';
@@ -1139,28 +1142,51 @@ export class MyPadOverlay {
       rg.strokeCircle(rightX + 38, ry + 42, 26);
       this.screenContent.add(rg);
 
-      const charDef = getCustomerById(rev.customerId);
+      const charDef = resolveCustomerOrNull(rev.customerId);
       if (charDef) {
         const expr =
           rev.tier === 'perfect'
-            ? 'happy'
+            ? 'delighted'
             : rev.tier === 'needs_work'
               ? 'disappointed'
               : 'neutral';
-        const portraitKey = resolveCustomerPortraitTexture(
-          this.scene,
-          charDef,
-          expr,
-        );
-        pinnedReviewKeys.push(portraitKey);
+        const revSeason = getSeasonForDay(rev.dayNumber);
+        const mgr = getCharacterPortraitAssetManager(this.scene);
+        const loaded = mgr.getLoadedTextureKey(charDef.faceId, revSeason, expr);
+        const initialKey = loaded ?? ensureNeutralPortraitPlaceholder(this.scene);
+        if (loaded) {
+          pinnedReviewKeys.push(loaded);
+        }
         const portrait = this.scene.add.image(
           rightX + 38,
           ry + 44,
-          portraitKey,
+          initialKey,
         );
         const sc = Math.min(44 / portrait.width, 44 / portrait.height);
         portrait.setScale(sc);
         this.screenContent.add(portrait);
+
+        if (!loaded) {
+          void mgr.loadPortrait(charDef.faceId, revSeason, expr).then((key) => {
+            if (key && portrait.active && portrait.scene) {
+              portrait.setTexture(key);
+              portrait.setScale(Math.min(44 / portrait.width, 44 / portrait.height));
+            }
+          });
+        }
+      } else {
+        // Read-only archived review from a retired legacy customer: neutral monogram badge, never cross-assigned!
+        const initial = (rev.customerName.trim()[0] ?? '?').toUpperCase();
+        const badgeTxt = this.scene.add
+          .text(rightX + 38, ry + 42, initial, {
+            fontFamily: FONTS.TITLE,
+            fontSize: '18px',
+            fontStyle: 'bold',
+            color: '#8C7274',
+            resolution: TEXT_RESOLUTION,
+          })
+          .setOrigin(0.5);
+        this.screenContent.add(badgeTxt);
       }
 
       const nameTxt = this.scene.add
@@ -1172,6 +1198,10 @@ export class MyPadOverlay {
           resolution: TEXT_RESOLUTION,
         })
         .setOrigin(0, 0.5);
+      const maxReviewNameW = Math.max(140, rightW - 76 - 104);
+      if (nameTxt.width > maxReviewNameW) {
+        nameTxt.setScale(maxReviewNameW / nameTxt.width);
+      }
 
       const starsTxt = this.scene.add
         .text(
@@ -1203,7 +1233,7 @@ export class MyPadOverlay {
       this.screenContent.add([nameTxt, starsTxt, commentTxt]);
     });
 
-    pinCustomerPortraitTextures(this.scene, 'mypad_portraits', pinnedReviewKeys);
+    getCharacterPortraitAssetManager(this.scene).setPinnedScope('mypad_portraits', pinnedReviewKeys);
 
     if (totalPages > 1) {
       this.renderCompactPager(
@@ -1224,19 +1254,15 @@ export class MyPadOverlay {
   // =========================================================================
   private renderNeighbourhoodApp(state: RestaurantState): void {
     const metEntries = Object.values(state.customerRecords).filter(
-      (r) => r.visitCount > 0,
+      (r) => r.visitCount > 0 && isCanonicalCustomerId(r.customerId),
     );
     const metCount = metEntries.length;
-    const signatureIdSet = new Set(ALL_SIGNATURE_CUSTOMERS.map((c) => c.id));
-    const metSigCount = metEntries.filter((r) =>
-      signatureIdSet.has(r.customerId),
-    ).length;
 
     const header = this.scene.add
       .text(
         SCREEN_X + 24,
         SCREEN_Y + STATUS_H + 20,
-        `Neighbours Met: ${metCount} · Signature Regulars: ${metSigCount}/${ALL_SIGNATURE_CUSTOMERS.length} · Living Neighbourhood`,
+        `Neighbours Met: ${metCount}/${CANONICAL_CUSTOMERS.length} · Maple Row Neighbourhood`,
         {
           fontFamily: FONTS.UI,
           fontSize: '13px',
@@ -1248,26 +1274,23 @@ export class MyPadOverlay {
       .setOrigin(0, 0.5);
     this.screenContent.add(header);
 
-    // Build directory: discovered guests first (highest visits / most recent / signature priority),
-    // followed by undiscovered signature regulars so the player has clear milestones without 500 blank cards.
+    // Build directory: discovered canonical residents first, followed by undiscovered canonical neighbours.
     const discoveredChars: CustomerDefinition[] = metEntries
       .slice()
       .sort((a, b) => {
-        const aSig = signatureIdSet.has(a.customerId) ? 1 : 0;
-        const bSig = signatureIdSet.has(b.customerId) ? 1 : 0;
         if (b.visitCount !== a.visitCount) return b.visitCount - a.visitCount;
-        if (bSig !== aSig) return bSig - aSig;
         return b.lastVisitDay - a.lastVisitDay;
       })
-      .map((rec) => getCustomerById(rec.customerId));
+      .map((rec) => resolveCustomerOrNull(rec.customerId))
+      .filter((c): c is CustomerDefinition => c !== null);
 
     const discoveredIdSet = new Set(discoveredChars.map((c) => c.id));
-    const unseenSignatures = ALL_SIGNATURE_CUSTOMERS.filter(
+    const unseenCanonical = CANONICAL_CUSTOMERS.filter(
       (c) => !discoveredIdSet.has(c.id),
     );
     const directoryList: readonly CustomerDefinition[] = [
       ...discoveredChars,
-      ...unseenSignatures,
+      ...unseenCanonical,
     ];
 
     const perPage = 6;
@@ -1312,23 +1335,33 @@ export class MyPadOverlay {
       this.screenContent.add(g);
 
       if (discovered && rec) {
-        const portraitKey = resolveCustomerPortraitTexture(
-          this.scene,
-          char,
-          'happy',
-        );
-        pinnedPortraitKeys.push(portraitKey);
+        const currentSeason = getSeasonForDay(state.dayNumber);
+        const mgr = getCharacterPortraitAssetManager(this.scene);
+        const loaded = mgr.getLoadedTextureKey(char.faceId, currentSeason, 'happy');
+        const initialKey = loaded ?? ensureNeutralPortraitPlaceholder(this.scene);
+        if (loaded) {
+          pinnedPortraitKeys.push(loaded);
+        }
         const portrait = this.scene.add.image(
           x + cardW / 2,
           y + 50,
-          portraitKey,
+          initialKey,
         );
         const sc = Math.min(58 / portrait.width, 58 / portrait.height);
         portrait.setScale(sc);
 
+        if (!loaded) {
+          void mgr.loadPortrait(char.faceId, currentSeason, 'happy').then((key) => {
+            if (key && portrait.active && portrait.scene) {
+              portrait.setTexture(key);
+              portrait.setScale(Math.min(58 / portrait.width, 58 / portrait.height));
+            }
+          });
+        }
+
         const displayName =
-          char.name.length > 18 ? `${char.name.slice(0, 17)}…` : char.name;
-        const tierStar = signatureIdSet.has(char.id) ? '★ ' : '';
+          char.name.length > 21 ? `${char.name.slice(0, 20)}…` : char.name;
+        const tierStar = char.isRegular ? '★ ' : '';
         const name = this.scene.add
           .text(x + cardW / 2, y + 98, `${tierStar}${displayName}`, {
             fontFamily: FONTS.TITLE,
@@ -1338,6 +1371,10 @@ export class MyPadOverlay {
             resolution: TEXT_RESOLUTION,
           })
           .setOrigin(0.5);
+        const maxCardNameW = cardW - 18;
+        if (name.width > maxCardNameW) {
+          name.setScale(maxCardNameW / name.width);
+        }
 
         const personality = getPersonalityProfile(char.personalityId);
         const rawFav = char.preferences.favoriteLabel;
@@ -1434,7 +1471,7 @@ export class MyPadOverlay {
       }
     });
 
-    pinCustomerPortraitTextures(this.scene, 'mypad_portraits', pinnedPortraitKeys);
+    getCharacterPortraitAssetManager(this.scene).setPinnedScope('mypad_portraits', pinnedPortraitKeys);
 
     if (totalPages > 1) {
       this.renderCompactPager(

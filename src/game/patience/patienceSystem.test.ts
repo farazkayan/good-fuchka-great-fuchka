@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { getCustomerById } from '../customers/customerRoster';
+import { CUSTOMER_ROSTER, getCustomerById } from '../customers/customerRoster';
 import {
   PATIENCE_CONFIG,
   PATIENCE_THRESHOLDS,
@@ -88,7 +88,7 @@ test('patience thresholds map cleanly across all five behavioural bands', () => 
 });
 
 test('delta-time decay decreases patience smoothly and clamps large frame jumps', () => {
-  const clara = getCustomerById('clara');
+  const face001 = getCustomerById('FACE_001');
   const spec: FuchkaOrderSpec = {
     dish: 'classic_fuchka',
     pieceCount: 4,
@@ -97,7 +97,7 @@ test('delta-time decay decreases patience smoothly and clamps large frame jumps'
     spiceLevel: 'mild',
     tokLevel: 'regular',
   };
-  const initial = createCustomerPatienceState(spec, clara);
+  const initial = createCustomerPatienceState(spec, face001);
 
   // One small 100ms frame
   const afterSmallTick = tickCustomerPatience(initial, 100);
@@ -200,17 +200,17 @@ test('customer personality modifiers, order complexity, and upgrade hooks scale 
   const complexBudget = calculateOrderPatienceBudgetSeconds(complexSpec);
   assert.ok(complexBudget > simpleBudget);
 
-  const marcus = getCustomerById('marcus'); // impatient_worker (faster decay)
-  const eleanor = getCustomerById('eleanor'); // chatty_elder (slower decay)
-  const marcusPatience = createCustomerPatienceState(simpleSpec, marcus);
-  const eleanorPatience = createCustomerPatienceState(simpleSpec, eleanor);
-  assert.ok(marcusPatience.decayPerSecond > eleanorPatience.decayPerSecond);
+  const commuter = CUSTOMER_ROSTER.find((c) => c.personalityId === 'busy_commuter')!;
+  const friendly = CUSTOMER_ROSTER.find((c) => c.personalityId === 'friendly')!;
+  const commuterPatience = createCustomerPatienceState(simpleSpec, commuter);
+  const friendlyPatience = createCustomerPatienceState(simpleSpec, friendly);
+  assert.ok(commuterPatience.decayPerSecond > friendlyPatience.decayPerSecond);
 
   // Future upgrade hook slows patience decay cleanly
-  const upgradedMarcus = createCustomerPatienceState(simpleSpec, marcus, {
+  const upgradedCommuter = createCustomerPatienceState(simpleSpec, commuter, {
     upgradeDecayMultiplier: 0.8,
   });
-  assert.ok(upgradedMarcus.decayPerSecond < marcusPatience.decayPerSecond);
+  assert.ok(upgradedCommuter.decayPerSecond < commuterPatience.decayPerSecond);
 });
 
 test('patience modifies tips and reactions while keeping food accuracy independent', () => {
@@ -373,9 +373,11 @@ test('pausing stops both patience decay and day clock progression without penali
 });
 
 test('abandonment dialogue uses character-specific voice where defined', () => {
-  const nabilLine = getAbandonmentDialogue('nabil', 1);
-  const marcusLine = getAbandonmentDialogue('marcus', 1);
-  assert.notEqual(nabilLine, marcusLine);
-  assert.ok(nabilLine.length > 10);
-  assert.ok(marcusLine.length > 10);
+  const spiceChar = CUSTOMER_ROSTER.find((c) => c.personalityId === 'spice_enthusiast')!;
+  const commuterChar = CUSTOMER_ROSTER.find((c) => c.personalityId === 'busy_commuter')!;
+  const lineA = getAbandonmentDialogue(spiceChar.id, 1);
+  const lineB = getAbandonmentDialogue(commuterChar.id, 1);
+  assert.notEqual(lineA, lineB);
+  assert.ok(lineA.length > 10);
+  assert.ok(lineB.length > 10);
 });

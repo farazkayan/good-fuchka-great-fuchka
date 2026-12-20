@@ -1,22 +1,18 @@
-import type { AssetKey } from '../assets/assetManifest';
 import type {
   DishType,
   FuchkaOrderSpec,
   SpicePreference,
 } from '../prep/recipes';
 import type { FuchkaRecipeId } from '../prep/recipeCatalog';
-import type { ModularAppearanceConfig } from './art/characterArtTypes';
+import type { CanonicalRosterEntry } from './canonicalRosterData';
 import type {
   CustomerBehaviorTraits,
   CustomerPersonalityId,
   CustomerPreferenceProfile,
 } from './customerPersonalities';
+import type { IndividualPersonalityProfile } from './individualPersonalities';
 
-export type CustomerPopulationTier =
-  | 'original_cast'
-  | 'signature'
-  | 'resident'
-  | 'dynamic_arrival';
+export type CustomerPopulationTier = 'canonical';
 
 export type CustomerArchetype =
   | 'friendly_regular'
@@ -49,57 +45,45 @@ export interface CustomerReactionPool {
 }
 
 export interface CustomerVoiceLines {
-  /** Brief character-specific greeting when visiting for the first time. */
   readonly firstVisitOpeners: readonly string[];
-  /** Brief greeting when returning after a good or perfect previous visit. */
   readonly returningHappyOpeners: readonly string[];
-  /** Brief greeting when ordering their favourite / usual plate again. */
   readonly returningUsualOpeners: readonly string[];
-  /** Honest, grounded greeting when returning after a previous order slipped. */
   readonly returningAfterMistakeOpeners: readonly string[];
-  /** Brief opener when trying a specialty or different dish from last time. */
   readonly tryingNewOpeners: readonly string[];
-  /** Optional excited opener when ordering chilled Doi Fuchka. */
   readonly doiExcitedOpeners?: readonly string[];
 }
 
 export interface CustomerVisualConfig {
-  readonly neutralTexture: AssetKey;
-  readonly explainingTexture: AssetKey;
-  readonly happyTexture: AssetKey;
-  /** Horizontal anchor inside the 450x490 canvas (Clara uses 0.37, centered cast uses 0.5). */
+  /** Authoritative permanent FACE ID (FACE_001..FACE_180). */
+  readonly faceId: string;
+  /** Horizontal anchor (0.5 centered for all canonical 28-panel portraits). */
   readonly originX: number;
   readonly baseScale: number;
   readonly entranceStyle: CustomerEntranceStyle;
-  /** Optional modular layered appearance config for signature & neighbourhood residents. */
-  readonly modularAppearance?: ModularAppearanceConfig;
 }
 
 export interface CustomerDefinition {
+  /** Authoritative FACE ID (e.g. 'FACE_001'..'FACE_180'). */
   readonly id: string;
+  readonly faceId: string;
+  /** Player-facing display name (user-approved alias when provided, else exact canonical title). */
   readonly name: string;
-  /** Population tier distinguishing original 12 illustrated cast, curated signature cast, and persistent residents. */
-  readonly populationTier?: CustomerPopulationTier;
-  /** Stable numeric sequence for persistent procedural residents (1..500 initial, 501+ dynamic arrivals). */
-  readonly residentNumber?: number;
+  /** Immutable user-authored canonical roster facts (title, gender, age, origin, appearance, vibe). */
+  readonly canonicalProfile: CanonicalRosterEntry;
+  readonly populationTier: CustomerPopulationTier;
   readonly archetype: CustomerArchetype;
-  /** Behavioral personality category driving patience, order complexity, dialogue, and reactions. */
   readonly personalityId: CustomerPersonalityId;
+  /** Derived gameplay personality traits kept cleanly separate from user-authored facts. */
+  readonly individualPersonality: IndividualPersonalityProfile;
   readonly titleTag: string;
-  /** Short neighbourhood note shown in MyPad Neighbourhood once the guest has visited. */
-  readonly neighborhoodNote?: string;
+  readonly neighborhoodNote: string;
   readonly isRegular: boolean;
   readonly spawnWeight: number;
-  /** Patience multiplier (lower = less patient, higher = relaxed). */
   readonly patienceLevel: 'low' | 'medium' | 'high';
-  /** Tip generosity multiplier applied to accurate orders. */
   readonly tipMultiplier: number;
-  /** Individual behavioral traits cleanly decoupled from food preferences. */
-  readonly behaviorTraits?: CustomerBehaviorTraits;
-  /** Stable food preferences retained across visits and used for natural order generation. */
+  readonly behaviorTraits: CustomerBehaviorTraits;
   readonly preferences: CustomerPreferenceProfile;
-  /** Character-specific dialogue hooks layered cleanly with order specs and real visit history. */
-  readonly voiceLines?: CustomerVoiceLines;
+  readonly voiceLines: CustomerVoiceLines;
   readonly visuals: CustomerVisualConfig;
   readonly orderVariants: readonly CustomerOrderVariant[];
   readonly waitingLines: readonly string[];
@@ -113,26 +97,27 @@ export interface CustomerVisitRecord {
   readonly perfectCount: number;
   readonly lastTier: 'perfect' | 'good' | 'needs_work' | null;
   readonly lastVisitDay: number;
-  /** Cumulative accuracy percentage across completed visits for lightweight satisfaction history. */
   readonly totalAccuracySum?: number;
-  /** Summary of the customer's most recent completed order. */
   readonly lastOrderSummary?: string;
-  /** Most recent dish family served to this customer (honestly persisted). */
   readonly lastDish?: DishType;
-  /** Most recent named recipe served to this customer. */
   readonly lastRecipeId?: FuchkaRecipeId;
-  /** Most recent spice preference served to this customer. */
   readonly lastSpiceLevel?: SpicePreference;
-  /** Total completed Doi Fuchka visits recorded for this customer. */
   readonly doiVisitsCount?: number;
-  /** Total completed Classic Fuchka visits recorded for this customer. */
   readonly classicVisitsCount?: number;
 }
 
 /**
- * Compact persistent state tracking the Infinite Neighbourhood's dynamic newcomer expansion.
- * Initial 48 signature regulars + 500 initial residents (res_0001..res_0500) are deterministic
- * from the world seed; dynamic newcomers (res_0501+) are minted cleanly on demand.
+ * Archived historical visit record migrated from retired pre-overhaul IDs
+ * (`clara`..`liam`, `sig_*`, `res_*`). Preserved read-only for history without
+ * ever re-entering the live spawn pool or cross-assigning to a canonical FACE ID.
+ */
+export interface ArchivedLegacyCustomerRecord extends CustomerVisitRecord {
+  readonly legacyName?: string;
+  readonly archivedReason: 'retired_procedural_resident' | 'retired_legacy_cast';
+}
+
+/**
+ * Compact persistent neighbourhood tracking state (preserved for save schema compatibility).
  */
 export interface NeighbourhoodPopulationState {
   readonly worldSeed: string;
@@ -140,7 +125,7 @@ export interface NeighbourhoodPopulationState {
   readonly discoveredDynamicResidentIds: readonly string[];
 }
 
-export const DEFAULT_NEIGHBOURHOOD_WORLD_SEED = 'maple-row-fuchka-v1';
+export const DEFAULT_NEIGHBOURHOOD_WORLD_SEED = 'maple-row-canonical-180-v2';
 export const FIRST_DYNAMIC_RESIDENT_SEQ = 501;
 
 export function createInitialNeighbourhoodState(): NeighbourhoodPopulationState {
@@ -150,4 +135,3 @@ export function createInitialNeighbourhoodState(): NeighbourhoodPopulationState 
     discoveredDynamicResidentIds: [],
   };
 }
-

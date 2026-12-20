@@ -671,18 +671,21 @@ export function simulateEconomyRun(
     const cycleSeconds = prepSecondsPerOrder + turnaroundSeconds;
 
     let elapsedSeconds = 0;
+    const todayCustomerIds: string[] = [];
     while (elapsedSeconds < totalRealSeconds) {
       orderIdCounter += 1;
       const order = spawnNextCustomerOrder({
         orderId: orderIdCounter,
         dayNumber: day,
         recentCustomerIds,
+        todayCustomerIds,
         visitRecords: customerRecords,
-        forceCustomerId: day === 1 && orderIdCounter === 1 ? 'clara' : undefined,
+        forceCustomerId: day === 1 && orderIdCounter === 1 ? 'FACE_001' : undefined,
         unlockedIngredients: shopProgress.unlockedIngredients,
         foodieSpawnBonus: modifiers.foodieSpawnBonus,
         random: rng,
       });
+      todayCustomerIds.push(order.customerId);
 
       const rollQuality = rng();
       const quality: 'perfect' | 'good' | 'needs_work' =
@@ -753,7 +756,7 @@ export function simulateEconomyRun(
         evaluation.accuracyPercent,
         order.summary,
       );
-      recentCustomerIds = [...recentCustomerIds.slice(-4), order.customerId];
+      recentCustomerIds = [...recentCustomerIds.slice(-13), order.customerId];
       mypadProgress = recordCompletedOrderInMyPad({
         mypad: mypadProgress,
         dayNumber: day,

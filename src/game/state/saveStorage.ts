@@ -1,11 +1,11 @@
 import {
   DEFAULT_NEIGHBOURHOOD_WORLD_SEED,
-  FIRST_DYNAMIC_RESIDENT_SEQ,
   createInitialNeighbourhoodState,
+  type ArchivedLegacyCustomerRecord,
   type CustomerVisitRecord,
   type NeighbourhoodPopulationState,
 } from '../customers/customerTypes';
-import { parseResidentSequenceNumber } from '../customers/proceduralPopulation';
+import { isCanonicalFaceId } from '../customers/canonicalRosterData';
 import { normalizeDailyStats, type DailyStats } from '../day/dailyStats';
 import { STARTING_BALANCE, roundCurrency } from '../day/economy';
 import {
@@ -103,6 +103,7 @@ export interface ActiveShiftSnapshot {
   readonly completedOrderCount: number;
   readonly completedOrderIds: readonly number[];
   readonly recentCustomerIds: readonly string[];
+  readonly todayCustomerIds?: readonly string[];
   readonly dailyStats: DailyStats;
 }
 
@@ -113,6 +114,10 @@ export interface SaveGameData {
   readonly customerHappiness: number;
   readonly totalOrdersCompleted: number;
   readonly customerRecords: Readonly<Record<string, CustomerVisitRecord>>;
+  /** Read-only archived visit records migrated from retired pre-overhaul IDs (`clara`..`liam`, `sig_*`, `res_*`). */
+  readonly legacyCustomerRecords?: Readonly<
+    Record<string, ArchivedLegacyCustomerRecord>
+  >;
   readonly unlocks: readonly string[];
   readonly settings: SavedSettings;
   /**
@@ -169,7 +174,7 @@ export function createDefaultSaveData(): SaveGameData {
 
 export function sanitizeNeighbourhoodState(
   raw: unknown,
-  customerRecords?: Readonly<Record<string, CustomerVisitRecord>>,
+  _customerRecords?: Readonly<Record<string, CustomerVisitRecord>>,
 ): NeighbourhoodPopulationState {
   const defaults = createInitialNeighbourhoodState();
   const parsed =
@@ -182,38 +187,10 @@ export function sanitizeNeighbourhoodState(
       ? parsed.worldSeed.slice(0, 64)
       : DEFAULT_NEIGHBOURHOOD_WORLD_SEED;
 
-  const discoveredSet = new Set<string>();
-  let nextSeq =
-    typeof parsed.nextDynamicResidentSeq === 'number' &&
-    Number.isFinite(parsed.nextDynamicResidentSeq)
-      ? Math.max(FIRST_DYNAMIC_RESIDENT_SEQ, Math.floor(parsed.nextDynamicResidentSeq))
-      : defaults.nextDynamicResidentSeq;
-
-  if (Array.isArray(parsed.discoveredDynamicResidentIds)) {
-    for (const id of parsed.discoveredDynamicResidentIds) {
-      if (typeof id !== 'string') continue;
-      const seq = parseResidentSequenceNumber(id);
-      if (seq !== null && seq >= FIRST_DYNAMIC_RESIDENT_SEQ) {
-        discoveredSet.add(id);
-        if (seq >= nextSeq) nextSeq = seq + 1;
-      }
-    }
-  }
-
-  if (customerRecords) {
-    for (const id of Object.keys(customerRecords)) {
-      const seq = parseResidentSequenceNumber(id);
-      if (seq !== null && seq >= FIRST_DYNAMIC_RESIDENT_SEQ) {
-        discoveredSet.add(id);
-        if (seq >= nextSeq) nextSeq = seq + 1;
-      }
-    }
-  }
-
   return {
     worldSeed,
-    nextDynamicResidentSeq: nextSeq,
-    discoveredDynamicResidentIds: Array.from(discoveredSet),
+    nextDynamicResidentSeq: defaults.nextDynamicResidentSeq,
+    discoveredDynamicResidentIds: [],
   };
 }
 
@@ -302,6 +279,8 @@ function sanitizeActiveShiftSnapshot(raw: unknown): ActiveShiftSnapshot | null {
     !snap.activeOrder ||
     typeof snap.activeOrder !== 'object' ||
     typeof snap.activeOrder.id !== 'number' ||
+    typeof snap.activeOrder.customerId !== 'string' ||
+    !isCanonicalFaceId(snap.activeOrder.customerId) ||
     !snap.customerPatience ||
     typeof snap.customerPatience !== 'object' ||
     !snap.livePrepPlate ||
@@ -387,8 +366,53 @@ function sanitizeActiveShiftSnapshot(raw: unknown): ActiveShiftSnapshot | null {
     recentCustomerIds: Array.isArray(snap.recentCustomerIds)
       ? snap.recentCustomerIds.filter((id): id is string => typeof id === 'string')
       : [],
+    todayCustomerIds: Array.isArray(snap.todayCustomerIds)
+      ? snap.todayCustomerIds.filter((id): id is string => typeof id === 'string')
+      : undefined,
     dailyStats: normalizeDailyStats(snap.dailyStats),
   };
+}
+
+function partitionMigratedCustomerRecords(
+  rawActive: unknown,
+  rawLegacy?: unknown,
+): {
+  readonly canonical: Record<string, CustomerVisitRecord>;
+  readonly legacy: Record<string, ArchivedLegacyCustomerRecord>;
+} {
+  const activeSanitized = sanitizeCustomerRecords(rawActive);
+  const existingLegacy = sanitizeCustomerRecords(rawLegacy);
+  const canonical: Record<string, CustomerVisitRecord> = {};
+  const legacy: Record<string, ArchivedLegacyCustomerRecord> = {};
+
+  for (const [id, rec] of Object.entries(existingLegacy)) {
+    if (isCanonicalFaceId(id)) {
+      canonical[id] = rec;
+    } else {
+      legacy[id] = {
+        ...rec,
+        archivedReason: /^(res_|sig_)/.test(id)
+          ? 'retired_procedural_resident'
+          : 'retired_legacy_cast',
+      };
+    }
+  }
+
+  for (const [id, rec] of Object.entries(activeSanitized)) {
+    if (isCanonicalFaceId(id)) {
+      canonical[id] = rec;
+    } else {
+      // Archive retired pre-overhaul records without silently reassigning to a canonical FACE ID
+      legacy[id] = {
+        ...rec,
+        archivedReason: /^(res_|sig_)/.test(id)
+          ? 'retired_procedural_resident'
+          : 'retired_legacy_cast',
+      };
+    }
+  }
+
+  return { canonical, legacy };
 }
 
 function sanitizeCustomerRecords(
@@ -738,7 +762,10 @@ export function loadSavedProgress(
       ? advanceGardenGrowthForNewDay(sanitizedGardenBase, resolvedDay)
       : sanitizeGardenProgress(parsed.gardenProgress, resolvedDay);
 
-    const sanitizedRecords = sanitizeCustomerRecords(parsed.customerRecords);
+    const partitioned = partitionMigratedCustomerRecords(
+      parsed.customerRecords,
+      parsed.legacyCustomerRecords,
+    );
 
     return {
       version: SAVE_SCHEMA_VERSION,
@@ -746,7 +773,10 @@ export function loadSavedProgress(
       money,
       customerHappiness,
       totalOrdersCompleted,
-      customerRecords: sanitizedRecords,
+      customerRecords: partitioned.canonical,
+      ...(Object.keys(partitioned.legacy).length > 0
+        ? { legacyCustomerRecords: partitioned.legacy }
+        : {}),
       unlocks: baseUnlocks,
       settings,
       pendingNextDay: false,
@@ -759,7 +789,7 @@ export function loadSavedProgress(
       gardenProgress: resolvedGarden,
       neighbourhoodState: sanitizeNeighbourhoodState(
         parsed.neighbourhoodState,
-        sanitizedRecords,
+        partitioned.canonical,
       ),
       activeShiftSnapshot,
     };
@@ -779,6 +809,10 @@ export function saveGameProgress(
   }
 
   try {
+    const partitioned = partitionMigratedCustomerRecords(
+      data.customerRecords,
+      data.legacyCustomerRecords,
+    );
     const payload: SaveGameData = {
       version: SAVE_SCHEMA_VERSION,
       dayNumber: Math.max(1, Math.floor(data.dayNumber)),
@@ -788,7 +822,10 @@ export function saveGameProgress(
         Math.min(100, Math.round(data.customerHappiness)),
       ),
       totalOrdersCompleted: Math.max(0, Math.floor(data.totalOrdersCompleted)),
-      customerRecords: data.customerRecords,
+      customerRecords: partitioned.canonical,
+      ...(Object.keys(partitioned.legacy).length > 0
+        ? { legacyCustomerRecords: partitioned.legacy }
+        : {}),
       unlocks: [...data.unlocks],
       settings: sanitizeUserSettings(data.settings),
       pendingNextDay: data.pendingNextDay,
@@ -804,7 +841,7 @@ export function saveGameProgress(
       ),
       neighbourhoodState: sanitizeNeighbourhoodState(
         data.neighbourhoodState,
-        data.customerRecords,
+        partitioned.canonical,
       ),
       activeShiftSnapshot: data.pendingNextDay
         ? null
@@ -892,8 +929,9 @@ export function validateAndImportSaveJson(
     importedUnlocks.push('doi_fuchka');
   }
 
-    const sanitizedImportedRecords = sanitizeCustomerRecords(
+  const partitionedImported = partitionMigratedCustomerRecords(
     candidate.customerRecords,
+    candidate.legacyCustomerRecords,
   );
   const sanitized: SaveGameData = {
     version: SAVE_SCHEMA_VERSION,
@@ -909,7 +947,10 @@ export function validateAndImportSaveJson(
       Number.isFinite(candidate.totalOrdersCompleted)
         ? Math.max(0, Math.floor(candidate.totalOrdersCompleted))
         : 0,
-    customerRecords: sanitizedImportedRecords,
+    customerRecords: partitionedImported.canonical,
+    ...(Object.keys(partitionedImported.legacy).length > 0
+      ? { legacyCustomerRecords: partitionedImported.legacy }
+      : {}),
     unlocks: importedUnlocks,
     settings: sanitizeUserSettings(candidate.settings),
     pendingNextDay: Boolean(candidate.pendingNextDay),
@@ -927,7 +968,7 @@ export function validateAndImportSaveJson(
     ),
     neighbourhoodState: sanitizeNeighbourhoodState(
       candidate.neighbourhoodState,
-      sanitizedImportedRecords,
+      partitionedImported.canonical,
     ),
     activeShiftSnapshot: candidate.pendingNextDay
       ? null

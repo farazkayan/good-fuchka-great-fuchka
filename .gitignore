@@ -24,6 +24,8 @@ lerna-debug.log*
 .vite/
 *.tsbuildinfo
 coverage/
+__pycache__/
+*.py[cod]
 
 # Editor & IDE
 .vscode/*
@@ -39,3 +41,9 @@ coverage/
 .DS_Store
 Thumbs.db
 Desktop.ini
+
+# Archival source character sheets (not committed to repo)
+Characters 4K Full Run/
+FACE_001_to_045_To_Upscale/
+FACE_001_to_045_Upscaled/
+.aistudio/

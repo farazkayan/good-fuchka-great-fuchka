@@ -840,7 +840,11 @@ export class MainMenuScene extends Phaser.Scene {
         resolution: TEXT_RESOLUTION,
       })
       .setOrigin(0.5);
-    const tw = Math.max(210, tagTxt.width + 26);
+    const maxTagTextW = 310;
+    if (tagTxt.width > maxTagTextW) {
+      tagTxt.setScale(maxTagTextW / tagTxt.width);
+    }
+    const tw = Math.max(210, Math.ceil(tagTxt.displayWidth) + 26);
     const th = 28;
     const tagBg = this.add.graphics();
     tagBg.fillStyle(COLORS.PLUM_INK, 0.18);
@@ -849,7 +853,8 @@ export class MainMenuScene extends Phaser.Scene {
     tagBg.fillRoundedRect(-tw / 2, -th / 2, tw, th, 9);
     tagBg.lineStyle(2.2, COLORS.PLUM_INK, 1);
     tagBg.strokeRoundedRect(-tw / 2, -th / 2, tw, th, 9);
-    this.add.container(bx, by - 58, [tagBg, tagTxt]).setDepth(31);
+    const tagX = Math.min(bx, GAME_WIDTH - 16 - tw / 2);
+    this.add.container(tagX, by - 58, [tagBg, tagTxt]).setDepth(31);
 
     const updateButtonTexture = (): void => {
       if (this.isStarting) {

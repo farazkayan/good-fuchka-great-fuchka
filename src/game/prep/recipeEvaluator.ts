@@ -7,7 +7,7 @@ import {
   inspectDeliveredMenuAddons,
   roundTaka,
 } from '../day/economyConfig';
-import { getCustomerById } from '../customers/customerRoster';
+import { getCustomerOrNull } from '../customers/customerRoster';
 import { getPersonalityProfile } from '../customers/customerPersonalities';
 import type { CustomerVisitRecord } from '../customers/customerTypes';
 import {
@@ -435,7 +435,7 @@ export function evaluateFuchkaPlate(
   });
   const safeIdx = Math.max(0, orderId - 1);
 
-  const character = customerId ? getCustomerById(customerId) : null;
+  const character = customerId ? (getCustomerOrNull(customerId) ?? null) : null;
   const personality = character
     ? getPersonalityProfile(character.personalityId)
     : null;

@@ -39,31 +39,20 @@ import {
 } from '../state/saveStorage';
 import { createDefaultUserSettings } from '../state/userSettings';
 
-test('customer roster defines 12 distinct multicultural illustrated characters with unique dialogue and preferences', () => {
-  assert.ok(CUSTOMER_ROSTER.length >= 8 && CUSTOMER_ROSTER.length <= 12);
-  assert.equal(CUSTOMER_ROSTER.length, 12);
+test('customer roster defines 180 canonical user-authored characters with unique FACE IDs, dialogue, and preferences', () => {
+  assert.equal(CUSTOMER_ROSTER.length, 180);
 
   const ids = new Set<string>();
-  const names = new Set<string>();
-  const archetypes = new Set<string>();
-  const neutralTextures = new Set<string>();
+  const faceIds = new Set<string>();
 
   for (const character of CUSTOMER_ROSTER) {
     assert.ok(!ids.has(character.id), `Duplicate id: ${character.id}`);
-    assert.ok(!names.has(character.name), `Duplicate name: ${character.name}`);
-    assert.ok(
-      !archetypes.has(character.archetype),
-      `Duplicate archetype: ${character.archetype}`,
-    );
-    assert.ok(
-      !neutralTextures.has(character.visuals.neutralTexture),
-      `Duplicate texture: ${character.visuals.neutralTexture}`,
-    );
+    assert.ok(!faceIds.has(character.faceId), `Duplicate faceId: ${character.faceId}`);
+    assert.equal(character.id, character.faceId);
+    assert.equal(character.id, character.visuals.faceId);
 
     ids.add(character.id);
-    names.add(character.name);
-    archetypes.add(character.archetype);
-    neutralTextures.add(character.visuals.neutralTexture);
+    faceIds.add(character.faceId);
 
     assert.ok(character.orderVariants.length >= 1);
     assert.ok(character.waitingLines.length >= 2);
@@ -73,7 +62,11 @@ test('customer roster defines 12 distinct multicultural illustrated characters w
     assert.ok(character.reactions.needsWork.length >= 2);
 
     for (const variant of character.orderVariants) {
-      assert.ok(variant.spec.pieceCount === 4 || variant.spec.pieceCount === 6);
+      assert.ok(
+        variant.spec.pieceCount === 4 ||
+          variant.spec.pieceCount === 5 ||
+          variant.spec.pieceCount === 6,
+      );
       assert.ok(variant.requestLines.length >= 1);
       assert.ok(variant.clarificationLine.length > 10);
     }
@@ -81,9 +74,9 @@ test('customer roster defines 12 distinct multicultural illustrated characters w
 });
 
 test('weighted customer spawner never repeats customers back-to-back and delivers rich cast variety', () => {
-  let recent: string[] = ['clara'];
+  let recent: string[] = ['FACE_001'];
   let records: Record<string, CustomerVisitRecord> = {};
-  const seen = new Set<string>(['clara']);
+  const seen = new Set<string>(['FACE_001']);
 
   for (let i = 2; i <= 40; i += 1) {
     const prevId = recent[recent.length - 1];
@@ -112,20 +105,20 @@ test('weighted customer spawner never repeats customers back-to-back and deliver
 });
 
 test('returning visit records trigger personalized returning-customer dialogue', () => {
-  const nabil = getCustomerById('nabil');
-  const firstOrder = buildOrderForCustomer(nabil, {
+  const guest = getCustomerById('FACE_005');
+  const firstOrder = buildOrderForCustomer(guest, {
     orderId: 1,
     random: () => 0,
   });
   assert.equal(firstOrder.isReturningCustomer, false);
 
-  const records = recordCustomerVisit({}, 'nabil', 'perfect', 1);
-  assert.equal(records.nabil?.visitCount, 1);
-  assert.equal(records.nabil?.perfectCount, 1);
+  const records = recordCustomerVisit({}, guest.id, 'perfect', 1);
+  assert.equal(records[guest.id]?.visitCount, 1);
+  assert.equal(records[guest.id]?.perfectCount, 1);
 
-  const secondOrder = buildOrderForCustomer(nabil, {
+  const secondOrder = buildOrderForCustomer(guest, {
     orderId: 2,
-    visitRecord: records.nabil,
+    visitRecord: records[guest.id],
     random: () => 0,
   });
   assert.equal(secondOrder.isReturningCustomer, true);
@@ -176,30 +169,30 @@ test('all 6 behavioral personality archetypes are covered and produce distinguis
   };
 
   // Busy commuter drains patience faster than Friendly neighbor
-  const marcus = getCustomerById('marcus');
-  const eleanor = getCustomerById('eleanor');
-  assert.equal(marcus.personalityId, 'busy_commuter');
-  assert.equal(eleanor.personalityId, 'friendly');
-  const marcusPatience = createCustomerPatienceState(baseSpec, marcus);
-  const eleanorPatience = createCustomerPatienceState(baseSpec, eleanor);
-  assert.ok(marcusPatience.decayPerSecond > eleanorPatience.decayPerSecond);
+  const commuter = CUSTOMER_ROSTER.find((c) => c.personalityId === 'busy_commuter')!;
+  const friendly = CUSTOMER_ROSTER.find((c) => c.personalityId === 'friendly')!;
+  assert.equal(commuter.personalityId, 'busy_commuter');
+  assert.equal(friendly.personalityId, 'friendly');
+  const commuterPatience = createCustomerPatienceState(baseSpec, commuter);
+  const friendlyPatience = createCustomerPatienceState(baseSpec, friendly);
+  assert.ok(commuterPatience.decayPerSecond > friendlyPatience.decayPerSecond);
 
   // Busy commuter rewards fast accurate service with a higher tip than waiting service
   const perfectPlate = buildPlateForSpec(baseSpec);
   const fastCommuter = evaluateFuchkaPlate(
     perfectPlate,
     baseSpec,
-    marcus.name,
+    commuter.name,
     2,
-    marcus.id,
+    commuter.id,
     'happy',
   );
   const slowCommuter = evaluateFuchkaPlate(
     perfectPlate,
     baseSpec,
-    marcus.name,
+    commuter.name,
     2,
-    marcus.id,
+    commuter.id,
     'waiting',
   );
   assert.equal(fastCommuter.isFastService, true);
@@ -213,24 +206,24 @@ test('all 6 behavioral personality archetypes are covered and produce distinguis
     ...baseSpec,
     includeOnion: false,
   });
-  const sofia = getCustomerById('sofia');
-  const julian = getCustomerById('julian');
-  assert.equal(sofia.personalityId, 'first_timer');
-  assert.equal(julian.personalityId, 'detail_foodie');
+  const firstTimer = CUSTOMER_ROSTER.find((c) => c.personalityId === 'first_timer')!;
+  const detailFoodie = CUSTOMER_ROSTER.find((c) => c.personalityId === 'detail_foodie')!;
+  assert.equal(firstTimer.personalityId, 'first_timer');
+  assert.equal(detailFoodie.personalityId, 'detail_foodie');
   const firstTimerEval = evaluateFuchkaPlate(
     minorMistakePlate,
     baseSpec,
-    sofia.name,
+    firstTimer.name,
     3,
-    sofia.id,
+    firstTimer.id,
     'happy',
   );
   const foodieEval = evaluateFuchkaPlate(
     minorMistakePlate,
     baseSpec,
-    julian.name,
+    detailFoodie.name,
     3,
-    julian.id,
+    detailFoodie.id,
     'happy',
   );
   assert.equal(firstTimerEval.tier, 'good');
@@ -261,7 +254,11 @@ test('order generator produces varied valid specs, scales with day progression, 
     assert.equal(d1Order.spec.dish, 'classic_fuchka');
     assert.equal(d1Order.spec.includeBhajaMasala ?? false, false);
     assert.equal(d1Order.spec.includeBlackSalt ?? false, false);
-    assert.ok(d1Order.spec.pieceCount === 4 || d1Order.spec.pieceCount === 6);
+    assert.ok(
+      d1Order.spec.pieceCount === 4 ||
+        d1Order.spec.pieceCount === 5 ||
+        d1Order.spec.pieceCount === 6,
+    );
     day1Pieces.add(d1Order.spec.pieceCount);
     if (d1Order.complexity === 'particular') day1ParticularCount += 1;
 
@@ -323,23 +320,23 @@ test('order generator produces varied valid specs, scales with day progression, 
 });
 
 test('returning customers preserve preferences, reviews reflect personality, and Task 008 save/restore preserves exact active order', () => {
-  const clara = getCustomerById('clara');
-  let records = recordCustomerVisit({}, 'clara', 'perfect', 1, 100, 'Classic Fuchka · 6 Pieces');
-  assert.equal(records.clara?.totalAccuracySum, 100);
-  assert.equal(records.clara?.lastOrderSummary, 'Classic Fuchka · 6 Pieces');
+  const neighbour = getCustomerById('FACE_001');
+  let records = recordCustomerVisit({}, 'FACE_001', 'perfect', 1, 100, 'Classic Fuchka · 6 Pieces');
+  assert.equal(records.FACE_001?.totalAccuracySum, 100);
+  assert.equal(records.FACE_001?.lastOrderSummary, 'Classic Fuchka · 6 Pieces');
 
   // Returning regular with low RNG roll orders their stable favorite ("the usual")
-  const usualOrder = generateCustomerOrder(clara, {
+  const usualOrder = generateCustomerOrder(neighbour, {
     orderId: 9,
     dayNumber: 3,
-    visitRecord: records.clara,
+    visitRecord: records.FACE_001,
     random: () => 0.1,
   });
   assert.equal(usualOrder.isReturningCustomer, true);
   assert.equal(usualOrder.isUsualOrder, true);
-  assert.equal(usualOrder.spec.pieceCount, clara.preferences.preferredPieceCount);
-  assert.equal(usualOrder.spec.spiceLevel, clara.preferences.preferredSpice);
-  assert.equal(usualOrder.spec.tokLevel, clara.preferences.preferredTok);
+  assert.equal(usualOrder.spec.pieceCount, neighbour.preferences.preferredPieceCount);
+  assert.equal(usualOrder.spec.spiceLevel, neighbour.preferences.preferredSpice);
+  assert.equal(usualOrder.spec.tokLevel, neighbour.preferences.preferredTok);
 
   // MyPad review reflects personality & honest accuracy
   const perfectPlate = buildPlateForSpec(usualOrder.spec);
@@ -358,7 +355,7 @@ test('returning customers preserve preferences, reviews reflect personality, and
     patienceTier: 'happy',
   });
   assert.equal(review.stars, 5);
-  assert.equal(review.customerId, 'clara');
+  assert.equal(review.customerId, 'FACE_001');
   assert.ok(review.comment.length > 15);
 
   // Save/restore preserves active order personality, complexity, isUsualOrder, and visit history
@@ -398,11 +395,11 @@ test('returning customers preserve preferences, reviews reflect personality, and
   );
 
   const loaded = loadSavedProgress(storage);
-  assert.equal(loaded.customerRecords.clara?.totalAccuracySum, 100);
+  assert.equal(loaded.customerRecords.FACE_001?.totalAccuracySum, 100);
   const restored = restoreRestaurantStateFromSnapshot(loaded);
   assert.ok(restored !== null);
   assert.equal(restored.activeOrder.id, usualOrder.id);
-  assert.equal(restored.activeOrder.personalityId, 'regular');
+  assert.equal(restored.activeOrder.personalityId, neighbour.personalityId);
   assert.equal(restored.activeOrder.isUsualOrder, true);
   assert.equal(restored.activeOrder.requestDialogue, usualOrder.requestDialogue);
   assert.deepEqual(restored.activeOrder.spec, usualOrder.spec);

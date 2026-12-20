@@ -286,9 +286,15 @@ export class PauseMenuOverlay {
   public show(state: RestaurantState, autoPaused = false): void {
     this.isOpen = true;
     this.isConfirmingEarlyClose = false;
-    this.shiftMetaText.setText(
-      `Day ${state.dayNumber} · ${state.timeLabel} · ${state.activeOrder.customerName} at counter`,
-    );
+    this.shiftMetaText
+      .setScale(1)
+      .setText(
+        `Day ${state.dayNumber} · ${state.timeLabel} · ${state.activeOrder.customerName} at counter`,
+      );
+    const maxMetaW = 396;
+    if (this.shiftMetaText.width > maxMetaW) {
+      this.shiftMetaText.setScale(maxMetaW / this.shiftMetaText.width);
+    }
     this.autoPauseNote.setVisible(autoPaused);
     this.mainPanel.setVisible(true);
     this.confirmPanel.setVisible(false);
