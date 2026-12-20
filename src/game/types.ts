@@ -107,6 +107,8 @@ export interface RestaurantState {
   readonly customerRecords: Readonly<Record<string, CustomerVisitRecord>>;
   readonly neighbourhoodState?: NeighbourhoodPopulationState;
   readonly recentCustomerIds: readonly string[];
+  /** Every customer ID who has already appeared during the current `dayNumber` (prevents same-day repeats). */
+  readonly todayCustomerIds?: readonly string[];
   readonly recentOrderHistory?: readonly RecentOrderHistoryEntry[];
   readonly unlocks: readonly string[];
   readonly soundEnabled: boolean;

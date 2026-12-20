@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Good Fuchka, Great Fuchka">
+  <defs>
+    <radialGradient id="puriGrad" cx="38%" cy="32%" r="68%">
+      <stop offset="0%" stop-color="#FDE399" />
+      <stop offset="55%" stop-color="#E7AC54" />
+      <stop offset="100%" stop-color="#B9732C" />
+    </radialGradient>
+    <linearGradient id="tokGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#6B2B1C" />
+      <stop offset="100%" stop-color="#3E160E" />
+    </linearGradient>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#FFF8EB" />
+      <stop offset="100%" stop-color="#F5DFBC" />
+    </linearGradient>
+  </defs>
+
+  <!-- Cozy rounded badge backdrop matching game UI -->
+  <rect x="3" y="3" width="58" height="58" rx="16" fill="url(#bgGrad)" stroke="#3F2334" stroke-width="4" />
+
+  <!-- Subtle banana-leaf saucer underneath -->
+  <ellipse cx="32" cy="49" rx="22" ry="7.5" fill="#63934B" stroke="#3F2334" stroke-width="3" />
+  <path d="M13 49 Q32 45 51 49" fill="none" stroke="#85B865" stroke-width="2" stroke-linecap="round" />
+
+  <!-- Crisp golden fuchka shell -->
+  <circle cx="32" cy="34" r="18.5" fill="url(#puriGrad)" stroke="#3F2334" stroke-width="3.4" />
+
+  <!-- Specular puff highlight & subtle toasted speckles -->
+  <path d="M19 28 Q22 21 29 19" fill="none" stroke="#FFF2C6" stroke-width="2.6" stroke-linecap="round" opacity="0.85" />
+  <circle cx="21" cy="38" r="1.4" fill="#9E5E22" opacity="0.55" />
+  <circle cx="43" cy="39" r="1.3" fill="#9E5E22" opacity="0.5" />
+  <circle cx="27" cy="45" r="1.2" fill="#9E5E22" opacity="0.45" />
+
+  <!-- Cracked top opening filled with aloo-chola masala -->
+  <ellipse cx="32" cy="23.5" rx="11.5" ry="6.2" fill="#C4843D" stroke="#3F2334" stroke-width="2.8" />
+  <ellipse cx="32" cy="24.2" rx="9.2" ry="4.4" fill="#DFB05A" />
+
+  <!-- Dark tangy tamarind tok pool -->
+  <ellipse cx="32" cy="24.4" rx="7.6" ry="3.2" fill="url(#tokGrad)" />
+  <path d="M27 23.8 Q31 22.8 35 23.6" fill="none" stroke="#9B4D36" stroke-width="1.3" stroke-linecap="round" opacity="0.8" />
+
+  <!-- Chickpeas & diced red onion bits -->
+  <circle cx="28" cy="22.8" r="2.2" fill="#E8B968" stroke="#3F2334" stroke-width="1.3" />
+  <circle cx="35.8" cy="22.6" r="2.1" fill="#F2D492" stroke="#3F2334" stroke-width="1.3" />
+  <circle cx="32.2" cy="21.4" r="1.6" fill="#C8536B" />
+
+  <!-- Fresh cilantro garnish leaf -->
+  <path d="M32 20 C31 15 35.5 11.5 40 12 C39.5 16.5 36.2 19.5 32 20 Z" fill="#5CA344" stroke="#3F2334" stroke-width="2.2" stroke-linejoin="round" />
+  <path d="M31.5 20 C29.5 16 25 14 21.5 15.5 C23.2 19 27.5 20.5 31.5 20 Z" fill="#77BE58" stroke="#3F2334" stroke-width="2" stroke-linejoin="round" />
+
+  <!-- Glossy tok droplet sparkle -->
+  <circle cx="46" cy="17" r="2" fill="#FFF7D6" stroke="#3F2334" stroke-width="1.4" />
+</svg>

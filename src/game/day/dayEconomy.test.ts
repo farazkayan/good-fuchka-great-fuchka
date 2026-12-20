@@ -230,8 +230,8 @@ test('localStorage persistence preserves day, balance, customer records, and pre
       customerHappiness: 96,
       totalOrdersCompleted: 4,
       customerRecords: {
-        clara: {
-          customerId: 'clara',
+        FACE_001: {
+          customerId: 'FACE_001',
           visitCount: 2,
           perfectCount: 2,
           lastTier: 'perfect',
@@ -250,7 +250,7 @@ test('localStorage persistence preserves day, balance, customer records, and pre
   assert.equal(loaded.dayNumber, 2);
   assert.equal(loaded.money, 41.75);
   assert.equal(loaded.customerHappiness, 96);
-  assert.equal(loaded.customerRecords.clara?.visitCount, 2);
+  assert.equal(loaded.customerRecords.FACE_001?.visitCount, 2);
   assert.equal(loaded.pendingNextDay, false);
 
   clearSavedProgress(storage);

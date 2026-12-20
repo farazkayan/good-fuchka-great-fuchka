@@ -1,3 +1,4 @@
+import { getCustomerOrNull } from '../customers/customerRoster';
 import type { OrderEvaluationTier } from '../prep/recipeEvaluator';
 import type { PatienceTier } from './patienceConfig';
 
@@ -39,26 +40,30 @@ const VERY_LOW_PATIENCE_DELIVERY_LINES: readonly string[] = [
   'Almost walked out the door—thank goodness these taste so good!',
 ];
 
-const CHARACTER_ABANDONMENT_LINES: Readonly<Record<string, readonly string[]>> = {
-  nabil: [
-    'The optimal crunch window has officially expired! Logging this as a cold case... goodbye!',
-    "I can't wait any longer—The Crunch Report is calling this one a mystery!",
+const PERSONALITY_ABANDONMENT_LINES: Readonly<Record<string, readonly string[]>> = {
+  busy_commuter: [
+    "Way past my break—I can't wait another second. Gotta run!",
+    'Sorry, I really have to get back to my schedule. Leaving without my plate!',
   ],
-  marcus: [
-    "Way past my lunch break—I can't wait another second. Gotta run!",
-    'Sorry, my meeting starts in two minutes. Have to leave without lunch!',
+  detail_foodie: [
+    'Good craft takes care, but punctuality matters too. I cannot wait any longer.',
+    'Far too slow for my afternoon schedule. Perhaps another time.',
   ],
-  julian: [
-    'Punctuality is part of the craft. I cannot wait any longer—good day.',
-    'Far too slow for my schedule. Perhaps another time.',
+  regular: [
+    'Waited too long today. I will try again another afternoon.',
+    "Hate to step away, but I can't stay any longer. Goodbye.",
   ],
-  kenji: [
-    'Waited too long. Leaving now.',
-    'Out of time. Goodbye.',
-  ],
-  eleanor: [
+  friendly: [
     'Oh dear, my legs are getting tired from waiting—I had better head home.',
-    'I hate to leave, dear, but I have waited far too long today.',
+    'I hate to leave, friend, but I have waited far too long today.',
+  ],
+  spice_enthusiast: [
+    'The optimal crunch window has officially passed—gotta head out!',
+    "I've waited as long as I can! Catch you another day.",
+  ],
+  first_timer: [
+    "Looks like you're swamped today—I'll come back to try your fuchka another time!",
+    'Sorry, I waited as long as I could—maybe next afternoon!',
   ],
 };
 
@@ -151,6 +156,10 @@ export function getAbandonmentDialogue(
   customerId: string,
   orderId: number,
 ): string {
-  const pool = CHARACTER_ABANDONMENT_LINES[customerId] ?? GENERIC_ABANDONMENT_LINES;
+  const character = getCustomerOrNull(customerId);
+  const pool =
+    (character
+      ? PERSONALITY_ABANDONMENT_LINES[character.personalityId]
+      : undefined) ?? GENERIC_ABANDONMENT_LINES;
   return pickLine(pool, orderId);
 }

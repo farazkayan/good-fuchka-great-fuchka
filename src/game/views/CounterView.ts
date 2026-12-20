@@ -9,6 +9,12 @@ import {
 import { getPersonalityProfile } from '../customers/customerPersonalities';
 import { getCustomerById } from '../customers/customerRoster';
 import { getDayProgressRatio } from '../day/dayClock';
+import { getSeasonForDay } from '../day/seasonCalendar';
+import { getCharacterPortraitAssetManager } from '../customers/art/CharacterPortraitAssetManager';
+import {
+  COUNTER_CUSTOMER_ANCHOR_X,
+  COUNTER_CUSTOMER_ANCHOR_Y,
+} from '../customers/art/portraitTypes';
 import { formatTaka } from '../day/economy';
 import {
   getPatienceAwareReadyDialogue,
@@ -70,9 +76,11 @@ export class CounterView {
   private readonly dragShadow: Phaser.GameObjects.Ellipse;
   private readonly plateHitZone: Phaser.GameObjects.Zone;
   private readonly dragPrompt: Phaser.GameObjects.Container;
+  private readonly dragPromptBg: Phaser.GameObjects.Graphics;
   private readonly dragPromptText: Phaser.GameObjects.Text;
   private readonly handoffZoneVisual: Phaser.GameObjects.Container;
   private readonly handoffZoneRing: Phaser.GameObjects.Graphics;
+  private readonly handoffPillBg: Phaser.GameObjects.Graphics;
   private readonly handoffZoneLabel: Phaser.GameObjects.Text;
   private readonly eveningTint: Phaser.GameObjects.Rectangle;
 
@@ -123,10 +131,17 @@ export class CounterView {
       () => this.callbacks.onGardenAction?.(),
     );
 
-    // Position customer naturally on the left third, waist tucked cleanly behind the foreground counter slab
+    // Position customer naturally on the left third, lower torso tucked cleanly behind the y=492 counter slab
     const initialCustomer = getCustomerById(initialState.activeOrder.customerId);
+    const initialSeason = getSeasonForDay(initialState.dayNumber);
     this.renderedCustomerId = initialCustomer.id;
-    this.customer = new CustomerSprite(scene, 272, 578, initialCustomer);
+    this.customer = new CustomerSprite(
+      scene,
+      COUNTER_CUSTOMER_ANCHOR_X,
+      COUNTER_CUSTOMER_ANCHOR_Y,
+      initialCustomer,
+      initialSeason,
+    );
     if (initialState.dayPhase === 'opening') {
       this.customer.hideOffscreen();
     } else {
@@ -142,7 +157,7 @@ export class CounterView {
     // Visual handoff zone indicator shown around the waiting customer while dragging the plate
     this.handoffZoneRing = scene.add.graphics();
     this.handoffZoneLabel = scene.add
-      .text(0, 118, 'Hand to Clara', {
+      .text(0, 118, 'Hand to Guest', {
         fontFamily: FONTS.TITLE,
         fontSize: '15px',
         fontStyle: 'bold',
@@ -151,21 +166,18 @@ export class CounterView {
       })
       .setOrigin(0.5);
 
-    const handoffPillBg = scene.add.graphics();
-    handoffPillBg.fillStyle(0xfff9ee, 0.96);
-    handoffPillBg.fillRoundedRect(-86, 102, 172, 32, 12);
-    handoffPillBg.lineStyle(2.6, COLORS.PLUM_INK, 1);
-    handoffPillBg.strokeRoundedRect(-86, 102, 172, 32, 12);
+    this.handoffPillBg = scene.add.graphics();
 
     this.handoffZoneVisual = scene.add
       .container(HANDOFF_CENTER_X, HANDOFF_CENTER_Y, [
         this.handoffZoneRing,
-        handoffPillBg,
+        this.handoffPillBg,
         this.handoffZoneLabel,
       ])
       .setDepth(45)
       .setAlpha(0)
       .setVisible(false);
+    this.updateHandoffPill('Hand to Guest');
     this.drawHandoffRing(false);
 
     // Compact finished fuchka plate resting on the front counter waiting to be picked up
@@ -179,7 +191,7 @@ export class CounterView {
 
     // Inviting floating prompt tucked cleanly above the waiting plate
     this.dragPromptText = scene.add
-      .text(0, 0, 'Drag to Clara', {
+      .text(0, 0, 'Drag to Guest', {
         fontFamily: FONTS.TITLE,
         fontSize: '14px',
         fontStyle: 'bold',
@@ -188,21 +200,16 @@ export class CounterView {
       })
       .setOrigin(0.5);
 
-    const promptBg = scene.add.graphics();
-    promptBg.fillStyle(COLORS.PLUM_INK, 0.2);
-    promptBg.fillRoundedRect(-76, -15 + 3, 152, 30, 11);
-    promptBg.fillStyle(0xfff6db, 0.98);
-    promptBg.fillRoundedRect(-76, -15, 152, 30, 11);
-    promptBg.lineStyle(2.4, COLORS.PLUM_INK, 1);
-    promptBg.strokeRoundedRect(-76, -15, 152, 30, 11);
+    this.dragPromptBg = scene.add.graphics();
 
     this.dragPrompt = scene.add
       .container(PLATE_REST_X, PLATE_REST_Y - 76, [
-        promptBg,
+        this.dragPromptBg,
         this.dragPromptText,
       ])
       .setDepth(42)
       .setVisible(false);
+    this.updateDragPromptPill('Drag to Guest');
 
     this.syncDragPromptPulse();
 
@@ -262,9 +269,22 @@ export class CounterView {
       !state.customerPatience.abandoned;
     this.activeCustomerName = state.activeOrder.customerName;
 
+    const currentSeason = getSeasonForDay(state.dayNumber);
+    this.customer.setSeason(currentSeason);
+
+    const activeCustomerDef = getCustomerById(state.activeOrder.customerId);
     if (this.renderedCustomerId !== state.activeOrder.customerId) {
       this.renderedCustomerId = state.activeOrder.customerId;
-      this.customer.setCustomer(getCustomerById(state.activeOrder.customerId));
+      this.customer.setCustomer(activeCustomerDef, currentSeason);
+    }
+
+    if (activeCustomerDef.visuals.faceId) {
+      getCharacterPortraitAssetManager(this.scene).preloadNextLikelyExpression(
+        activeCustomerDef.visuals.faceId,
+        currentSeason,
+        state.orderStatus,
+        state.dialogueStage,
+      );
     }
 
     // Apply equipped decorations visibly to the dining room, counter, and served plate
@@ -317,7 +337,6 @@ export class CounterView {
       return;
     }
 
-    const activeCustomerDef = getCustomerById(state.activeOrder.customerId);
     const activePersonality = getPersonalityProfile(
       state.activeOrder.personalityId ?? activeCustomerDef.personalityId,
     );
@@ -366,7 +385,7 @@ export class CounterView {
       this.customer.setPatienceTier('happy');
       const reactionExpression =
         state.evaluation.tier === 'perfect'
-          ? 'excited'
+          ? 'delighted'
           : state.evaluation.tier === 'needs_work'
             ? 'disappointed'
             : state.evaluation.customerExpression;
@@ -419,10 +438,8 @@ export class CounterView {
     // 3. Ready to serve: finished plate sits on counter waiting for physical pickup & drag!
     if (state.orderStatus === 'ready_to_serve' && state.preparedPlate) {
       this.canDragPlate = isInteractive && !this.isHandoffAnimating;
-      this.dragPromptText.setText(`Drag to ${state.activeOrder.customerName}`);
-      this.handoffZoneLabel.setText(
-        `Hand to ${state.activeOrder.customerName}`,
-      );
+      this.updateDragPromptPill(`Drag to ${state.activeOrder.customerName}`);
+      this.updateHandoffPill(`Hand to ${state.activeOrder.customerName}`);
 
       if (!this.isDraggingPlate && !this.isHandoffAnimating) {
         const isFreshArrival =
@@ -492,7 +509,7 @@ export class CounterView {
     }
 
     if (state.dialogueStage === 'clarified') {
-      this.customer.setExpression('explaining');
+      this.customer.setExpression('confused');
       this.dialogueBubble.updateContent({
         speakerName: state.activeOrder.customerName,
         speakerBadge,
@@ -791,8 +808,40 @@ export class CounterView {
     );
   }
 
+  private updateDragPromptPill(label: string): void {
+    this.dragPromptText.setScale(1).setText(label);
+    const maxTextW = 336;
+    if (this.dragPromptText.width > maxTextW) {
+      this.dragPromptText.setScale(maxTextW / this.dragPromptText.width);
+    }
+    const pillW = Math.max(152, Math.ceil(this.dragPromptText.displayWidth) + 28);
+    const halfW = pillW / 2;
+    this.dragPromptBg.clear();
+    this.dragPromptBg.fillStyle(COLORS.PLUM_INK, 0.2);
+    this.dragPromptBg.fillRoundedRect(-halfW, -15 + 3, pillW, 30, 11);
+    this.dragPromptBg.fillStyle(0xfff6db, 0.98);
+    this.dragPromptBg.fillRoundedRect(-halfW, -15, pillW, 30, 11);
+    this.dragPromptBg.lineStyle(2.4, COLORS.PLUM_INK, 1);
+    this.dragPromptBg.strokeRoundedRect(-halfW, -15, pillW, 30, 11);
+  }
+
+  private updateHandoffPill(label: string): void {
+    this.handoffZoneLabel.setScale(1).setText(label);
+    const maxTextW = 320;
+    if (this.handoffZoneLabel.width > maxTextW) {
+      this.handoffZoneLabel.setScale(maxTextW / this.handoffZoneLabel.width);
+    }
+    const pillW = Math.max(172, Math.ceil(this.handoffZoneLabel.displayWidth) + 28);
+    const halfW = pillW / 2;
+    this.handoffPillBg.clear();
+    this.handoffPillBg.fillStyle(0xfff9ee, 0.96);
+    this.handoffPillBg.fillRoundedRect(-halfW, 102, pillW, 32, 12);
+    this.handoffPillBg.lineStyle(2.6, COLORS.PLUM_INK, 1);
+    this.handoffPillBg.strokeRoundedRect(-halfW, 102, pillW, 32, 12);
+  }
+
   private showHandoffZone(): void {
-    this.handoffZoneLabel.setText(`Hand to ${this.activeCustomerName}`);
+    this.updateHandoffPill(`Hand to ${this.activeCustomerName}`);
     this.drawHandoffRing(false);
     this.handoffZoneVisual
       .setVisible(true)

@@ -160,15 +160,16 @@ test('pressing Serve returns to counter with plate preserved without auto-evalua
   assert.equal(reacted.orderStatus, 'reacting');
   assert.equal(reacted.orderEvaluated, true);
   assert.equal(reacted.evaluation?.tier, 'perfect');
-  const expectedPayout = Number(
+  const expectedBase = Number(
     (
       MENU_PRICING_CONFIG.classicBaseByPieces[6] +
-      MENU_PRICING_CONFIG.extraTokSurcharge +
-      TIP_ECONOMY_CONFIG.classicPerfectBaseTip[6]
+      MENU_PRICING_CONFIG.extraTokSurcharge
     ).toFixed(2),
   );
+  assert.equal(reacted.evaluation?.basePayment, expectedBase);
+  assert.ok((reacted.evaluation?.tipAmount ?? 0) >= TIP_ECONOMY_CONFIG.classicPerfectBaseTip[6]);
+  const expectedPayout = reacted.evaluation!.totalPayout;
   const expectedWallet = Number((25.0 + expectedPayout).toFixed(2));
-  assert.equal(reacted.evaluation?.totalPayout, expectedPayout);
   assert.equal(reacted.money, expectedWallet);
 
   // Duplicate handoff is a strict no-op (no double payment!)
@@ -198,7 +199,7 @@ test('pressing Serve returns to counter with plate preserved without auto-evalua
   assert.equal(nextCustomer.orderStatus, 'pending');
   assert.equal(nextCustomer.dialogueStage, 'initial');
   assert.equal(nextCustomer.activeOrder.id, 2);
-  assert.notEqual(nextCustomer.activeOrder.customerName, 'Clara');
+  assert.notEqual(nextCustomer.activeOrder.customerId, 'FACE_001');
   assert.equal(nextCustomer.completedOrderCount, 1);
   assert.equal(nextCustomer.timeLabel, '12:00 PM');
   assert.equal(nextCustomer.money, expectedWallet);

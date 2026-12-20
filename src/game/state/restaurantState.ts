@@ -245,7 +245,7 @@ export function createInitialRestaurantState(
       visitRecords: customerRecords,
       neighbourhoodState: initialNeighbourhoodState,
       forceCustomerId:
-        dayNumber === 1 && totalOrdersCompleted === 0 ? 'clara' : undefined,
+        dayNumber === 1 && totalOrdersCompleted === 0 ? 'FACE_001' : undefined,
       unlockedIngredients: shopProgress.unlockedIngredients,
       foodieSpawnBonus: modifiers.foodieSpawnBonus,
       random: opts.random,
@@ -291,6 +291,7 @@ export function createInitialRestaurantState(
     customerRecords,
     neighbourhoodState: nextNeighbourhoodState,
     recentCustomerIds: [firstOrder.customerId],
+    todayCustomerIds: [firstOrder.customerId],
     unlocks,
     soundEnabled,
     shopProgress,
@@ -344,6 +345,9 @@ export function createActiveShiftSnapshot(
     completedOrderCount: state.completedOrderCount,
     completedOrderIds: [...completedOrderIds],
     recentCustomerIds: [...state.recentCustomerIds],
+    todayCustomerIds: [
+      ...(state.todayCustomerIds ?? [state.activeOrder.customerId]),
+    ],
     dailyStats: state.dailyStats,
   };
 }
@@ -402,6 +406,10 @@ export function restoreRestaurantStateFromSnapshot(
       savedData.customerRecords,
     ),
     recentCustomerIds: snap.recentCustomerIds,
+    todayCustomerIds:
+      snap.todayCustomerIds && snap.todayCustomerIds.length > 0
+        ? snap.todayCustomerIds
+        : [snap.activeOrder.customerId],
     unlocks: savedData.unlocks,
     soundEnabled: savedData.settings.soundEnabled,
     shopProgress,
@@ -838,10 +846,17 @@ export function transitionRestaurantState(
           templateKey: state.activeOrder.templateKey,
         },
       ];
+      const currentTodayIds = Array.from(
+        new Set([
+          ...(state.todayCustomerIds ?? []),
+          state.activeOrder.customerId,
+        ]),
+      );
       const nextOrder = spawnNextCustomerOrder({
         orderId: state.activeOrder.id + 1,
         dayNumber: state.dayNumber,
         recentCustomerIds: state.recentCustomerIds,
+        todayCustomerIds: currentTodayIds,
         visitRecords: state.customerRecords,
         neighbourhoodState: state.neighbourhoodState,
         recentOrderHistory: prevOrderHistory,
@@ -856,9 +871,10 @@ export function transitionRestaurantState(
         nextOrder.customerId,
       );
       const nextRecent = [
-        ...state.recentCustomerIds.slice(-4),
+        ...state.recentCustomerIds.slice(-13),
         nextOrder.customerId,
       ];
+      const nextTodayIds = [...currentTodayIds, nextOrder.customerId];
 
       return {
         ...state,
@@ -876,6 +892,7 @@ export function transitionRestaurantState(
         ),
         abandonmentDialogue: null,
         recentCustomerIds: nextRecent,
+        todayCustomerIds: nextTodayIds,
         preparedPlate: null,
         evaluation: null,
         orderEvaluated: false,
@@ -1261,9 +1278,10 @@ export function transitionRestaurantState(
         ),
         abandonmentDialogue: null,
         recentCustomerIds: [
-          ...state.recentCustomerIds.slice(-3),
+          ...state.recentCustomerIds.slice(-13),
           nextOrder.customerId,
         ],
+        todayCustomerIds: [nextOrder.customerId],
         recentOrderHistory: [],
         preparedPlate: null,
         evaluation: null,

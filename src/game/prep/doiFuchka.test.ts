@@ -5,7 +5,7 @@ import {
   generateCustomerOrder,
   generateOrderSpecForCustomer,
 } from '../customers/orderGenerator';
-import { getCustomerById } from '../customers/customerRoster';
+import { CUSTOMER_ROSTER } from '../customers/customerRoster';
 import {
   createInitialMyPadProgress,
   recordCompletedOrderInMyPad,
@@ -166,8 +166,11 @@ test('Doi Fuchka dish unlock gating, bundled Tamarind Chutney, and staged Day 6â
 });
 
 test('Order generator strictly gates Doi Fuchka & Doi toppings by unlock state', () => {
-  const clara = getCustomerById('clara'); // loves Doi Fuchka
-  const priya = getCustomerById('priya'); // loves Doi Fuchka & cucumber
+  const doiLovers = CUSTOMER_ROSTER.filter(
+    (c) => c.preferences.likesDoiFuchka && c.preferences.likesCucumber,
+  );
+  const clara = doiLovers[0] ?? CUSTOMER_ROSTER[0]!;
+  const priya = doiLovers[1] ?? CUSTOMER_ROSTER[1]!;
   const rng = makeSeededRandom(2026);
 
   // Before Doi Fuchka unlock: 0 Doi Fuchka orders across 80 orders even on Day 8
@@ -514,8 +517,8 @@ test('Recipe Book, MyPad achievements, customer reviews, and save/restore suppor
     },
     initialOrder: {
       id: 99,
-      customerId: 'priya',
-      customerName: 'Priya',
+      customerId: 'FACE_005',
+      customerName: 'The Energetic Regular',
       customerTag: 'Regular',
       isReturningCustomer: true,
       requestDialogue: 'Doi Fuchka please!',

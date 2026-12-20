@@ -1,0 +1,217 @@
+{
+  "generatedAt": "2026-12-20T11:48:47Z",
+  "elapsedSeconds": 1528.05,
+  "maxPortraitDim": 960,
+  "webp": {
+    "quality": 94,
+    "alphaQuality": 100,
+    "method": 5,
+    "alpha": true
+  },
+  "inventory": {
+    "expectedCanonicalTotal": 180,
+    "totalCanonicalImported": 180,
+    "totalExtractedPortraits": 5040,
+    "unresolvedDuplicateConflictIds": [],
+    "missingFaceIds": [],
+    "unmatchedSuppliedFiles": [],
+    "quarantinedExtractionCount": 0
+  },
+  "reconciledDuplicateMappings": [
+    {
+      "sourceFile": "FACE_062_\u2014_The_Bicycle_0b724301.png",
+      "originalPrefix": "FACE_062",
+      "canonicalFaceId": "FACE_072",
+      "canonicalTitle": "The Glassblower",
+      "evidence": "Man, 34, Tunisian: wavy black hair, long oval face, prominent ears, short beard (accidentally prefixed FACE_062 instead of FACE_072)."
+    },
+    {
+      "sourceFile": "FACE_062_\u2014_The_Bicycle_b5009c87.png",
+      "originalPrefix": "FACE_062",
+      "canonicalFaceId": "FACE_062",
+      "canonicalTitle": "The Bicycle Frame Builder",
+      "evidence": "Man, 32, Kenyan: tapered natural twists, narrow oval face, chin scar, short beard (confirmed against Appendix A & duplicate_face_id_conflicts.png)."
+    },
+    {
+      "sourceFile": "FACE_063_\u2014_The_Botanical_778331fc.png",
+      "originalPrefix": "FACE_063",
+      "canonicalFaceId": "FACE_063",
+      "canonicalTitle": "The Botanical Illustrator",
+      "evidence": "Woman, 45, Japanese-Brazilian: dark shoulder-length hair with fringe, rectangular face, beauty mark below chin."
+    },
+    {
+      "sourceFile": "FACE_063_\u2014_The_Botanical_9ea18230.png",
+      "originalPrefix": "FACE_063",
+      "canonicalFaceId": "FACE_073",
+      "canonicalTitle": "The Tram Conductor",
+      "evidence": "Woman, 60, Ghanaian: grey natural coils, rectangular face, burgundy glasses, smile lines (accidentally prefixed FACE_063 instead of FACE_073)."
+    },
+    {
+      "sourceFile": "FACE_064_\u2014_The_Community_5a02acad.png",
+      "originalPrefix": "FACE_064",
+      "canonicalFaceId": "FACE_064",
+      "canonicalTitle": "The Community Baker",
+      "evidence": "Man, 56, Ukrainian: receding salt-and-pepper hair, curved nose, rounded face, beard, glasses."
+    },
+    {
+      "sourceFile": "FACE_064_\u2014_The_Community_d8befd34.png",
+      "originalPrefix": "FACE_064",
+      "canonicalFaceId": "FACE_074",
+      "canonicalTitle": "The Sound Archivist",
+      "evidence": "Man, 42, Korean: dark side-parted hair, narrow face, cheek mole, straight nose (accidentally prefixed FACE_064 instead of FACE_074)."
+    },
+    {
+      "sourceFile": "FACE_065_\u2014_The_Youth_0f1cd13f.png",
+      "originalPrefix": "FACE_065",
+      "canonicalFaceId": "FACE_065",
+      "canonicalTitle": "The Youth Football Coach",
+      "evidence": "Woman, 29, Somali: long braids gathered back, heart-shaped face, cheek dimple."
+    },
+    {
+      "sourceFile": "FACE_065_\u2014_The_Youth_7d4ac2c5.png",
+      "originalPrefix": "FACE_065",
+      "canonicalFaceId": "FACE_075",
+      "canonicalTitle": "The Community Orchard Coordinator",
+      "evidence": "Woman, 29, Bangladeshi: dark low ponytail, oval face, eyebrow beauty mark, asymmetrical smile (accidentally prefixed FACE_065 instead of FACE_075)."
+    },
+    {
+      "sourceFile": "FACE_066_\u2014_The_Instrument_a0de9deb.png",
+      "originalPrefix": "FACE_066",
+      "canonicalFaceId": "FACE_066",
+      "canonicalTitle": "The Instrument Repairer",
+      "evidence": "Man, 71, Mexican: wavy white hair, broad face, prominent nose, drooping eyelids, mature cheeks."
+    },
+    {
+      "sourceFile": "FACE_066_\u2014_The_Instrument_c73a9a4a.png",
+      "originalPrefix": "FACE_066",
+      "canonicalFaceId": "FACE_076",
+      "canonicalTitle": "The Puppet Theatre Carpenter",
+      "evidence": "Man, 67, Greek: white brushed-back hair, angular nose, white moustache, broad square face (accidentally prefixed FACE_066 instead of FACE_076)."
+    },
+    {
+      "sourceFile": "FACE_067_\u2014_The_Textile_2927dd65.png",
+      "originalPrefix": "FACE_067",
+      "canonicalFaceId": "FACE_077",
+      "canonicalTitle": "The Planetarium Guide",
+      "evidence": "Woman, 38, Chilean: short rounded dark curls, diamond face, cheekbones, chin scar (accidentally prefixed FACE_067 instead of FACE_077)."
+    },
+    {
+      "sourceFile": "FACE_067_\u2014_The_Textile_bf7e6200.png",
+      "originalPrefix": "FACE_067",
+      "canonicalFaceId": "FACE_067",
+      "canonicalTitle": "The Textile Conservator",
+      "evidence": "Woman, 38, Nepali: layered dark bob, copper streak, wide jaw, rectangular glasses."
+    },
+    {
+      "sourceFile": "FACE_068_\u2014_The_Aquarium_1395a4f5.png",
+      "originalPrefix": "FACE_068",
+      "canonicalFaceId": "FACE_068",
+      "canonicalTitle": "The Aquarium Caf\u00e9 Manager",
+      "evidence": "Woman, 52, Lebanese: dark curls with silver strands, rounded face, defined chin, freckles."
+    },
+    {
+      "sourceFile": "FACE_068_\u2014_The_Aquarium_eb499bd0.png",
+      "originalPrefix": "FACE_068",
+      "canonicalFaceId": "FACE_078",
+      "canonicalTitle": "The Marine Rescue Volunteer",
+      "evidence": "Man, 51, M\u0101ori: shoulder-length dark hair with silver strands, broad oval face, short beard (accidentally prefixed FACE_068 instead of FACE_078)."
+    },
+    {
+      "sourceFile": "FACE_069_\u2014_The_Graduate_6d6b698b.png",
+      "originalPrefix": "FACE_069",
+      "canonicalFaceId": "FACE_079",
+      "canonicalTitle": "The Ceramic Glaze Chemist",
+      "evidence": "Woman, 32, Thai: dark bob with fringe, rounded face, rectangular glasses, mole near mouth (accidentally prefixed FACE_069 instead of FACE_079)."
+    },
+    {
+      "sourceFile": "FACE_069_\u2014_The_Graduate_846d2528.png",
+      "originalPrefix": "FACE_069",
+      "canonicalFaceId": "FACE_069",
+      "canonicalTitle": "The Graduate Researcher",
+      "evidence": "Man, 25, M\u0101ori: short black curls, broad cheekbones, square jaw, asymmetrical eyebrows."
+    }
+  ],
+  "tierBreakdown": {
+    "existing_master28": {
+      "characters": 45,
+      "portraits": 1260,
+      "medianCellDims": [
+        194,
+        182
+      ],
+      "medianOutputDims": [
+        192,
+        192
+      ],
+      "totalWebpBytes": 10624038,
+      "averageWebpBytes": 8431.8
+    },
+    "supplied_4k_5k": {
+      "characters": 60,
+      "portraits": 1680,
+      "medianCellDims": [
+        768,
+        735
+      ],
+      "medianOutputDims": [
+        765,
+        765
+      ],
+      "totalWebpBytes": 109069398,
+      "averageWebpBytes": 64922.3
+    },
+    "supplied_4k_10k": {
+      "characters": 75,
+      "portraits": 2100,
+      "medianCellDims": [
+        1421,
+        1393
+      ],
+      "medianOutputDims": [
+        960,
+        960
+      ],
+      "totalWebpBytes": 189045408,
+      "averageWebpBytes": 90021.6
+    }
+  },
+  "storage": {
+    "suppliedSourcePngBytes": 5003196779,
+    "processedSourceBytes": 5039853710,
+    "totalRuntimeWebpBytes": 361497342,
+    "averageWebpBytesPerPortrait": 71725.7,
+    "smallestPortraitBytes": 33190,
+    "largestPortraitBytes": 129838,
+    "compressionSavingsPercent": 93.69
+  },
+  "contactSheets": [
+    "qa_output\\contact_sheets\\roster_180_spring_neutral.png",
+    "qa_output\\contact_sheets\\roster_180_winter_neutral.png",
+    "qa_output\\contact_sheets\\all_seasons_FACE_001_to_FACE_060.png",
+    "qa_output\\contact_sheets\\all_seasons_FACE_061_to_FACE_120.png",
+    "qa_output\\contact_sheets\\all_seasons_FACE_121_to_FACE_180.png",
+    "qa_output\\contact_sheets\\verify_28_FACE_001.png",
+    "qa_output\\contact_sheets\\verify_28_FACE_010.png",
+    "qa_output\\contact_sheets\\verify_28_FACE_025.png",
+    "qa_output\\contact_sheets\\verify_28_FACE_045.png",
+    "qa_output\\contact_sheets\\verify_28_FACE_046.png",
+    "qa_output\\contact_sheets\\verify_28_FACE_052.png",
+    "qa_output\\contact_sheets\\verify_28_FACE_062.png",
+    "qa_output\\contact_sheets\\verify_28_FACE_063.png",
+    "qa_output\\contact_sheets\\verify_28_FACE_067.png",
+    "qa_output\\contact_sheets\\verify_28_FACE_068.png",
+    "qa_output\\contact_sheets\\verify_28_FACE_069.png",
+    "qa_output\\contact_sheets\\verify_28_FACE_072.png",
+    "qa_output\\contact_sheets\\verify_28_FACE_073.png",
+    "qa_output\\contact_sheets\\verify_28_FACE_076.png",
+    "qa_output\\contact_sheets\\verify_28_FACE_078.png",
+    "qa_output\\contact_sheets\\verify_28_FACE_079.png",
+    "qa_output\\contact_sheets\\verify_28_FACE_121.png",
+    "qa_output\\contact_sheets\\verify_28_FACE_156.png",
+    "qa_output\\contact_sheets\\verify_28_FACE_168.png",
+    "qa_output\\contact_sheets\\verify_28_FACE_180.png",
+    "qa_output\\contact_sheets\\alpha_quality_light_vs_dark.png"
+  ],
+  "quarantinedSheets": [],
+  "warnings": []
+}

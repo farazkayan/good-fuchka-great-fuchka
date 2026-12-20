@@ -5,6 +5,9 @@ import {
   VIEW_TRANSITION_DURATION_MS,
 } from '../constants';
 import { getDayReceiptSummary } from '../day/dailyStats';
+import { getSeasonForDay } from '../day/seasonCalendar';
+import { getCharacterPortraitAssetManager } from '../customers/art/CharacterPortraitAssetManager';
+import { getCustomerOrNull } from '../customers/customerRoster';
 import {
   roundCurrency,
   type IngredientExpenseType,
@@ -977,6 +980,18 @@ export class RestaurantScene extends Phaser.Scene {
       this.pausedByMyPad = false;
     }
     uiSound.playTap();
+    // Predictively preload seasonal portraits for recently met canonical FACE residents
+    const season = getSeasonForDay(this.state.dayNumber);
+    const metIllustrated = Object.keys(this.state.customerRecords)
+      .map((id) => getCustomerOrNull(id))
+      .filter((c): c is NonNullable<typeof c> => Boolean(c));
+    if (metIllustrated.length > 0) {
+      getCharacterPortraitAssetManager(this).preloadUpcomingCustomers(
+        metIllustrated,
+        season,
+        6,
+      );
+    }
     this.mypadOverlay?.show(this.state, 'home');
     this.syncViewsAndDom();
   }

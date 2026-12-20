@@ -398,20 +398,20 @@ test('Recipe evaluator scores perfect specialty orders with menu bonuses and cat
   assert.ok(ruinedEval.issues.some((i: string) => /khejur gur/i.test(i)));
 
   // 4. Specialty perfect review mentions the specialty craft
-  const tariq = getCustomerById('tariq');
+  const guest = getCustomerById('FACE_005');
   const review = createCustomerReviewRecord({
     dayNumber: 5,
     order: {
       id: 42,
-      customerId: 'tariq',
-      customerName: tariq.name,
-      customerTag: tariq.titleTag,
+      customerId: guest.id,
+      customerName: guest.name,
+      customerTag: guest.titleTag,
       personalityId: 'spice_enthusiast',
       isReturningCustomer: false,
       requestDialogue: 'Naga Jhal Fuchka please!',
       clarificationDialogue: 'Six shells with Naga chili and fresh lime.',
-      waitingDialogue: tariq.waitingLines[0] ?? 'Waiting happily!',
-      readyDialogue: tariq.readyLines[0] ?? 'Ready to enjoy!',
+      waitingDialogue: guest.waitingLines[0] ?? 'Waiting happily!',
+      readyDialogue: guest.readyLines[0] ?? 'Ready to enjoy!',
       summary: formatOrderSummary(nagaSpec),
       spec: nagaSpec,
     },
@@ -461,7 +461,7 @@ test('Save storage persists all unlocked specialty ingredients and migrates lega
     activeView: 'prep',
     orderStatus: 'accepted',
     dialogueStage: 'accepted',
-    activeOrder: { id: 1 },
+    activeOrder: { id: 1, customerId: 'FACE_001' },
     customerPatience: { current: 80, max: 100 },
     livePrepPlate: {
       hasPlate: true,

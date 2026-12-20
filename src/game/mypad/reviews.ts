@@ -1,5 +1,5 @@
 import type { CustomerPersonalityId } from '../customers/customerPersonalities';
-import { getCustomerById } from '../customers/customerRoster';
+import { getCustomerOrNull } from '../customers/customerRoster';
 import type { CustomerVisitRecord } from '../customers/customerTypes';
 import type { PatienceTier } from '../patience/patienceConfig';
 import type { OrderEvaluationResult } from '../prep/recipeEvaluator';
@@ -132,8 +132,9 @@ export function createCustomerReviewRecord(params: {
 }): CustomerReviewRecord {
   const { dayNumber, order, evaluation, patienceTier, priorVisitRecord } = params;
   const stars = computeReviewStars(evaluation, patienceTier);
-  const personalityId =
-    order.personalityId ?? getCustomerById(order.customerId).personalityId;
+  const customerDef = getCustomerOrNull(order.customerId);
+  const personalityId = order.personalityId ?? customerDef?.personalityId ?? 'friendly';
+  const individual = customerDef?.individualPersonality;
 
   const recipe = resolveRecipeForOrderSpec(order.spec);
   const specialtyPool =
@@ -183,6 +184,12 @@ export function createCustomerReviewRecord(params: {
       specialtyPool
     ) {
       comment = `${baseComment} (Served in record time too!)`;
+    } else if (individual?.reviewTendency === 'detailed_critic') {
+      comment = `${baseComment} — Noted as a ${individual.roleTitle.toLowerCase()}: shell crispness and balance held up cleanly.`;
+    } else if (individual?.reviewTendency === 'story_reviewer') {
+      comment = `${baseComment} Stopped by after ${individual.roleTitle.toLowerCase()} work and left smiling.`;
+    } else if (individual?.reviewTendency === 'rare_but_glowing') {
+      comment = `I rarely leave reviews, so take this seriously: ${baseComment}`;
     }
   } else if (evaluation.issues[0]) {
     comment = `${baseComment} (${evaluation.issues[0]}.)`;

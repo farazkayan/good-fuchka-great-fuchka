@@ -1,0 +1,86 @@
+{
+  "_comment": "Auditable source-to-canonical FACE ID reconciliation map and optional per-sheet boundary overrides. Original archival PNG filenames in 'Characters 4K Full Run/' are never modified.",
+  "boundaryOverrides": {},
+  "sourceToCanonicalMap": {
+    "FACE_062_—_The_Bicycle_b5009c87.png": {
+      "canonicalFaceId": "FACE_062",
+      "canonicalTitle": "The Bicycle Frame Builder",
+      "evidence": "Man, 32, Kenyan: tapered natural twists, narrow oval face, chin scar, short beard (confirmed against Appendix A & duplicate_face_id_conflicts.png)."
+    },
+    "FACE_062_—_The_Bicycle_0b724301.png": {
+      "canonicalFaceId": "FACE_072",
+      "canonicalTitle": "The Glassblower",
+      "evidence": "Man, 34, Tunisian: wavy black hair, long oval face, prominent ears, short beard (accidentally prefixed FACE_062 instead of FACE_072)."
+    },
+    "FACE_063_—_The_Botanical_778331fc.png": {
+      "canonicalFaceId": "FACE_063",
+      "canonicalTitle": "The Botanical Illustrator",
+      "evidence": "Woman, 45, Japanese-Brazilian: dark shoulder-length hair with fringe, rectangular face, beauty mark below chin."
+    },
+    "FACE_063_—_The_Botanical_9ea18230.png": {
+      "canonicalFaceId": "FACE_073",
+      "canonicalTitle": "The Tram Conductor",
+      "evidence": "Woman, 60, Ghanaian: grey natural coils, rectangular face, burgundy glasses, smile lines (accidentally prefixed FACE_063 instead of FACE_073)."
+    },
+    "FACE_064_—_The_Community_5a02acad.png": {
+      "canonicalFaceId": "FACE_064",
+      "canonicalTitle": "The Community Baker",
+      "evidence": "Man, 56, Ukrainian: receding salt-and-pepper hair, curved nose, rounded face, beard, glasses."
+    },
+    "FACE_064_—_The_Community_d8befd34.png": {
+      "canonicalFaceId": "FACE_074",
+      "canonicalTitle": "The Sound Archivist",
+      "evidence": "Man, 42, Korean: dark side-parted hair, narrow face, cheek mole, straight nose (accidentally prefixed FACE_064 instead of FACE_074)."
+    },
+    "FACE_065_—_The_Youth_0f1cd13f.png": {
+      "canonicalFaceId": "FACE_065",
+      "canonicalTitle": "The Youth Football Coach",
+      "evidence": "Woman, 29, Somali: long braids gathered back, heart-shaped face, cheek dimple."
+    },
+    "FACE_065_—_The_Youth_7d4ac2c5.png": {
+      "canonicalFaceId": "FACE_075",
+      "canonicalTitle": "The Community Orchard Coordinator",
+      "evidence": "Woman, 29, Bangladeshi: dark low ponytail, oval face, eyebrow beauty mark, asymmetrical smile (accidentally prefixed FACE_065 instead of FACE_075)."
+    },
+    "FACE_066_—_The_Instrument_a0de9deb.png": {
+      "canonicalFaceId": "FACE_066",
+      "canonicalTitle": "The Instrument Repairer",
+      "evidence": "Man, 71, Mexican: wavy white hair, broad face, prominent nose, drooping eyelids, mature cheeks."
+    },
+    "FACE_066_—_The_Instrument_c73a9a4a.png": {
+      "canonicalFaceId": "FACE_076",
+      "canonicalTitle": "The Puppet Theatre Carpenter",
+      "evidence": "Man, 67, Greek: white brushed-back hair, angular nose, white moustache, broad square face (accidentally prefixed FACE_066 instead of FACE_076)."
+    },
+    "FACE_067_—_The_Textile_bf7e6200.png": {
+      "canonicalFaceId": "FACE_067",
+      "canonicalTitle": "The Textile Conservator",
+      "evidence": "Woman, 38, Nepali: layered dark bob, copper streak, wide jaw, rectangular glasses."
+    },
+    "FACE_067_—_The_Textile_2927dd65.png": {
+      "canonicalFaceId": "FACE_077",
+      "canonicalTitle": "The Planetarium Guide",
+      "evidence": "Woman, 38, Chilean: short rounded dark curls, diamond face, cheekbones, chin scar (accidentally prefixed FACE_067 instead of FACE_077)."
+    },
+    "FACE_068_—_The_Aquarium_1395a4f5.png": {
+      "canonicalFaceId": "FACE_068",
+      "canonicalTitle": "The Aquarium Café Manager",
+      "evidence": "Woman, 52, Lebanese: dark curls with silver strands, rounded face, defined chin, freckles."
+    },
+    "FACE_068_—_The_Aquarium_eb499bd0.png": {
+      "canonicalFaceId": "FACE_078",
+      "canonicalTitle": "The Marine Rescue Volunteer",
+      "evidence": "Man, 51, Māori: shoulder-length dark hair with silver strands, broad oval face, short beard (accidentally prefixed FACE_068 instead of FACE_078)."
+    },
+    "FACE_069_—_The_Graduate_846d2528.png": {
+      "canonicalFaceId": "FACE_069",
+      "canonicalTitle": "The Graduate Researcher",
+      "evidence": "Man, 25, Māori: short black curls, broad cheekbones, square jaw, asymmetrical eyebrows."
+    },
+    "FACE_069_—_The_Graduate_6d6b698b.png": {
+      "canonicalFaceId": "FACE_079",
+      "canonicalTitle": "The Ceramic Glaze Chemist",
+      "evidence": "Woman, 32, Thai: dark bob with fringe, rounded face, rectangular glasses, mole near mouth (accidentally prefixed FACE_069 instead of FACE_079)."
+    }
+  }
+}
