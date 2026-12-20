@@ -1135,11 +1135,12 @@ export class MyPadOverlay {
       rg.lineStyle(2.2, COLORS.PLUM_INK, 0.9);
       rg.strokeRoundedRect(rightX, ry, rightW, rh, 12);
 
-      // Portrait medallion
+      // Portrait medallion backdrop (matte + border ring drawn on top of portrait below)
+      const revMedCx = rightX + 38;
+      const revMedCy = ry + 42;
+      const revMedR = 26;
       rg.fillStyle(0xf4e6d4, 1);
-      rg.fillCircle(rightX + 38, ry + 42, 26);
-      rg.lineStyle(2, COLORS.PLUM_INK, 0.8);
-      rg.strokeCircle(rightX + 38, ry + 42, 26);
+      rg.fillCircle(revMedCx, revMedCy, revMedR);
       this.screenContent.add(rg);
 
       const charDef = resolveCustomerOrNull(rev.customerId);
@@ -1157,12 +1158,16 @@ export class MyPadOverlay {
         if (loaded) {
           pinnedReviewKeys.push(loaded);
         }
+        const revPortraitBox = 46;
         const portrait = this.scene.add.image(
-          rightX + 38,
-          ry + 44,
+          revMedCx,
+          revMedCy + 2,
           initialKey,
         );
-        const sc = Math.min(44 / portrait.width, 44 / portrait.height);
+        const sc = Math.min(
+          revPortraitBox / portrait.width,
+          revPortraitBox / portrait.height,
+        );
         portrait.setScale(sc);
         this.screenContent.add(portrait);
 
@@ -1170,7 +1175,12 @@ export class MyPadOverlay {
           void mgr.loadPortrait(charDef.faceId, revSeason, expr).then((key) => {
             if (key && portrait.active && portrait.scene) {
               portrait.setTexture(key);
-              portrait.setScale(Math.min(44 / portrait.width, 44 / portrait.height));
+              portrait.setScale(
+                Math.min(
+                  revPortraitBox / portrait.width,
+                  revPortraitBox / portrait.height,
+                ),
+              );
             }
           });
         }
@@ -1178,7 +1188,7 @@ export class MyPadOverlay {
         // Read-only archived review from a retired legacy customer: neutral monogram badge, never cross-assigned!
         const initial = (rev.customerName.trim()[0] ?? '?').toUpperCase();
         const badgeTxt = this.scene.add
-          .text(rightX + 38, ry + 42, initial, {
+          .text(revMedCx, revMedCy, initial, {
             fontFamily: FONTS.TITLE,
             fontSize: '18px',
             fontStyle: 'bold',
@@ -1188,6 +1198,15 @@ export class MyPadOverlay {
           .setOrigin(0.5);
         this.screenContent.add(badgeTxt);
       }
+
+      // Circular matte & foreground ring frame to cleanly clip portrait edges inside medallion
+      const revRing = this.scene.add.graphics();
+      const revMatteW = 9;
+      revRing.lineStyle(revMatteW, 0xfffdf8, 1);
+      revRing.strokeCircle(revMedCx, revMedCy, revMedR + 0.5 + revMatteW / 2);
+      revRing.lineStyle(2, COLORS.PLUM_INK, 0.85);
+      revRing.strokeCircle(revMedCx, revMedCy, revMedR);
+      this.screenContent.add(revRing);
 
       const nameTxt = this.scene.add
         .text(rightX + 76, ry + 20, `${rev.customerName} · Day ${rev.dayNumber}`, {
@@ -1327,11 +1346,16 @@ export class MyPadOverlay {
       g.lineStyle(2.2, COLORS.PLUM_INK, discovered ? 0.95 : 0.55);
       g.strokeRoundedRect(x, y, cardW, cardH, 12);
 
-      // Portrait backdrop
+      // Portrait medallion backdrop (for discovered cards, matte + ring are drawn ON TOP of portrait)
+      const medCx = x + cardW / 2;
+      const medCy = y + 48;
+      const medR = 34;
       g.fillStyle(discovered ? 0xf4e6d4 : 0xe4d7c8, 1);
-      g.fillCircle(x + cardW / 2, y + 48, 34);
-      g.lineStyle(2, COLORS.PLUM_INK, discovered ? 0.85 : 0.45);
-      g.strokeCircle(x + cardW / 2, y + 48, 34);
+      g.fillCircle(medCx, medCy, medR);
+      if (!discovered) {
+        g.lineStyle(2, COLORS.PLUM_INK, 0.45);
+        g.strokeCircle(medCx, medCy, medR);
+      }
       this.screenContent.add(g);
 
       if (discovered && rec) {
@@ -1342,22 +1366,39 @@ export class MyPadOverlay {
         if (loaded) {
           pinnedPortraitKeys.push(loaded);
         }
+        const portraitBox = 60;
         const portrait = this.scene.add.image(
-          x + cardW / 2,
-          y + 50,
+          medCx,
+          medCy + 3,
           initialKey,
         );
-        const sc = Math.min(58 / portrait.width, 58 / portrait.height);
+        const sc = Math.min(
+          portraitBox / portrait.width,
+          portraitBox / portrait.height,
+        );
         portrait.setScale(sc);
 
         if (!loaded) {
           void mgr.loadPortrait(char.faceId, currentSeason, 'happy').then((key) => {
             if (key && portrait.active && portrait.scene) {
               portrait.setTexture(key);
-              portrait.setScale(Math.min(58 / portrait.width, 58 / portrait.height));
+              portrait.setScale(
+                Math.min(
+                  portraitBox / portrait.width,
+                  portraitBox / portrait.height,
+                ),
+              );
             }
           });
         }
+
+        // Circular card-color matte + crisp foreground border ring so shoulders never overflow circle
+        const medRing = this.scene.add.graphics();
+        const matteW = 11;
+        medRing.lineStyle(matteW, 0xfffdf8, 1);
+        medRing.strokeCircle(medCx, medCy, medR + 0.5 + matteW / 2);
+        medRing.lineStyle(2.2, COLORS.PLUM_INK, 0.88);
+        medRing.strokeCircle(medCx, medCy, medR);
 
         const displayName =
           char.name.length > 21 ? `${char.name.slice(0, 20)}…` : char.name;
@@ -1434,7 +1475,7 @@ export class MyPadOverlay {
           })
           .setOrigin(0.5);
 
-        this.screenContent.add([portrait, name, tag, meta, note]);
+        this.screenContent.add([portrait, medRing, name, tag, meta, note]);
       } else {
         const qMark = this.scene.add
           .text(x + cardW / 2, y + 48, '?', {

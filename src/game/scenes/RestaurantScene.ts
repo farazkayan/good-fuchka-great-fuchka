@@ -8,6 +8,7 @@ import { getDayReceiptSummary } from '../day/dailyStats';
 import { getSeasonForDay } from '../day/seasonCalendar';
 import { getCharacterPortraitAssetManager } from '../customers/art/CharacterPortraitAssetManager';
 import { getCustomerOrNull } from '../customers/customerRoster';
+import { predictNextCustomerForState } from '../customers/nextCustomerPredictor';
 import {
   roundCurrency,
   type IngredientExpenseType,
@@ -381,6 +382,8 @@ export class RestaurantScene extends Phaser.Scene {
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.time.paused = false;
       this.clearLifecycleTimers();
+      getCharacterPortraitAssetManager(this).cancelNextCustomerPreload();
+      this.counterView?.releaseActivePortraitPin();
       this.dayOpeningOverlay?.destroy();
       this.dayEndReceiptOverlay?.destroy();
       this.afterHoursShopOverlay?.destroy();
@@ -462,7 +465,10 @@ export class RestaurantScene extends Phaser.Scene {
     this.closingBellPlayed = false;
     this.handledAbandonmentOrderId = -1;
     this.cameras.main.setScroll(getCameraScrollXForView('counter'), 0);
-    this.counterView?.prepareForDayOpening(this.state.activeOrder.customerId);
+    this.counterView?.prepareForDayOpening(
+      this.state.activeOrder.customerId,
+      getSeasonForDay(this.state.dayNumber),
+    );
     this.prepView?.resetPlate();
     this.syncViewsAndDom();
 
@@ -500,7 +506,10 @@ export class RestaurantScene extends Phaser.Scene {
     });
     this.syncViewsAndDom();
     uiSound.playDoorChime();
-    this.counterView?.playNextCustomerEntrance(this.state.activeOrder.customerId);
+    this.counterView?.playNextCustomerEntrance(
+      this.state.activeOrder.customerId,
+      getSeasonForDay(this.state.dayNumber),
+    );
   }
 
   private handleIngredientUsed(
@@ -701,7 +710,10 @@ export class RestaurantScene extends Phaser.Scene {
     }
 
     uiSound.playDoorChime();
-    this.counterView?.playNextCustomerEntrance(this.state.activeOrder.customerId);
+    this.counterView?.playNextCustomerEntrance(
+      this.state.activeOrder.customerId,
+      getSeasonForDay(this.state.dayNumber),
+    );
   }
 
   private beginDayClosingTransition(): void {
@@ -1366,6 +1378,8 @@ export class RestaurantScene extends Phaser.Scene {
     }
     this.time.paused = false;
     this.clearLifecycleTimers();
+    getCharacterPortraitAssetManager(this).cancelNextCustomerPreload();
+    this.counterView?.releaseActivePortraitPin();
     this.pauseMenuOverlay?.hide();
     this.settingsOverlay?.hide();
 
@@ -1513,6 +1527,7 @@ export class RestaurantScene extends Phaser.Scene {
   private syncViewsAndDom(): void {
     this.counterView?.syncWithState(this.state);
     this.prepView?.syncWithState(this.state);
+    this.syncNextCustomerPortraitPreload();
 
     const summary =
       this.state.lastCompletedDayReceipt ??
@@ -1570,6 +1585,28 @@ export class RestaurantScene extends Phaser.Scene {
       dailyIngredientCosts: summary.ingredientCosts,
       dailyGardenSavings: summary.gardenSavings,
     });
+  }
+
+  /**
+   * Predictively preloads ONLY the immediate next customer's seasonal `neutral`
+   * portrait at low priority while the current customer is being served.
+   * Cancels any stale speculative preload on closing time or non-open phases.
+   */
+  private syncNextCustomerPortraitPreload(): void {
+    const manager = getCharacterPortraitAssetManager(this);
+    if (this.state.dayPhase === 'closing' || this.state.dayPhase === 'day_end') {
+      manager.cancelNextCustomerPreload();
+      this.counterView?.releaseActivePortraitPin();
+      return;
+    }
+
+    const prediction = predictNextCustomerForState(this.state);
+    if (!prediction) {
+      manager.cancelNextCustomerPreload();
+      return;
+    }
+
+    void manager.preloadNextCustomer(prediction.faceId, prediction.season);
   }
 
   private clearLifecycleTimers(): void {

@@ -31,6 +31,22 @@ export interface PortraitAssetManagerConfig {
   readonly defaultPortraitBytes: number;
 }
 
+export type PortraitLoadPriority = 'high' | 'normal' | 'low';
+
+export interface LoadPortraitOptions {
+  readonly retryFailed?: boolean;
+  readonly allowNonCanonicalForTests?: boolean;
+  readonly priority?: PortraitLoadPriority;
+  /** Internal flag: true only while every waiter is a cancellable speculative preload. */
+  readonly speculativeOnly?: boolean;
+}
+
+export interface CustomerArrivalPromotionResult {
+  readonly textureKey: string | null;
+  readonly wasPreloadHit: boolean;
+  readonly wasInFlightPreload: boolean;
+}
+
 export interface PortraitManagerDiagnostics {
   readonly cachedCount: number;
   readonly maxEntries: number;
@@ -45,6 +61,12 @@ export interface PortraitManagerDiagnostics {
   readonly failedLoads: number;
   readonly evictions: number;
   readonly averageLoadTimeMs: number;
+  readonly preloadAttempts: number;
+  readonly preloadHits: number;
+  readonly preloadMisses: number;
+  readonly preloadHitRate: number;
+  readonly stalePreloadsDiscarded: number;
+  readonly currentSpeculativeKey: string | null;
 }
 
 export interface TextureStoreAdapter {
@@ -270,7 +292,7 @@ export function createDefaultPortraitManagerConfig(
   return {
     baseUrl: 'assets/characters/portraits',
     maxEntries: lowMem ? 24 : 48,
-    memoryBudgetBytes: lowMem ? 80 * 1024 * 1024 : 160 * 1024 * 1024,
+    memoryBudgetBytes: lowMem ? 48 * 1024 * 1024 : 96 * 1024 * 1024,
     maxConcurrentLoads: lowMem ? 3 : 4,
     defaultPortraitBytes: DEFAULT_PORTRAIT_GPU_BYTES,
     ...overrides,
@@ -302,8 +324,25 @@ function defaultBrowserImageLoader(url: string): Promise<{
   });
 }
 
+const PRIORITY_RANK: Readonly<Record<PortraitLoadPriority, number>> = {
+  high: 3,
+  normal: 2,
+  low: 1,
+};
+
 interface QueuedLoadTask {
+  readonly key: string;
+  priority: PortraitLoadPriority;
+  speculativeOnly: boolean;
   readonly run: () => void;
+  readonly cancel: () => void;
+}
+
+interface SpeculativeNextCustomerTarget {
+  readonly faceId: string;
+  readonly season: GameSeason;
+  readonly key: string;
+  readonly generation: number;
 }
 
 /**
@@ -312,9 +351,11 @@ interface QueuedLoadTask {
  * - Attached per Phaser.Game instance so loaded textures are shared globally
  *   across all scenes (MainMenu, Restaurant, MyPad overlays, etc.).
  * - Deduplicates concurrent requests for the same (faceId, season, expression).
+ * - Prioritizes active-customer required portraits ('high') ahead of expression
+ *   preloads ('normal') and speculative next-customer preloads ('low').
  * - Enforces controlled network concurrency so gameplay never stalls.
  * - Evicts least-recently-used unpinned textures when count or GPU memory budget is exceeded.
- * - Never evicts pinned active portraits.
+ * - Never evicts pinned active portraits; never permanently pins waiting next customers.
  * - Gracefully handles missing/failed files and supports clean reload after eviction.
  */
 export class CharacterPortraitAssetManager {
@@ -331,6 +372,14 @@ export class CharacterPortraitAssetManager {
   private completedLoadCount = 0;
   private totalLoadTimeMs = 0;
   private disposed = false;
+
+  // Predictive next-customer preload state & diagnostics
+  private speculativeTarget: SpeculativeNextCustomerTarget | null = null;
+  private speculativeGeneration = 0;
+  private preloadAttempts = 0;
+  private preloadHits = 0;
+  private preloadMisses = 0;
+  private stalePreloadsDiscarded = 0;
 
   public constructor(
     textures: TextureStoreAdapter,
@@ -369,14 +418,15 @@ export class CharacterPortraitAssetManager {
 
   /**
    * Lazily loads a single portrait `(faceId, season, expression)` into Phaser's
-   * global TextureManager. Deduplicates concurrent requests and respects
-   * concurrency & memory limits. Returns the texture key on success, or null on failure.
+   * global TextureManager. Deduplicates concurrent requests, honors load priority,
+   * and respects concurrency & memory limits. Returns the texture key on success,
+   * or null on failure/cancellation.
    */
   public loadPortrait(
     faceId: string,
     season: GameSeason,
     expression: UnifiedCustomerExpression,
-    options?: { readonly retryFailed?: boolean; readonly allowNonCanonicalForTests?: boolean },
+    options?: LoadPortraitOptions,
   ): Promise<string | null> {
     if (this.disposed) {
       return Promise.resolve(null);
@@ -391,6 +441,8 @@ export class CharacterPortraitAssetManager {
     }
 
     const key = getPortraitTextureKey(faceId, season, expression);
+    const priority: PortraitLoadPriority = options?.priority ?? 'normal';
+    const speculativeOnly = Boolean(options?.speculativeOnly);
 
     // 1. Fast path: already loaded in Phaser TextureManager
     if (this.textures.exists(key)) {
@@ -402,9 +454,10 @@ export class CharacterPortraitAssetManager {
       return Promise.resolve(key);
     }
 
-    // 2. Deduplicate concurrent in-flight request
+    // 2. Deduplicate concurrent in-flight request (and elevate queue priority if needed)
     const existingPromise = this.inFlight.get(key);
     if (existingPromise) {
+      this.promoteQueuedTask(key, priority, speculativeOnly);
       return existingPromise;
     }
 
@@ -415,10 +468,17 @@ export class CharacterPortraitAssetManager {
 
     const url = getPortraitAssetUrl(this.config.baseUrl, faceId, season, expression);
     const loadPromise = new Promise<string | null>((resolve) => {
+      let settled = false;
+      const resolveOnce = (value: string | null): void => {
+        if (settled) return;
+        settled = true;
+        resolve(value);
+      };
+
       const execute = (): void => {
-        if (this.disposed) {
+        if (settled || this.disposed) {
           this.inFlight.delete(key);
-          resolve(null);
+          resolveOnce(null);
           return;
         }
         this.activeLoads += 1;
@@ -429,7 +489,7 @@ export class CharacterPortraitAssetManager {
           this.activeLoads = Math.max(0, this.activeLoads - 1);
           this.inFlight.delete(key);
           this.pumpQueue();
-          resolve(resolvedKey);
+          resolveOnce(resolvedKey);
         };
 
         void this.imageLoader(url)
@@ -468,15 +528,176 @@ export class CharacterPortraitAssetManager {
           });
       };
 
+      const cancel = (): void => {
+        if (settled) return;
+        this.inFlight.delete(key);
+        resolveOnce(null);
+      };
+
       if (this.activeLoads < this.config.maxConcurrentLoads) {
         execute();
       } else {
-        this.loadQueue.push({ run: execute });
+        this.loadQueue.push({
+          key,
+          priority,
+          speculativeOnly,
+          run: execute,
+          cancel,
+        });
       }
     });
 
     this.inFlight.set(key, loadPromise);
     return loadPromise;
+  }
+
+  /**
+   * Predictively preloads ONLY the seasonal `neutral` portrait for the single
+   * immediate next upcoming customer at `'low'` priority.
+   *
+   * - Reuses the deduplicated `loadPortrait` queue (no second loader).
+   * - Never pins the waiting next customer in the LRU cache.
+   * - Automatically cancels any stale unstarted speculative preload if the
+   *   predicted next customer or season changes.
+   * - Idempotent when called repeatedly for the same `(faceId, season)`.
+   */
+  public preloadNextCustomer(
+    faceId: string,
+    season: GameSeason,
+    options?: { readonly allowNonCanonicalForTests?: boolean },
+  ): Promise<string | null> {
+    if (this.disposed) {
+      return Promise.resolve(null);
+    }
+
+    if (!options?.allowNonCanonicalForTests && !isCanonicalFaceId(faceId)) {
+      return Promise.resolve(null);
+    }
+
+    const key = getPortraitTextureKey(faceId, season, 'neutral');
+
+    // Idempotent no-op if we are already targeting this exact (faceId, season)
+    if (
+      this.speculativeTarget &&
+      this.speculativeTarget.key === key
+    ) {
+      if (this.textures.exists(key)) {
+        return Promise.resolve(key);
+      }
+      const existing = this.inFlight.get(key);
+      if (existing) {
+        return existing;
+      }
+      if (this.failedKeys.has(key)) {
+        return Promise.resolve(null);
+      }
+      // If previously evicted while still the predicted next customer, reload it
+    } else if (this.speculativeTarget) {
+      // Predicted next customer or season changed — supersede prior speculative target
+      this.cancelPendingSpeculativeTask(this.speculativeTarget.key);
+      this.speculativeGeneration += 1;
+      this.stalePreloadsDiscarded += 1;
+    }
+
+    const generation = this.speculativeGeneration;
+    this.speculativeTarget = {
+      faceId,
+      season,
+      key,
+      generation,
+    };
+    this.preloadAttempts += 1;
+
+    return this.loadPortrait(faceId, season, 'neutral', {
+      priority: 'low',
+      speculativeOnly: true,
+      allowNonCanonicalForTests: options?.allowNonCanonicalForTests,
+    }).then((resolvedKey) => {
+      // If target was superseded or cancelled while this network fetch was in flight,
+      // never report it as an active speculative completion (stale late completion).
+      if (
+        this.disposed ||
+        generation !== this.speculativeGeneration ||
+        this.speculativeTarget?.key !== key
+      ) {
+        if (resolvedKey) {
+          this.stalePreloadsDiscarded += 1;
+        }
+        return null;
+      }
+      return resolvedKey;
+    });
+  }
+
+  /**
+   * Cancels and clears any pending speculative next-customer preload (e.g., on
+   * closing time, day end, early close, save/home transition, or scene shutdown).
+   */
+  public cancelNextCustomerPreload(): void {
+    if (!this.speculativeTarget) {
+      return;
+    }
+    const prevKey = this.speculativeTarget.key;
+    this.speculativeTarget = null;
+    this.speculativeGeneration += 1;
+    this.cancelPendingSpeculativeTask(prevKey);
+  }
+
+  /**
+   * Evaluates and promotes an arriving customer's portrait from speculative preload
+   * to active pinned status.
+   *
+   * - If the arriving customer's portrait is already cached, immediately pins it in
+   *   `pinScope`, records a preload hit, and returns the ready texture key.
+   * - If not yet ready (in-flight, evicted, failed, or different customer/season
+   *   arrived), records a preload miss, elevates any in-flight/queued load to `'high'`
+   *   priority, and returns `textureKey: null` so the caller awaits `loadPortrait`.
+   */
+  public promoteCustomerArrival(
+    faceId: string,
+    season: GameSeason,
+    expression: UnifiedCustomerExpression = 'neutral',
+    pinScope = 'counter_active_customer',
+  ): CustomerArrivalPromotionResult {
+    const key = getPortraitTextureKey(faceId, season, expression);
+    const priorSpeculative = this.speculativeTarget;
+
+    // Clear speculative slot as we transition to the newly arrived customer
+    if (priorSpeculative) {
+      if (priorSpeculative.key !== key) {
+        // Different customer or season arrived than predicted — cancel stale queued load
+        this.cancelPendingSpeculativeTask(priorSpeculative.key);
+        this.stalePreloadsDiscarded += 1;
+      }
+      this.speculativeTarget = null;
+      this.speculativeGeneration += 1;
+    }
+
+    if (this.textures.exists(key)) {
+      if (!this.cache.touch(key)) {
+        this.cache.insert(key, this.config.defaultPortraitBytes, (evicted) =>
+          this.removeTextureSafely(evicted),
+        );
+      }
+      this.setPinnedScope(pinScope, [key]);
+      this.preloadHits += 1;
+      return {
+        textureKey: key,
+        wasPreloadHit: true,
+        wasInFlightPreload: false,
+      };
+    }
+
+    const wasInFlightPreload = this.inFlight.has(key);
+    if (wasInFlightPreload) {
+      this.promoteQueuedTask(key, 'high', false);
+    }
+    this.preloadMisses += 1;
+    return {
+      textureKey: null,
+      wasPreloadHit: false,
+      wasInFlightPreload,
+    };
   }
 
   /**
@@ -503,7 +724,7 @@ export class CharacterPortraitAssetManager {
     for (const expr of visitOrder) {
       if (seen.has(expr)) continue;
       seen.add(expr);
-      void this.loadPortrait(faceId, season, expr);
+      void this.loadPortrait(faceId, season, expr, { priority: 'normal' });
     }
   }
 
@@ -517,25 +738,25 @@ export class CharacterPortraitAssetManager {
     dialogueStage?: DialogueStage,
   ): void {
     if (orderStatus === 'pending') {
-      void this.loadPortrait(faceId, season, 'confused');
-      void this.loadPortrait(faceId, season, 'happy');
+      void this.loadPortrait(faceId, season, 'confused', { priority: 'normal' });
+      void this.loadPortrait(faceId, season, 'happy', { priority: 'normal' });
       if (dialogueStage === 'clarified') {
-        void this.loadPortrait(faceId, season, 'impatient');
+        void this.loadPortrait(faceId, season, 'impatient', { priority: 'normal' });
       }
     } else if (orderStatus === 'accepted') {
-      void this.loadPortrait(faceId, season, 'impatient');
-      void this.loadPortrait(faceId, season, 'happy');
+      void this.loadPortrait(faceId, season, 'impatient', { priority: 'normal' });
+      void this.loadPortrait(faceId, season, 'happy', { priority: 'normal' });
     } else if (orderStatus === 'ready_to_serve') {
-      void this.loadPortrait(faceId, season, 'delighted');
-      void this.loadPortrait(faceId, season, 'happy');
-      void this.loadPortrait(faceId, season, 'disappointed');
-      void this.loadPortrait(faceId, season, 'surprised');
+      void this.loadPortrait(faceId, season, 'delighted', { priority: 'normal' });
+      void this.loadPortrait(faceId, season, 'happy', { priority: 'normal' });
+      void this.loadPortrait(faceId, season, 'disappointed', { priority: 'normal' });
+      void this.loadPortrait(faceId, season, 'surprised', { priority: 'normal' });
     }
   }
 
   /**
    * Predictively preloads only the neutral seasonal portrait for a small list
-   * of upcoming customers (e.g. next in queue or visible MyPad cards).
+   * of upcoming customers (e.g. visible MyPad resident cards).
    */
   public preloadUpcomingCustomers(
     customers: readonly CustomerDefinition[],
@@ -547,7 +768,7 @@ export class CharacterPortraitAssetManager {
       if (queued >= maxCount) break;
       const faceId = customer.visuals.faceId;
       if (!faceId) continue;
-      void this.loadPortrait(faceId, season, 'neutral');
+      void this.loadPortrait(faceId, season, 'neutral', { priority: 'low' });
       queued += 1;
     }
   }
@@ -562,8 +783,17 @@ export class CharacterPortraitAssetManager {
     this.cache.trim((evicted) => this.removeTextureSafely(evicted));
   }
 
+  public isPinned(textureKey: string): boolean {
+    return this.cache.isPinned(textureKey);
+  }
+
   public getDiagnostics(): PortraitManagerDiagnostics {
     const stats = this.cache.getStats();
+    const totalPreloadEvaluations = this.preloadHits + this.preloadMisses;
+    const preloadHitRate =
+      totalPreloadEvaluations > 0
+        ? Math.round((this.preloadHits / totalPreloadEvaluations) * 1000) / 10
+        : 0;
     return {
       ...stats,
       pendingRequests: this.inFlight.size,
@@ -575,6 +805,12 @@ export class CharacterPortraitAssetManager {
           ? Math.round((this.totalLoadTimeMs / this.completedLoadCount) * 100) /
             100
           : 0,
+      preloadAttempts: this.preloadAttempts,
+      preloadHits: this.preloadHits,
+      preloadMisses: this.preloadMisses,
+      preloadHitRate,
+      stalePreloadsDiscarded: this.stalePreloadsDiscarded,
+      currentSpeculativeKey: this.speculativeTarget?.key ?? null,
     };
   }
 
@@ -584,9 +820,42 @@ export class CharacterPortraitAssetManager {
 
   public dispose(): void {
     this.disposed = true;
-    this.loadQueue.length = 0;
+    this.speculativeTarget = null;
+    this.speculativeGeneration += 1;
+    while (this.loadQueue.length > 0) {
+      const task = this.loadQueue.shift();
+      task?.cancel();
+    }
     this.inFlight.clear();
     this.cache.clear((evicted) => this.removeTextureSafely(evicted));
+  }
+
+  private promoteQueuedTask(
+    key: string,
+    incomingPriority: PortraitLoadPriority,
+    incomingSpeculativeOnly: boolean,
+  ): void {
+    for (const task of this.loadQueue) {
+      if (task.key !== key) continue;
+      if (PRIORITY_RANK[incomingPriority] > PRIORITY_RANK[task.priority]) {
+        task.priority = incomingPriority;
+      }
+      if (!incomingSpeculativeOnly) {
+        task.speculativeOnly = false;
+      }
+      return;
+    }
+  }
+
+  private cancelPendingSpeculativeTask(key: string): void {
+    for (let i = 0; i < this.loadQueue.length; i += 1) {
+      const task = this.loadQueue[i]!;
+      if (task.key === key && task.speculativeOnly) {
+        this.loadQueue.splice(i, 1);
+        task.cancel();
+        return;
+      }
+    }
   }
 
   private pumpQueue(): void {
@@ -595,7 +864,20 @@ export class CharacterPortraitAssetManager {
       this.activeLoads < this.config.maxConcurrentLoads &&
       this.loadQueue.length > 0
     ) {
-      const next = this.loadQueue.shift();
+      // Pick the earliest queued task with the highest priority (high > normal > low)
+      let bestIdx = 0;
+      let bestRank = PRIORITY_RANK[this.loadQueue[0]!.priority];
+      for (let i = 1; i < this.loadQueue.length; i += 1) {
+        const rank = PRIORITY_RANK[this.loadQueue[i]!.priority];
+        if (rank > bestRank) {
+          bestRank = rank;
+          bestIdx = i;
+          if (bestRank === PRIORITY_RANK.high) {
+            break;
+          }
+        }
+      }
+      const [next] = this.loadQueue.splice(bestIdx, 1);
       next?.run();
     }
   }

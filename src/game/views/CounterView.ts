@@ -9,7 +9,7 @@ import {
 import { getPersonalityProfile } from '../customers/customerPersonalities';
 import { getCustomerById } from '../customers/customerRoster';
 import { getDayProgressRatio } from '../day/dayClock';
-import { getSeasonForDay } from '../day/seasonCalendar';
+import { getSeasonForDay, type GameSeason } from '../day/seasonCalendar';
 import { getCharacterPortraitAssetManager } from '../customers/art/CharacterPortraitAssetManager';
 import {
   COUNTER_CUSTOMER_ANCHOR_X,
@@ -98,6 +98,7 @@ export class CounterView {
   private lastDisappointedOrderId = -1;
   private activeCustomerName = '';
   private renderedCustomerId = '';
+  private renderedCustomerSeason: GameSeason = 'spring';
 
   public constructor(
     scene: Phaser.Scene,
@@ -135,6 +136,7 @@ export class CounterView {
     const initialCustomer = getCustomerById(initialState.activeOrder.customerId);
     const initialSeason = getSeasonForDay(initialState.dayNumber);
     this.renderedCustomerId = initialCustomer.id;
+    this.renderedCustomerSeason = initialSeason;
     this.customer = new CustomerSprite(
       scene,
       COUNTER_CUSTOMER_ANCHOR_X,
@@ -270,12 +272,16 @@ export class CounterView {
     this.activeCustomerName = state.activeOrder.customerName;
 
     const currentSeason = getSeasonForDay(state.dayNumber);
-    this.customer.setSeason(currentSeason);
-
     const activeCustomerDef = getCustomerById(state.activeOrder.customerId);
     if (this.renderedCustomerId !== state.activeOrder.customerId) {
       this.renderedCustomerId = state.activeOrder.customerId;
-      this.customer.setCustomer(activeCustomerDef, currentSeason);
+      this.renderedCustomerSeason = currentSeason;
+      this.customer.setCustomer(activeCustomerDef, currentSeason, {
+        isArrivalTransition: state.dayPhase === 'open',
+      });
+    } else if (this.renderedCustomerSeason !== currentSeason) {
+      this.renderedCustomerSeason = currentSeason;
+      this.customer.setSeason(currentSeason);
     }
 
     if (activeCustomerDef.visuals.faceId) {
@@ -531,9 +537,18 @@ export class CounterView {
     });
   }
 
-  public prepareForDayOpening(customerId: string): void {
+  public releaseActivePortraitPin(): void {
+    this.customer.releaseActivePortraitPin();
+  }
+
+  public prepareForDayOpening(customerId: string, season?: GameSeason): void {
     this.renderedCustomerId = customerId;
-    this.customer.setCustomer(getCustomerById(customerId));
+    if (season) {
+      this.renderedCustomerSeason = season;
+    }
+    this.customer.setCustomer(getCustomerById(customerId), season, {
+      isArrivalTransition: false,
+    });
     this.customer.hideOffscreen();
     this.dialogueBubble.setBubbleVisible(false, false);
     this.lastArrivedPlateOrderId = -1;
@@ -547,10 +562,19 @@ export class CounterView {
     this.customer.playLeaveAnimation(onComplete);
   }
 
-  public playNextCustomerEntrance(customerId?: string): void {
-    if (customerId) {
+  public playNextCustomerEntrance(customerId?: string, season?: GameSeason): void {
+    if (
+      customerId &&
+      (this.renderedCustomerId !== customerId ||
+        (season && this.renderedCustomerSeason !== season))
+    ) {
       this.renderedCustomerId = customerId;
-      this.customer.setCustomer(getCustomerById(customerId));
+      if (season) {
+        this.renderedCustomerSeason = season;
+      }
+      this.customer.setCustomer(getCustomerById(customerId), season, {
+        isArrivalTransition: true,
+      });
     }
     this.customer.playEntranceAnimation();
     this.dialogueBubble.setBubbleVisible(true, true);

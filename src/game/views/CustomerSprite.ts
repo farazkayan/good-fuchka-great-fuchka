@@ -8,6 +8,7 @@ import {
 } from '../customers/art/CharacterPortraitAssetManager';
 import {
   TARGET_COUNTER_DISPLAY_HEIGHT,
+  getPortraitTextureKey,
   type UnifiedCustomerExpression,
 } from '../customers/art/portraitTypes';
 import { CUSTOMER_ROSTER } from '../customers/customerRoster';
@@ -127,21 +128,49 @@ export class CustomerSprite extends Phaser.GameObjects.Container {
       .setScale(scale);
   }
 
-  private applyPortraitForExpression(expression: CustomerExpression): string {
+  /**
+   * Releases the counter active-customer pin and invalidates any in-flight
+   * expression loads for the departing customer so they can never re-pin or apply late.
+   */
+  public releaseActivePortraitPin(): void {
+    this.portraitLoadToken += 1;
+    getCharacterPortraitAssetManager(this.scene).clearPinnedScope(
+      COUNTER_PIN_SCOPE,
+    );
+  }
+
+  private applyPortraitForExpression(
+    expression: CustomerExpression,
+    options?: { readonly isCustomerArrival?: boolean },
+  ): string {
     const customer = this.activeCustomer;
     const faceId = customer.faceId;
     this.portraitLoadToken += 1;
     const token = this.portraitLoadToken;
 
     const manager = getCharacterPortraitAssetManager(this.scene);
-    const cachedKey = manager.getLoadedTextureKey(
-      faceId,
-      this.currentSeason,
-      expression,
-    );
+
+    let cachedKey: string | null = null;
+    if (options?.isCustomerArrival) {
+      const promotion = manager.promoteCustomerArrival(
+        faceId,
+        this.currentSeason,
+        expression,
+        COUNTER_PIN_SCOPE,
+      );
+      cachedKey = promotion.textureKey;
+    } else {
+      cachedKey = manager.getLoadedTextureKey(
+        faceId,
+        this.currentSeason,
+        expression,
+      );
+      if (cachedKey) {
+        manager.setPinnedScope(COUNTER_PIN_SCOPE, [cachedKey]);
+      }
+    }
 
     if (cachedKey) {
-      manager.setPinnedScope(COUNTER_PIN_SCOPE, [cachedKey]);
       this.applyTextureAtNormalizedScale(cachedKey);
       manager.preloadCustomerVisitExpressions(
         faceId,
@@ -168,7 +197,9 @@ export class CustomerSprite extends Phaser.GameObjects.Container {
     }
 
     void manager
-      .loadPortrait(faceId, this.currentSeason, expression)
+      .loadPortrait(faceId, this.currentSeason, expression, {
+        priority: 'high',
+      })
       .then((loadedKey) => {
         if (
           !loadedKey ||
@@ -230,7 +261,11 @@ export class CustomerSprite extends Phaser.GameObjects.Container {
     }
   }
 
-  public setCustomer(customer: CustomerDefinition, season?: GameSeason): void {
+  public setCustomer(
+    customer: CustomerDefinition,
+    season?: GameSeason,
+    options?: { readonly isArrivalTransition?: boolean },
+  ): void {
     this.activeCustomer = customer;
     if (season) {
       this.currentSeason = season;
@@ -238,7 +273,9 @@ export class CustomerSprite extends Phaser.GameObjects.Container {
     this.expression = 'neutral';
     this.patienceTier = 'happy';
     this.scene.tweens.killTweensOf(this.characterImage);
-    this.applyPortraitForExpression('neutral');
+    this.applyPortraitForExpression('neutral', {
+      isCustomerArrival: options?.isArrivalTransition ?? false,
+    });
     this.characterImage.setY(0).setAngle(0);
     this.reactionBadge.setAlpha(0);
     this.impatienceBadge.setAlpha(0);
@@ -587,6 +624,7 @@ export class CustomerSprite extends Phaser.GameObjects.Container {
       duration,
       ease: style === 'hurry' ? 'Quad.easeIn' : 'Cubic.easeIn',
       onComplete: () => {
+        this.releaseActivePortraitPin();
         onComplete();
       },
     });
@@ -602,7 +640,14 @@ export class CustomerSprite extends Phaser.GameObjects.Container {
 
     const { visuals } = this.activeCustomer;
     this.expression = 'neutral';
-    this.applyPortraitForExpression('neutral');
+    const expectedNeutralKey = getPortraitTextureKey(
+      this.activeCustomer.faceId,
+      this.currentSeason,
+      'neutral',
+    );
+    if (this.characterImage.texture.key !== expectedNeutralKey) {
+      this.applyPortraitForExpression('neutral');
+    }
     this.characterImage.setY(0).setAngle(0);
     this.reactionBadge.setAlpha(0);
     this.impatienceBadge.setAlpha(0);
