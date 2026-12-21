@@ -47,3 +47,15 @@ Characters 4K Full Run/
 FACE_001_to_045_To_Upscale/
 FACE_001_to_045_Upscaled/
 .aistudio/
+
+# Browser automation & temporary diagnostic artifacts
+.playwright-cli/
+playwright-report/
+test-results/
+tmp/
+*.tmp
+qa_output/**/raw_*.jpg
+qa_output/**/raw_*.png
+qa_output/**/diag_*.png
+qa_output/contact_sheets/
+

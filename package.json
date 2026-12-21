@@ -11,7 +11,6 @@
     "test": "tsx --test src/game/state/restaurantState.test.ts src/game/state/loadingState.test.ts src/game/state/sessionManagement.test.ts src/game/mypad/mypadSystem.test.ts src/game/prep/prepSystem.test.ts src/game/prep/prepFeedbackLogic.test.ts src/game/prep/ingredientProgression.test.ts src/game/prep/doiFuchka.test.ts src/game/prep/prepGridAndBook.test.ts src/game/customers/customerSystem.test.ts src/game/customers/customerVariety.test.ts src/game/customers/characterAssetSystem.test.ts src/game/customers/nextCustomerPreload.test.ts src/game/day/dayEconomy.test.ts src/game/day/economyRebalance.test.ts src/game/patience/patienceSystem.test.ts src/game/shop/shopSystem.test.ts src/game/shop/kitchenEquipment.test.ts src/game/shop/prepHelpers.test.ts src/game/utils/screenOverlay.test.ts src/game/garden/gardenEconomics.test.ts src/game/customization/customizationSystem.test.ts src/game/customization/surfaceRendering.test.ts"
   },
   "devDependencies": {
-    "@resvg/resvg-js": "^2.6.2",
     "@types/node": "^26.6.12",
     "tsx": "^4.23.16",
     "typescript": "^5.9.3",
