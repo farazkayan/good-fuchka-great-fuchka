@@ -8,7 +8,9 @@ import type {
   RestaurantLayoutData,
   SurfaceRegionDef,
 } from './customizationTypes';
+import { RENDER_BANDS } from './renderBands';
 import { getCatalogItemById } from './restaurantCatalog';
+import { MEASURED_VANISHING_POINT } from './wallGeometry';
 
 /**
  * Exact measured vertical framing transform for `interior_shell_master.png`
@@ -29,10 +31,7 @@ export const SHELL_OFFSET_Y = -126;
  * True measured 1-point perspective vanishing point of `interior_shell_master.png`
  * in UNSHIFTED 1280x720 coordinates (measured from left & right diagonal baseboards).
  */
-export const SHELL_VANISHING_POINT_UNSHIFTED = {
-  x: 640,
-  y: 397,
-} as const;
+export const SHELL_VANISHING_POINT_UNSHIFTED = MEASURED_VANISHING_POINT;
 
 /**
  * Full-width continuous foreground oak service counter (edge-to-edge 0..1280)
@@ -1077,25 +1076,30 @@ export function resolveAnchorWorldPosition(
  */
 export function computeAnchorRenderDepth(anchor: AnchorDef): number {
   const pos = resolveAnchorWorldPosition(anchor);
+  const base = RENDER_BANDS.FLOOR_FURNITURE_BASE;
   if (anchor.category === 'tables') {
-    return 10 + (pos.y - 450) * 0.015;
+    return base + (pos.y - 450) * 0.015;
   }
   if (anchor.category === 'chairs') {
-    return 10 + (pos.y - 450) * 0.015 - 0.06;
+    return base + (pos.y - 450) * 0.015 + RENDER_BANDS.FLOOR_CHAIR_DEPTH_OFFSET;
   }
   if (anchor.category === 'tabletop_decor') {
     const parent = anchor.parentAnchorId
       ? RESTAURANT_ANCHORS_BY_ID[anchor.parentAnchorId]
       : null;
     const parentY = parent ? resolveAnchorWorldPosition(parent).y : pos.y;
-    return 10 + (parentY - 450) * 0.015 + 0.25;
+    return base + (parentY - 450) * 0.015 + RENDER_BANDS.FLOOR_TABLETOP_DEPTH_OFFSET;
   }
   if (anchor.category === 'plants') {
-    return 10 + (pos.y - 450) * 0.015 + 0.04;
+    return base + (pos.y - 450) * 0.015 + RENDER_BANDS.FLOOR_PLANT_DEPTH_OFFSET;
   }
   if (anchor.category === 'benches') {
-    return 10 + (pos.y - 450) * 0.015 - 0.08;
+    return base + (pos.y - 450) * 0.015 + RENDER_BANDS.FLOOR_BENCH_DEPTH_OFFSET;
   }
+  if (anchor.category === 'windows') return RENDER_BANDS.WINDOW_TREATMENTS;
+  if (anchor.category === 'floor_decor') return RENDER_BANDS.FLOOR_RUGS;
+  if (anchor.category === 'seasonal') return RENDER_BANDS.SEASONAL_GARLANDS;
+  if (anchor.category === 'ceiling_lights') return RENDER_BANDS.CEILING_LIGHTS;
   return anchor.depth;
 }
 

@@ -151,6 +151,7 @@ export class RestaurantScene extends Phaser.Scene {
     const shopQuery = getShopTestQueryParams();
     const skipSnapshotForTestSeed =
       shopQuery.openShop ||
+      shopQuery.testClockMinutes !== null ||
       (shopQuery.openDecor &&
         (shopQuery.bonusFunds > 0 || shopQuery.testDay !== null));
     const restoredState =
@@ -167,6 +168,7 @@ export class RestaurantScene extends Phaser.Scene {
 
     if (
       (shopQuery.testDay !== null ||
+        shopQuery.testClockMinutes !== null ||
         shopQuery.bonusFunds > 0 ||
         shopQuery.equipLevel !== null ||
         shopQuery.helpersMode !== null ||
@@ -260,6 +262,7 @@ export class RestaurantScene extends Phaser.Scene {
       this.state = {
         ...this.state,
         dayNumber: targetDay,
+        clockMinutes: shopQuery.testClockMinutes ?? this.state.clockMinutes,
         money: roundCurrency(this.state.money + shopQuery.bonusFunds),
         activeOrder: seededActiveOrder,
         gardenProgress: syncGardenUnlockForDay(

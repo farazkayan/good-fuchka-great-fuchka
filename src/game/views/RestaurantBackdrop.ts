@@ -6,6 +6,12 @@ import {
   RestaurantAssetLoader,
   STRUCTURAL_TEXTURE_KEYS,
 } from '../customization/RestaurantAssetLoader';
+import {
+  ShadowRenderer,
+  resolveShadowTimeBand,
+  type ExtendedShadowKind,
+  type ShadowTimeBand,
+} from '../customization/ShadowRenderer';
 import { SurfaceCompositor } from '../customization/SurfaceCompositor';
 import { createDefaultRestaurantLayout } from '../customization/customizationManager';
 import type {
@@ -19,7 +25,9 @@ import type {
 import {
   resolveExteriorBackdrop,
   type ExteriorBackdropSelection,
+  type ExteriorTimeOfDay,
 } from '../customization/exteriorResolver';
+import { RENDER_BANDS } from '../customization/renderBands';
 import {
   computeAnchorRenderDepth,
   COUNTER_CABINET_HEIGHT,
@@ -67,6 +75,7 @@ export class RestaurantBackdrop {
   private readonly onMyPadClick?: () => void;
   private readonly assetLoader: RestaurantAssetLoader;
   private readonly surfaceCompositor: SurfaceCompositor;
+  private readonly shadowRenderer: ShadowRenderer;
 
   private exteriorImage!: Phaser.GameObjects.Image;
   private glassSheenImage!: Phaser.GameObjects.Image;
@@ -79,12 +88,16 @@ export class RestaurantBackdrop {
   private counterFinishOverlay!: Phaser.GameObjects.Image;
 
   private readonly anchorSprites = new Map<string, Phaser.GameObjects.Image>();
-  private readonly anchorShadows = new Map<string, Phaser.GameObjects.Graphics>();
+  private readonly anchorShadows = new Map<string, Phaser.GameObjects.Image>();
   private readonly anchorGlows = new Map<string, Phaser.GameObjects.Graphics>();
 
   private tipJarSprite!: Phaser.GameObjects.Image;
   private tipJarBaseScale = 0.4;
   private readonly counterPropSprites: Phaser.GameObjects.Image[] = [];
+  private readonly counterPropShadowSpecs: {
+    readonly sprite: Phaser.GameObjects.Image;
+    readonly width: number;
+  }[] = [];
   private lampGlowTweens: Phaser.Tweens.Tween[] = [];
   private reducedMotion = false;
 
@@ -115,6 +128,7 @@ export class RestaurantBackdrop {
     this.onMyPadClick = onMyPadClick;
     this.assetLoader = new RestaurantAssetLoader(scene);
     this.surfaceCompositor = new SurfaceCompositor(scene, this.assetLoader);
+    this.shadowRenderer = new ShadowRenderer(scene);
 
     this.buildArchitecturalLayers();
     this.buildLegacyCounterRunners();
@@ -127,6 +141,14 @@ export class RestaurantBackdrop {
 
   public getAssetLoader(): RestaurantAssetLoader {
     return this.assetLoader;
+  }
+
+  public getSurfaceCompositor(): SurfaceCompositor {
+    return this.surfaceCompositor;
+  }
+
+  public getShadowRenderer(): ShadowRenderer {
+    return this.shadowRenderer;
   }
 
   public setReducedMotion(reduced: boolean): void {
@@ -278,36 +300,36 @@ export class RestaurantBackdrop {
       .image(ox, SHELL_OFFSET_Y, ASSET_KEYS.COUNTER_INTERIOR_BG)
       .setOrigin(0, 0)
       .setDisplaySize(SHELL_LOGICAL_WIDTH, SHELL_LOGICAL_HEIGHT)
-      .setDepth(1);
+      .setDepth(RENDER_BANDS.EXTERIOR_PLATE);
 
     this.glassSheenImage = this.scene.add
       .image(ox, SHELL_OFFSET_Y, ASSET_KEYS.COUNTER_INTERIOR_BG)
       .setOrigin(0, 0)
       .setDisplaySize(SHELL_LOGICAL_WIDTH, SHELL_LOGICAL_HEIGHT)
-      .setAlpha(0.54)
+      .setAlpha(0.6)
       .setVisible(false)
-      .setDepth(2);
+      .setDepth(RENDER_BANDS.WINDOW_GLASS_REFLECTION);
 
     this.shellImage = this.scene.add
       .image(ox, SHELL_OFFSET_Y, ASSET_KEYS.COUNTER_INTERIOR_BG)
       .setOrigin(0, 0)
       .setDisplaySize(SHELL_LOGICAL_WIDTH, SHELL_LOGICAL_HEIGHT)
       .setVisible(false)
-      .setDepth(3);
+      .setDepth(RENDER_BANDS.ARCHITECTURAL_SHELL);
 
     this.wallOverlayImage = this.scene.add
       .image(ox, SHELL_OFFSET_Y, ASSET_KEYS.COUNTER_INTERIOR_BG)
       .setOrigin(0, 0)
       .setDisplaySize(SHELL_LOGICAL_WIDTH, SHELL_LOGICAL_HEIGHT)
       .setVisible(false)
-      .setDepth(4);
+      .setDepth(RENDER_BANDS.WALL_MATERIAL);
 
     this.floorOverlayImage = this.scene.add
       .image(ox, SHELL_OFFSET_Y, ASSET_KEYS.COUNTER_INTERIOR_BG)
       .setOrigin(0, 0)
       .setDisplaySize(SHELL_LOGICAL_WIDTH, SHELL_LOGICAL_HEIGHT)
       .setVisible(false)
-      .setDepth(5);
+      .setDepth(RENDER_BANDS.FLOOR_MATERIAL);
   }
 
   private buildLegacyCounterRunners(): void {
@@ -375,21 +397,21 @@ export class RestaurantBackdrop {
       .setOrigin(0, 0)
       .setDisplaySize(GAME_WIDTH, COUNTER_CABINET_HEIGHT)
       .setVisible(false)
-      .setDepth(29.5);
+      .setDepth(RENDER_BANDS.COUNTER_CABINET_BASE);
 
     this.counterCabinetOverlay = this.scene.add
       .image(ox, COUNTER_CABINET_TOP_Y, ASSET_KEYS.COUNTER_SLAB_FG)
       .setOrigin(0, 0)
       .setDisplaySize(GAME_WIDTH, COUNTER_CABINET_HEIGHT)
       .setVisible(false)
-      .setDepth(29.6);
+      .setDepth(RENDER_BANDS.COUNTER_CABINET_FINISH);
 
     // Full-width edge-to-edge continuous oak worktop slab (0..1280, y=566..670)
     this.counterSlabImage = this.scene.add
       .image(ox, COUNTER_SLAB_TOP_Y, ASSET_KEYS.COUNTER_SLAB_FG)
       .setOrigin(0, 0)
       .setDisplaySize(GAME_WIDTH, COUNTER_SLAB_HEIGHT)
-      .setDepth(30);
+      .setDepth(RENDER_BANDS.COUNTER_WORKTOP_BASE);
 
     // Masked alternative counter worktop finish composite
     this.counterFinishOverlay = this.scene.add
@@ -397,36 +419,47 @@ export class RestaurantBackdrop {
       .setOrigin(0, 0)
       .setDisplaySize(GAME_WIDTH, COUNTER_SLAB_HEIGHT)
       .setVisible(false)
-      .setDepth(30.4);
+      .setDepth(RENDER_BANDS.COUNTER_WORKTOP_FINISH);
 
-    // Crisp layered contact shadows grounding foreground props cleanly onto the oak worktop
-    const shadows = this.scene.add.graphics().setDepth(31);
-    shadows.fillStyle(COLORS.PLUM_INK, 0.14);
-    shadows.fillEllipse(ox + 106, 650, 148, 22);
-    shadows.fillEllipse(ox + 416, 644, 68, 15);
-    shadows.fillEllipse(ox + 1172, 642, 140, 20);
-    shadows.fillStyle(COLORS.PLUM_INK, 0.22);
-    shadows.fillEllipse(ox + 106, 649, 114, 13);
-    shadows.fillEllipse(ox + 416, 643, 48, 9);
-    shadows.fillEllipse(ox + 1172, 641, 108, 12);
+    // Cached watercolor contact + directional shadows grounding foreground props cleanly on worktop
+    const counterPropShadowDefs: readonly { x: number; y: number; width: number }[] = [
+      { x: ox + 106, y: 650, width: 152 },
+      { x: ox + 416, y: 644, width: 72 },
+      { x: ox + 1172, y: 642, width: 144 },
+    ];
+    const initialBand = resolveShadowTimeBand(this.currentExterior.timeOfDay);
+    for (const def of counterPropShadowDefs) {
+      const entry = this.shadowRenderer.getOrCreateShadow(
+        'counter_prop',
+        def.width,
+        initialBand,
+      );
+      if (entry) {
+        const shadowSprite = this.scene.add
+          .image(def.x, def.y, entry.textureKey)
+          .setOrigin(entry.originX, entry.originY)
+          .setDepth(RENDER_BANDS.COUNTER_RUNNERS_AND_SHADOWS + 0.1);
+        this.counterPropShadowSpecs.push({ sprite: shadowSprite, width: def.width });
+      }
+    }
 
     const posRegister = this.scene.add
       .image(ox + 106, 654, ASSET_KEYS.COUNTER_POS_REGISTER)
       .setOrigin(0.5, 1)
       .setScale(0.43)
-      .setDepth(32);
+      .setDepth(RENDER_BANDS.COUNTER_PROPS);
 
     this.tipJarSprite = this.scene.add
       .image(ox + 416, 648, ASSET_KEYS.COUNTER_TIP_JAR)
       .setOrigin(0.5, 1)
       .setScale(this.tipJarBaseScale)
-      .setDepth(32);
+      .setDepth(RENDER_BANDS.COUNTER_PROPS);
 
     const spiceCaddy = this.scene.add
       .image(ox + 1172, 646, ASSET_KEYS.COUNTER_SPICE_CADDY)
       .setOrigin(0.5, 1)
       .setScale(0.41)
-      .setDepth(32);
+      .setDepth(RENDER_BANDS.COUNTER_PROPS);
 
     this.counterPropSprites.push(posRegister, this.tipJarSprite, spiceCaddy);
 
@@ -512,8 +545,23 @@ export class RestaurantBackdrop {
       this.glassSheenImage
         .setTexture(STRUCTURAL_TEXTURE_KEYS.GLASS_SHEEN)
         .setDisplaySize(SHELL_LOGICAL_WIDTH, SHELL_LOGICAL_HEIGHT)
-        .setAlpha(0.52)
+        .setAlpha(this.resolveGlassSheenAlpha(exterior.timeOfDay))
         .setVisible(true);
+    }
+
+    // Update cached counter prop shadows when switching between daylight and evening
+    const shadowBand = resolveShadowTimeBand(exterior.timeOfDay);
+    for (const item of this.counterPropShadowSpecs) {
+      const entry = this.shadowRenderer.getOrCreateShadow(
+        'counter_prop',
+        item.width,
+        shadowBand,
+      );
+      if (entry && item.sprite.texture.key !== entry.textureKey) {
+        item.sprite
+          .setTexture(entry.textureKey)
+          .setOrigin(entry.originX, entry.originY);
+      }
     }
 
     if (this.scene.textures.exists(STRUCTURAL_TEXTURE_KEYS.SHELL)) {
@@ -648,27 +696,39 @@ export class RestaurantBackdrop {
         .setDepth(renderDepth)
         .setVisible(true);
 
-      // Footprint-specific layered grounded floor shadow
+      // Cached watercolor contact + directional floor shadow
       const shadowKind = this.resolveShadowKind(anchor, item);
       if (shadowKind !== 'none') {
-        let shadow = existingShadow;
-        if (!shadow) {
-          shadow = this.scene.add.graphics();
-          this.anchorShadows.set(anchor.id, shadow);
-        }
-        this.drawGroundedShadow(
-          shadow,
-          shadowKind,
-          worldX,
-          worldY,
-          sprite.displayWidth,
-          renderDepth - 0.12,
+        const timeBand: ShadowTimeBand = resolveShadowTimeBand(
+          this.currentExterior.timeOfDay,
         );
+        const shadowEntry = this.shadowRenderer.getOrCreateShadow(
+          shadowKind as ExtendedShadowKind,
+          sprite.displayWidth,
+          timeBand,
+        );
+        if (shadowEntry) {
+          let shadow = existingShadow;
+          if (!shadow) {
+            shadow = this.scene.add.image(worldX, worldY, shadowEntry.textureKey);
+            this.anchorShadows.set(anchor.id, shadow);
+          } else if (shadow.texture.key !== shadowEntry.textureKey) {
+            shadow.setTexture(shadowEntry.textureKey);
+          }
+          shadow
+            .setPosition(worldX, worldY - 1)
+            .setOrigin(shadowEntry.originX, shadowEntry.originY)
+            .setDepth(renderDepth + RENDER_BANDS.FLOOR_SHADOW_DEPTH_OFFSET)
+            .setVisible(true);
+        } else {
+          existingShadow?.setVisible(false);
+        }
       } else {
         existingShadow?.setVisible(false);
       }
 
       // Subtle warm glow pool beneath equipped ceiling pendants & wall sconces
+      // (calibrated softly for daylight and slightly warmer at dusk/night)
       const isLightFixture =
         anchor.category === 'ceiling_lights' || anchor.category === 'wall_lights';
       if (isLightFixture) {
@@ -681,12 +741,15 @@ export class RestaurantBackdrop {
           anchor.category === 'ceiling_lights'
             ? worldY + sprite.displayHeight * 0.84
             : worldY;
-        const rOuter = anchor.category === 'ceiling_lights' ? 52 : 34;
-        const rInner = anchor.category === 'ceiling_lights' ? 24 : 16;
+        const rOuter = anchor.category === 'ceiling_lights' ? 56 : 36;
+        const rInner = anchor.category === 'ceiling_lights' ? 25 : 17;
+        const glowIntensity = this.resolveFixtureGlowAlpha(
+          this.currentExterior.timeOfDay,
+        );
         glow.clear();
-        glow.fillStyle(COLORS.LANTERN_GLOW, 0.11);
+        glow.fillStyle(COLORS.LANTERN_GLOW, glowIntensity);
         glow.fillCircle(worldX, glowY, rOuter);
-        glow.fillStyle(COLORS.LANTERN_GLOW, 0.09);
+        glow.fillStyle(COLORS.LANTERN_GLOW, glowIntensity * 0.85);
         glow.fillCircle(worldX, glowY, rInner);
         glow.setDepth(renderDepth - 0.1).setVisible(true);
       } else {
@@ -751,50 +814,18 @@ export class RestaurantBackdrop {
     return 'none';
   }
 
-  private drawGroundedShadow(
-    g: Phaser.GameObjects.Graphics,
-    kind: ShadowFootprintKind,
-    x: number,
-    y: number,
-    displayWidth: number,
-    depth: number,
-  ): void {
-    g.clear();
-    if (kind === 'table_round') {
-      const w = displayWidth * 0.86;
-      const h = Math.max(14, Math.round(w * 0.22));
-      g.fillStyle(COLORS.PLUM_INK, 0.13);
-      g.fillEllipse(x, y - 2, w, h);
-      g.fillStyle(COLORS.PLUM_INK, 0.2);
-      g.fillEllipse(x, y - 2, w * 0.54, h * 0.56);
-    } else if (kind === 'table_square') {
-      const w = displayWidth * 0.88;
-      const h = Math.max(15, Math.round(w * 0.21));
-      g.fillStyle(COLORS.PLUM_INK, 0.14);
-      g.fillRoundedRect(x - w / 2, y - h / 2 - 2, w, h, 8);
-      g.fillStyle(COLORS.PLUM_INK, 0.18);
-      g.fillEllipse(x, y - 2, w * 0.72, h * 0.52);
-    } else if (kind === 'chair') {
-      const w = displayWidth * 0.72;
-      const h = Math.max(10, Math.round(w * 0.22));
-      g.fillStyle(COLORS.PLUM_INK, 0.13);
-      g.fillEllipse(x, y - 1, w, h);
-      g.fillStyle(COLORS.PLUM_INK, 0.17);
-      g.fillEllipse(x, y - 1, w * 0.58, h * 0.55);
-    } else if (kind === 'bench') {
-      const w = displayWidth * 0.9;
-      const h = Math.max(14, Math.round(w * 0.13));
-      g.fillStyle(COLORS.PLUM_INK, 0.15);
-      g.fillRoundedRect(x - w / 2, y - h / 2 - 2, w, h, 7);
-    } else if (kind === 'plant') {
-      const w = displayWidth * 0.54;
-      const h = Math.max(13, Math.round(w * 0.26));
-      g.fillStyle(COLORS.PLUM_INK, 0.15);
-      g.fillEllipse(x, y - 2, w, h);
-      g.fillStyle(COLORS.PLUM_INK, 0.22);
-      g.fillEllipse(x, y - 2, w * 0.62, h * 0.58);
-    }
-    g.setDepth(depth).setVisible(true);
+  private resolveGlassSheenAlpha(timeOfDay: ExteriorTimeOfDay): number {
+    if (timeOfDay === 'midday') return 0.62;
+    if (timeOfDay === 'golden_hour') return 0.54;
+    if (timeOfDay === 'blue_hour') return 0.36;
+    return 0.24;
+  }
+
+  private resolveFixtureGlowAlpha(timeOfDay: ExteriorTimeOfDay): number {
+    if (timeOfDay === 'midday') return 0.1;
+    if (timeOfDay === 'golden_hour') return 0.15;
+    if (timeOfDay === 'blue_hour') return 0.2;
+    return 0.23;
   }
 
   private refreshLightGlowTweens(): void {
@@ -831,11 +862,11 @@ export class RestaurantBackdrop {
   private buildDecorationOverlayGraphics(): void {
     this.decorHighlightGraphics = this.scene.add
       .graphics()
-      .setDepth(47)
+      .setDepth(RENDER_BANDS.DECORATION_HIGHLIGHTS)
       .setVisible(false);
     this.decorMarkersGraphics = this.scene.add
       .graphics()
-      .setDepth(48)
+      .setDepth(RENDER_BANDS.DECORATION_MARKERS)
       .setVisible(false);
   }
 

@@ -1,0 +1,377 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, viewport-fit=cover"
+    />
+    <title>Maple Row 3D Prototype — Good Fuchka, Great Fuchka</title>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      :root {
+        --bg: #1e130e;
+        --panel: #2b1d16;
+        --panel-border: #4a3326;
+        --ink: #f7ecdc;
+        --muted: #c8b29b;
+        --accent: #d98245;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: var(--bg);
+        color: var(--ink);
+        font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
+      }
+      #proto-stage {
+        position: fixed;
+        top: 0;
+        left: 0;
+        right: 0;
+        bottom: var(--hud-h, 0px);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: var(--bg);
+      }
+      #three-slot,
+      #existing-slot {
+        width: 100%;
+        height: 100%;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        position: relative;
+      }
+      #existing-slot {
+        display: none;
+        background: #170e0a;
+      }
+      #existing-iframe {
+        width: 100%;
+        height: 100%;
+        border: 0;
+      }
+      #proto-stage[data-compare-mode='existing'] #three-slot {
+        display: none;
+      }
+      #proto-stage[data-compare-mode='existing'] #existing-slot {
+        display: flex;
+      }
+      #proto-stage[data-compare-mode='split'] #three-slot,
+      #proto-stage[data-compare-mode='split'] #existing-slot {
+        display: flex;
+        width: 50%;
+      }
+      #proto-stage[data-compare-mode='split'] #three-slot {
+        border-right: 2px solid var(--accent);
+      }
+      .slot-badge {
+        position: absolute;
+        top: 10px;
+        left: 12px;
+        z-index: 4;
+        background: rgba(30, 19, 14, 0.88);
+        border: 1px solid var(--panel-border);
+        color: var(--ink);
+        padding: 4px 9px;
+        border-radius: 6px;
+        font-size: 11px;
+        font-weight: 700;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        pointer-events: none;
+      }
+      #proto-loading {
+        position: fixed;
+        inset: 0;
+        z-index: 40;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: var(--bg);
+        color: var(--ink);
+        font-family: 'Fraunces', serif;
+        font-size: 18px;
+      }
+      #proto-hud {
+        position: fixed;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        z-index: 20;
+        background: var(--panel);
+        border-top: 1px solid var(--panel-border);
+        padding: 7px 14px 9px;
+      }
+      #proto-hud.is-collapsed {
+        left: auto;
+        right: 12px;
+        bottom: 10px;
+        border: 1px solid var(--panel-border);
+        border-radius: 8px;
+        padding: 4px 8px;
+      }
+      #proto-hud.is-collapsed #proto-hud-body,
+      #proto-hud.is-collapsed .hud-title-block {
+        display: none;
+      }
+      .hud-bar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        flex-wrap: wrap;
+      }
+      .hud-title-block {
+        display: flex;
+        align-items: baseline;
+        gap: 10px;
+        flex-wrap: wrap;
+      }
+      .hud-title {
+        font-family: 'Fraunces', serif;
+        font-size: 14px;
+        font-weight: 700;
+        color: var(--ink);
+      }
+      .hud-metrics {
+        font-size: 11px;
+        color: var(--muted);
+        font-variant-numeric: tabular-nums;
+      }
+      .hud-actions {
+        display: flex;
+        align-items: center;
+        gap: 5px;
+        flex-wrap: wrap;
+      }
+      #proto-hud-body {
+        margin-top: 7px;
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 7px 12px;
+        max-height: 158px;
+        overflow-y: auto;
+      }
+      .control-group {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+      }
+      .group-label {
+        font-size: 10px;
+        font-weight: 700;
+        letter-spacing: 0.05em;
+        text-transform: uppercase;
+        color: var(--muted);
+      }
+      .btn-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px;
+      }
+      button {
+        appearance: none;
+        border: 1px solid var(--panel-border);
+        background: #38261d;
+        color: var(--ink);
+        border-radius: 6px;
+        padding: 3px 7px;
+        font-size: 11px;
+        font-weight: 600;
+        font-family: inherit;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        line-height: 1.25;
+      }
+      button:hover {
+        border-color: var(--accent);
+      }
+      button.is-active {
+        background: var(--accent);
+        border-color: #f2a96e;
+        color: #1f110a;
+      }
+      .swatch-dot {
+        width: 10px;
+        height: 10px;
+        border-radius: 2px;
+        border: 1px solid rgba(0, 0, 0, 0.35);
+        flex-shrink: 0;
+      }
+      /* Material Contact Sheet Inspector Modal */
+      #material-sheet-modal {
+        position: fixed;
+        inset: 0;
+        z-index: 35;
+        display: none;
+        align-items: center;
+        justify-content: center;
+        background: rgba(15, 9, 6, 0.86);
+        padding: 20px;
+      }
+      #material-sheet-modal.is-open {
+        display: flex;
+      }
+      .modal-card {
+        background: var(--panel);
+        border: 1px solid var(--panel-border);
+        border-radius: 10px;
+        max-width: 1040px;
+        max-height: 90vh;
+        width: 100%;
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+      }
+      .modal-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 10px 14px;
+        border-bottom: 1px solid var(--panel-border);
+      }
+      .modal-title {
+        font-family: 'Fraunces', serif;
+        font-size: 15px;
+        font-weight: 700;
+      }
+      .modal-body {
+        padding: 12px;
+        overflow: auto;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 10px;
+      }
+      .modal-body img {
+        max-width: 100%;
+        height: auto;
+        border-radius: 6px;
+        border: 1px solid var(--panel-border);
+      }
+      @media (max-width: 1050px) {
+        #proto-hud-body {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+      }
+      @media (max-width: 720px) {
+        #proto-hud-body {
+          grid-template-columns: 1fr;
+          max-height: 200px;
+        }
+        .hud-metrics {
+          display: none;
+        }
+      }
+    </style>
+  </head>
+  <body data-proto-ready="false" data-hud-collapsed="false">
+    <div id="proto-loading">Loading Modular Painterly 3D Café…</div>
+
+    <main id="proto-stage" data-compare-mode="three">
+      <section id="three-slot" aria-label="Three.js hybrid restaurant renderer">
+        <span class="slot-badge">Maple Row — Painterly 2.5D/3D Engine</span>
+      </section>
+      <section id="existing-slot" aria-label="Existing Phaser 2D restaurant renderer">
+        <span class="slot-badge">Existing Phaser 2D Renderer</span>
+        <iframe id="existing-iframe" title="Existing Phaser 2D Renderer"></iframe>
+      </section>
+    </main>
+
+    <aside id="proto-hud" aria-label="Prototype inspection controls">
+      <div class="hud-bar">
+        <div class="hud-title-block">
+          <span class="hud-title">Maple Row — Modular Painterly 3D Prototype</span>
+          <span id="proto-metrics" class="hud-metrics">Initialising…</span>
+        </div>
+        <div class="hud-actions">
+          <button type="button" class="is-active" data-compare="three">Three.js</button>
+          <button type="button" data-compare="split">Side-by-Side</button>
+          <button type="button" data-compare="existing">Existing 2D</button>
+          <button type="button" id="btn-open-materials">Materials</button>
+          <button type="button" id="toggle-wireframe">Wireframe</button>
+          <button type="button" id="toggle-lighting" class="is-active">Lighting</button>
+          <button type="button" id="toggle-shadows" class="is-active">Shadows</button>
+          <button type="button" id="btn-toggle-hud" aria-expanded="true">Hide ▲</button>
+        </div>
+      </div>
+
+      <div id="proto-hud-body">
+        <div class="control-group">
+          <span class="group-label">Wall Material (PBR Limewash &amp; Brick)</span>
+          <div id="wall-swatches" class="btn-row"></div>
+        </div>
+        <div class="control-group">
+          <span class="group-label">Architectural Wood &amp; Wainscoting</span>
+          <div id="wood-swatches" class="btn-row"></div>
+        </div>
+        <div class="control-group">
+          <span class="group-label">Floor Material (True 3D Perspective)</span>
+          <div id="floor-swatches" class="btn-row"></div>
+        </div>
+        <div class="control-group">
+          <span class="group-label">Counter Slab &amp; Cabinet</span>
+          <div id="counter-swatches" class="btn-row"></div>
+        </div>
+        <div class="control-group">
+          <span class="group-label">Time of Day &amp; Lighting</span>
+          <div id="tod-options" class="btn-row"></div>
+        </div>
+        <div class="control-group">
+          <span class="group-label">Café Decor Density</span>
+          <div id="decor-options" class="btn-row"></div>
+        </div>
+        <div class="control-group">
+          <span class="group-label">Window Treatments (All 3 Bays)</span>
+          <div id="curtain-options" class="btn-row"></div>
+        </div>
+        <div class="control-group">
+          <span class="group-label">Batched Layers</span>
+          <div class="btn-row">
+            <button type="button" id="layer-walls" class="is-active">Walls</button>
+            <button type="button" id="layer-structure" class="is-active">Timber</button>
+            <button type="button" id="layer-floor" class="is-active">Floor</button>
+            <button type="button" id="layer-counter" class="is-active">Counter</button>
+            <button type="button" id="layer-glass" class="is-active">Glass</button>
+            <button type="button" id="layer-furniture" class="is-active">Props</button>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <div id="material-sheet-modal" aria-hidden="true" role="dialog" aria-label="Material Library Contact Sheet">
+      <div class="modal-card">
+        <div class="modal-header">
+          <span class="modal-title">Modular Painterly PBR Material Library (Albedo / Normal / Roughness)</span>
+          <button type="button" id="btn-close-materials">Close ✕</button>
+        </div>
+        <div class="modal-body">
+          <img
+            src="/assets/restaurant/materials/generated/atlases/material_contact_sheet.jpg"
+            alt="Modular Painterly PBR Material Library Contact Sheet"
+          />
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/prototype/restaurant3d/main.ts"></script>
+  </body>
+</html>

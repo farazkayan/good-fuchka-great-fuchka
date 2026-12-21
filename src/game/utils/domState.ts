@@ -291,6 +291,7 @@ export interface ShopTestQueryParams {
   readonly openGarden: boolean;
   readonly openDecor: boolean;
   readonly testDay: number | null;
+  readonly testClockMinutes: number | null;
   readonly bonusFunds: number;
   readonly testRepair: boolean;
   readonly equipLevel: number | null;
@@ -305,6 +306,7 @@ export function getShopTestQueryParams(): ShopTestQueryParams {
       openGarden: false,
       openDecor: false,
       testDay: null,
+      testClockMinutes: null,
       bonusFunds: 0,
       testRepair: false,
       equipLevel: null,
@@ -319,6 +321,12 @@ export function getShopTestQueryParams(): ShopTestQueryParams {
   const rawDay = Number(params.get('day') ?? '');
   const testDay =
     Number.isFinite(rawDay) && rawDay >= 1 ? Math.min(99, Math.floor(rawDay)) : null;
+  const rawClock = params.get('clock');
+  const parsedClock = rawClock !== null && rawClock !== '' ? Number(rawClock) : NaN;
+  const testClockMinutes =
+    Number.isFinite(parsedClock) && parsedClock >= 540
+      ? Math.min(1380, Math.floor(parsedClock))
+      : null;
   const rawBonus = Number(params.get('bonusFunds') ?? '0');
   const bonusFunds =
     Number.isFinite(rawBonus) && rawBonus > 0 ? Math.min(500, rawBonus) : 0;
@@ -344,6 +352,7 @@ export function getShopTestQueryParams(): ShopTestQueryParams {
     openGarden,
     openDecor,
     testDay,
+    testClockMinutes,
     bonusFunds,
     testRepair,
     equipLevel,
