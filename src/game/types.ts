@@ -29,6 +29,7 @@ import type {
   UpgradeId,
 } from './shop/shopTypes';
 import type { MyPadAppId, MyPadProgressState } from './mypad/mypadTypes';
+import type { RestaurantCustomizationState } from './customization/customizationTypes';
 
 export type SceneKey = (typeof SCENE_KEYS)[keyof typeof SCENE_KEYS];
 
@@ -119,6 +120,7 @@ export interface RestaurantState {
   readonly lastShopFeedback: string | null;
   readonly mypadProgress: MyPadProgressState;
   readonly gardenProgress: GardenProgressState;
+  readonly restaurantCustomization: RestaurantCustomizationState;
   readonly recentPrepActionIds: readonly string[];
 }
 

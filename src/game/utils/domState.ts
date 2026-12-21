@@ -57,6 +57,10 @@ export interface DomStatePatch {
   gardenCreditsTotal?: number;
   dailyIngredientCosts?: number;
   dailyGardenSavings?: number;
+  decorating?: boolean;
+  savedWall?: string;
+  savedFloor?: string;
+  savedCounter?: string;
 }
 
 export function syncDomGameState(patch: DomStatePatch): void {
@@ -214,6 +218,18 @@ export function syncDomGameState(patch: DomStatePatch): void {
   if (patch.dailyGardenSavings !== undefined) {
     dataset.dailyGardenSavings = patch.dailyGardenSavings.toFixed(2);
   }
+  if (patch.decorating !== undefined) {
+    dataset.decorating = patch.decorating ? 'true' : 'false';
+  }
+  if (patch.savedWall !== undefined) {
+    dataset.savedWall = patch.savedWall;
+  }
+  if (patch.savedFloor !== undefined) {
+    dataset.savedFloor = patch.savedFloor;
+  }
+  if (patch.savedCounter !== undefined) {
+    dataset.savedCounter = patch.savedCounter;
+  }
 }
 
 export function dismissBootSplash(): void {
@@ -273,6 +289,7 @@ export function getPatienceSpeedFromQuery(): number {
 export interface ShopTestQueryParams {
   readonly openShop: boolean;
   readonly openGarden: boolean;
+  readonly openDecor: boolean;
   readonly testDay: number | null;
   readonly bonusFunds: number;
   readonly testRepair: boolean;
@@ -286,6 +303,7 @@ export function getShopTestQueryParams(): ShopTestQueryParams {
     return {
       openShop: false,
       openGarden: false,
+      openDecor: false,
       testDay: null,
       bonusFunds: 0,
       testRepair: false,
@@ -297,6 +315,7 @@ export function getShopTestQueryParams(): ShopTestQueryParams {
   const params = new URLSearchParams(window.location.search);
   const openShop = params.get('openShop') === '1';
   const openGarden = params.get('openGarden') === '1';
+  const openDecor = params.get('openDecor') === '1';
   const rawDay = Number(params.get('day') ?? '');
   const testDay =
     Number.isFinite(rawDay) && rawDay >= 1 ? Math.min(99, Math.floor(rawDay)) : null;
@@ -323,6 +342,7 @@ export function getShopTestQueryParams(): ShopTestQueryParams {
   return {
     openShop,
     openGarden,
+    openDecor,
     testDay,
     bonusFunds,
     testRepair,

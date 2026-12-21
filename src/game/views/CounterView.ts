@@ -34,6 +34,11 @@ import type { OrderEvaluationTier } from '../prep/recipeEvaluator';
 import { getActiveShopModifiers } from '../state/restaurantState';
 import type { UserSettings } from '../state/userSettings';
 import type { RestaurantState } from '../types';
+import type {
+  CustomizationTarget,
+  RestaurantLayoutData,
+} from '../customization/customizationTypes';
+import { resolveExteriorBackdrop } from '../customization/exteriorResolver';
 import { RestaurantBackdrop } from './RestaurantBackdrop';
 import { CustomerSprite } from './CustomerSprite';
 import { DialogueBubble } from '../ui/DialogueBubble';
@@ -49,10 +54,11 @@ export interface CounterViewCallbacks {
   onMyPadAction?: () => void;
   onRecipeBookAction?: () => void;
   onGardenAction?: () => void;
+  onDecorateAction?: () => void;
 }
 
 const PLATE_REST_X = 574;
-const PLATE_REST_Y = 524;
+const PLATE_REST_Y = 576;
 const PLATE_REST_SCALE = 0.42;
 const PLATE_LIFT_SCALE = 0.5;
 const PLATE_REST_DEPTH = 35;
@@ -99,6 +105,9 @@ export class CounterView {
   private activeCustomerName = '';
   private renderedCustomerId = '';
   private renderedCustomerSeason: GameSeason = 'spring';
+  private isDecorating = false;
+  private lastAppliedLayoutRef?: RestaurantLayoutData;
+  private lastAppliedExteriorKey = '';
 
   public constructor(
     scene: Phaser.Scene,
@@ -130,6 +139,7 @@ export class CounterView {
       () => this.callbacks.onMyPadAction?.(),
       () => this.callbacks.onRecipeBookAction?.(),
       () => this.callbacks.onGardenAction?.(),
+      () => this.callbacks.onDecorateAction?.(),
     );
 
     // Position customer naturally on the left third, lower torso tucked cleanly behind the y=492 counter slab
@@ -262,8 +272,47 @@ export class CounterView {
     this.hud.playClarificationDropFeedback(penaltyAmount);
   }
 
+  public getBackdrop(): RestaurantBackdrop {
+    return this.backdrop;
+  }
+
+  public applyCustomizationLayout(
+    layout: RestaurantLayoutData,
+    dayNumber: number,
+    clockMinutes: number,
+    isAfterHours: boolean,
+  ): void {
+    const exterior = resolveExteriorBackdrop(dayNumber, clockMinutes, isAfterHours);
+    this.lastAppliedLayoutRef = layout;
+    this.lastAppliedExteriorKey = exterior.textureKey;
+    void this.backdrop.applyCustomizationLayout(layout, exterior);
+  }
+
+  public setDecorationMode(
+    active: boolean,
+    onSelectTarget?: (target: CustomizationTarget) => void,
+  ): void {
+    this.isDecorating = active;
+    if (active && this.isDraggingPlate) {
+      this.cancelPlateDragToRest();
+    }
+    this.hud.setVisible(!active);
+    this.customer.setVisible(!active);
+    this.backdrop.setDecorationMode(active, onSelectTarget);
+
+    if (active) {
+      this.canDragPlate = false;
+      this.plateHitZone.setVisible(false);
+      this.dragPrompt.setVisible(false);
+      this.hideHandoffZone(false);
+      this.resetPlateVisibility(false);
+      this.dialogueBubble.setBubbleVisible(false, false);
+    }
+  }
+
   public syncWithState(state: RestaurantState): void {
     const isInteractive =
+      !this.isDecorating &&
       state.dayPhase === 'open' &&
       !state.isPaused &&
       !state.isTransitioning &&
@@ -301,13 +350,32 @@ export class CounterView {
       state.shopProgress.equippedDecorations.tabletop,
     );
 
+    // Sync Task 017 restaurant customisation layout + Maple Row exterior when outside live draft editing
+    if (!this.isDecorating) {
+      const exterior = resolveExteriorBackdrop(
+        state.dayNumber,
+        state.clockMinutes,
+        state.dayPhase === 'day_end',
+      );
+      const savedLayout = state.restaurantCustomization.savedLayout;
+      if (
+        this.lastAppliedLayoutRef !== savedLayout ||
+        this.lastAppliedExteriorKey !== exterior.textureKey
+      ) {
+        this.lastAppliedLayoutRef = savedLayout;
+        this.lastAppliedExteriorKey = exterior.textureKey;
+        void this.backdrop.applyCustomizationLayout(savedLayout, exterior);
+      }
+    }
+
     // Gentle golden-dusk ambiance as evening approaches
     const dayProgress = getDayProgressRatio(
       state.clockMinutes,
       modifiers.extraShiftMinutes,
     );
-    const duskAlpha =
-      dayProgress > 0.72
+    const duskAlpha = this.isDecorating
+      ? 0
+      : dayProgress > 0.72
         ? Math.min(0.16, ((dayProgress - 0.72) / 0.28) * 0.16)
         : 0;
     this.eveningTint.setAlpha(duskAlpha);
@@ -318,6 +386,21 @@ export class CounterView {
     if (!isInteractive && this.isDraggingPlate) {
       this.cancelPlateDragToRest();
     }
+
+    // While live Decoration Mode is active, keep gameplay counter UI tucked cleanly out of view
+    if (this.isDecorating) {
+      this.customer.setVisible(false);
+      this.canDragPlate = false;
+      this.isDraggingPlate = false;
+      this.plateHitZone.setVisible(false);
+      this.dragPrompt.setVisible(false);
+      this.hideHandoffZone(false);
+      this.resetPlateVisibility(false);
+      this.dialogueBubble.setBubbleVisible(false, false);
+      return;
+    }
+
+    this.customer.setVisible(state.dayPhase !== 'opening');
 
     // 0. Day Opening / Closing / Day-End phases: hide counter dialogue & disable plate dragging
     if (state.dayPhase !== 'open') {

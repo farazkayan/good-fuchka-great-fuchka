@@ -90,6 +90,8 @@ import {
   recordCompletedOrderInMyPad,
   recordDaySettledInMyPad,
 } from '../mypad/mypadManager';
+import { sanitizeCustomizationState } from '../customization/customizationManager';
+import type { RestaurantCustomizationState } from '../customization/customizationTypes';
 import { DEFAULT_CUSTOMER_ORDER } from './customerOrders';
 import {
   sanitizeNeighbourhoodState,
@@ -199,6 +201,7 @@ export interface CreateStateOptions {
   readonly upgradePatienceDecayMultiplier?: number;
   readonly shopProgress?: ShopProgressState;
   readonly gardenProgress?: GardenProgressState;
+  readonly restaurantCustomization?: RestaurantCustomizationState;
   readonly random?: () => number;
 }
 
@@ -309,6 +312,9 @@ export function createInitialRestaurantState(
         saved?.gardenProgress ??
         createInitialGardenState(dayNumber),
       dayNumber,
+    ),
+    restaurantCustomization: sanitizeCustomizationState(
+      opts.restaurantCustomization ?? saved?.restaurantCustomization,
     ),
     recentPrepActionIds: [],
   };
@@ -425,6 +431,9 @@ export function restoreRestaurantStateFromSnapshot(
     gardenProgress: syncGardenUnlockForDay(
       savedData.gardenProgress ?? createInitialGardenState(snap.dayNumber),
       snap.dayNumber,
+    ),
+    restaurantCustomization: sanitizeCustomizationState(
+      savedData.restaurantCustomization,
     ),
     recentPrepActionIds: [],
   };

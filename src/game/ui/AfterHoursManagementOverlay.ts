@@ -76,6 +76,7 @@ export interface AfterHoursShopCallbacks {
   readonly onStartNextDay: () => void;
   readonly onOpenRecipeBook?: () => void;
   readonly onOpenGarden?: () => void;
+  readonly onOpenLiveDecorate?: () => void;
 }
 
 // Cozy twilight & Bengali storybook palette aligned with Good Fuchka, Great Fuchka
@@ -1817,6 +1818,45 @@ export class AfterHoursManagementOverlay {
         if (this.currentState) this.renderActiveSection(this.currentState);
       },
     );
+
+    if (this.callbacks.onOpenLiveDecorate) {
+      const btnW = 224;
+      const btnH = 36;
+      const btnX = SHELF_X + SHELF_WIDTH - btnW / 2 - 20;
+      const btnY = TRAY_TOP + 31;
+
+      const bg = this.scene.add.graphics();
+      bg.fillStyle(COLORS.PLUM_INK, 0.18);
+      bg.fillRoundedRect(-btnW / 2 + 1, -btnH / 2 + 3, btnW, btnH, 10);
+      bg.fillStyle(0x1a6b48, 1);
+      bg.fillRoundedRect(-btnW / 2, -btnH / 2, btnW, btnH, 10);
+      bg.fillStyle(0x2c8c61, 0.42);
+      bg.fillRoundedRect(-btnW / 2 + 3, -btnH / 2 + 3, btnW - 6, 10, 5);
+      bg.lineStyle(2.4, COLORS.PLUM_INK, 1);
+      bg.strokeRoundedRect(-btnW / 2, -btnH / 2, btnW, btnH, 10);
+
+      const label = this.scene.add
+        .text(0, 0, 'Decorate Room Live →', {
+          fontFamily: FONTS.TITLE,
+          fontSize: '14.5px',
+          fontStyle: 'bold',
+          color: '#FFFDF7',
+          resolution: TEXT_RESOLUTION,
+        })
+        .setOrigin(0.5);
+
+      const hit = this.scene.add
+        .zone(0, 0, btnW, btnH)
+        .setOrigin(0.5)
+        .setInteractive({ useHandCursor: true });
+      hit.on('pointerup', () => {
+        uiSound.playTap();
+        this.callbacks.onOpenLiveDecorate?.();
+      });
+
+      const cta = this.scene.add.container(btnX, btnY, [bg, label, hit]);
+      this.contentContainer.add(cta);
+    }
 
     const allItems = getDecorationsByCategory(this.decorationsCategory);
     const perPage = 3;

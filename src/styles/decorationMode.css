@@ -1,0 +1,901 @@
+/* ============================================================================
+   Task 017 — Live Restaurant Customisation UI (Good Fuchka, Great Fuchka)
+   Adapted from Reference A (horizontal item shelf + left category tabs + framed
+   cards) in native storybook parchment (#FFFBF2), plum ink (#4D2427), marigold
+   (#E5A638), and heritage green (#1A6B48). Zero backdrop-filter over canvas.
+   ============================================================================ */
+
+#decoration-mode-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  color: #4d2427;
+  overflow: hidden;
+}
+
+#decoration-mode-overlay.is-hidden {
+  display: none;
+}
+
+/* ---- TOP BAR (Compact, unobtrusive over ceiling beams) ---- */
+.dm-topbar {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+  background: linear-gradient(180deg, rgba(56, 28, 28, 0.9) 0%, rgba(56, 28, 28, 0.72) 78%, rgba(56, 28, 28, 0) 100%);
+  width: 100%;
+  min-width: 0;
+}
+
+.dm-top-left,
+.dm-top-center,
+.dm-top-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.dm-top-center {
+  flex: 1 1 auto;
+  justify-content: center;
+}
+
+.dm-btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: 12px;
+  border: 2.5px solid #4d2427;
+  background: #fffbf2;
+  color: #4d2427;
+  font-family: 'Fredoka', system-ui, sans-serif;
+  font-size: 0.94rem;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  white-space: nowrap;
+  box-shadow: 0 3px 0 rgba(77, 36, 39, 0.28);
+  transition: transform 90ms ease, background-color 120ms ease, opacity 120ms ease;
+}
+
+.dm-btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+  background: #fff4dd;
+}
+
+.dm-btn:active:not(:disabled) {
+  transform: translateY(1px);
+  box-shadow: 0 1px 0 rgba(77, 36, 39, 0.28);
+}
+
+.dm-btn:disabled {
+  opacity: 0.56;
+  cursor: not-allowed;
+}
+
+.dm-btn-back {
+  background: #9f463d;
+  color: #fffbf2;
+  padding: 0 14px;
+}
+
+.dm-btn-back:hover:not(:disabled) {
+  background: #b35247;
+}
+
+.dm-btn-save {
+  background: #1a6b48;
+  color: #fffbf2;
+}
+
+.dm-btn-save:hover:not(:disabled) {
+  background: #218057;
+}
+
+.dm-btn-save.is-dirty {
+  background: #e5a638;
+  color: #4d2427;
+  border-color: #4d2427;
+}
+
+.dm-btn-save.is-dirty:hover:not(:disabled) {
+  background: #f0b548;
+}
+
+.dm-btn-subtle {
+  background: #f5e6d3;
+  color: #4d2427;
+}
+
+.dm-btn-danger {
+  background: #b8453e;
+  color: #fffbf2;
+}
+
+.dm-btn-danger:hover:not(:disabled) {
+  background: #cb5048;
+}
+
+.dm-context-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: 12px;
+  background: #fffbf2;
+  border: 2.5px solid #4d2427;
+  box-shadow: 0 3px 0 rgba(77, 36, 39, 0.24);
+  max-width: 100%;
+  overflow: hidden;
+}
+
+.dm-context-title {
+  font-family: 'Fredoka', system-ui, sans-serif;
+  font-size: 0.92rem;
+  font-weight: 700;
+  color: #4d2427;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dm-context-hint {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: #7c5851;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dm-money-plaque {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: 12px;
+  background: #733f3b;
+  border: 2.5px solid #4d2427;
+  box-shadow: 0 3px 0 rgba(77, 36, 39, 0.3);
+  color: #fff9ee;
+  font-family: 'Fredoka', system-ui, sans-serif;
+  font-size: 1.05rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.dm-money-symbol {
+  color: #f7c768;
+}
+
+/* ---- FLOATING TOAST FEEDBACK (Non-blocking) ---- */
+.dm-toast {
+  position: absolute;
+  top: 66px;
+  left: 50%;
+  transform: translateX(-50%);
+  pointer-events: none;
+  padding: 8px 16px;
+  border-radius: 10px;
+  background: #4d2427;
+  border: 2px solid #e5a638;
+  color: #fffbf2;
+  font-family: 'Fredoka', system-ui, sans-serif;
+  font-size: 0.9rem;
+  font-weight: 600;
+  box-shadow: 0 6px 18px rgba(33, 18, 16, 0.32);
+  opacity: 0;
+  transition: opacity 160ms ease;
+  z-index: 46;
+  max-width: min(92vw, 480px);
+  text-align: center;
+}
+
+.dm-toast.is-visible {
+  opacity: 1;
+}
+
+/* ---- PREVIEW BANNER (Shown when actively previewing an item) ---- */
+.dm-preview-strip {
+  pointer-events: auto;
+  align-self: center;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 12px;
+  margin-bottom: 6px;
+  border-radius: 11px;
+  background: #fff3d2;
+  border: 2.5px solid #4d2427;
+  box-shadow: 0 4px 12px rgba(56, 28, 28, 0.25);
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: #4d2427;
+}
+
+.dm-preview-strip.is-hidden {
+  display: none;
+}
+
+.dm-btn-xs {
+  min-height: 32px;
+  padding: 0 10px;
+  font-size: 0.8rem;
+  border-radius: 9px;
+  border-width: 2px;
+  box-shadow: 0 2px 0 rgba(77, 36, 39, 0.24);
+}
+
+/* ---- BOTTOM CONTEXTUAL CATALOGUE DOCK (Reference A layout adapted to keep >=60% room visible) ---- */
+.dm-dock-wrap {
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  width: 100%;
+  padding: 0 12px 10px;
+}
+
+.dm-collapsed-bar {
+  pointer-events: auto;
+  align-self: center;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 12px;
+  border-radius: 14px;
+  background: #fffbf2;
+  border: 2.5px solid #4d2427;
+  box-shadow: 0 5px 0 rgba(77, 36, 39, 0.26);
+}
+
+.dm-collapsed-bar.is-hidden {
+  display: none;
+}
+
+.dm-collapsed-hint {
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: #5d3533;
+}
+
+.dm-shelf-shell {
+  pointer-events: auto;
+  display: flex;
+  flex-direction: row;
+  width: 100%;
+  max-width: 1360px;
+  margin: 0 auto;
+  height: 218px;
+  background: #e6d3c3;
+  border: 3px solid #4d2427;
+  border-radius: 18px;
+  box-shadow: 0 8px 24px rgba(30, 14, 14, 0.35);
+  overflow: hidden;
+}
+
+.dm-shelf-shell.is-hidden {
+  display: none;
+}
+
+/* Left Category Rail (Reference A left vertical tabs) */
+.dm-category-rail {
+  flex: 0 0 154px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 8px 6px 8px 8px;
+  background: #f6e9da;
+  border-right: 2.5px solid #4d2427;
+  overflow-y: auto;
+  touch-action: pan-y;
+  overscroll-behavior: contain;
+}
+
+.dm-cat-tab {
+  appearance: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  width: 100%;
+  min-height: 36px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  border: 2px solid #8a645a;
+  background: #ead7c5;
+  color: #4d2427;
+  font-family: 'Fredoka', system-ui, sans-serif;
+  font-size: 0.84rem;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 110ms ease, border-color 110ms ease;
+}
+
+.dm-cat-tab:hover {
+  background: #f5e7d8;
+}
+
+.dm-cat-tab.is-active {
+  background: #fffbf2;
+  border-color: #4d2427;
+  color: #4d2427;
+  box-shadow: inset 4px 0 0 #e5a638;
+}
+
+.dm-cat-count {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: #7c5851;
+}
+
+/* Right Main Catalogue Area */
+.dm-shelf-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 7px 10px 8px;
+  gap: 6px;
+}
+
+.dm-shelf-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 30px;
+  flex-shrink: 0;
+}
+
+.dm-shelf-title-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.dm-shelf-heading {
+  font-family: 'Fredoka', system-ui, sans-serif;
+  font-size: 0.96rem;
+  font-weight: 700;
+  color: #4d2427;
+  white-space: nowrap;
+}
+
+.dm-anchor-switcher {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  overflow-x: auto;
+  touch-action: pan-x;
+  max-width: 100%;
+  padding-bottom: 1px;
+}
+
+.dm-anchor-btn {
+  appearance: none;
+  min-height: 28px;
+  padding: 2px 9px;
+  border-radius: 8px;
+  border: 2px solid #7d5952;
+  background: #f7ece0;
+  color: #4d2427;
+  font-size: 0.76rem;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.dm-anchor-btn.is-active {
+  background: #e5a638;
+  border-color: #4d2427;
+  color: #4d2427;
+}
+
+.dm-shelf-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+/* Horizontal Card Rail (Reference A tall framed cards) */
+.dm-cards-rail {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: row;
+  align-items: stretch;
+  gap: 10px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 2px 2px 4px;
+  touch-action: pan-x;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x proximity;
+}
+
+.dm-card {
+  position: relative;
+  flex: 0 0 166px;
+  display: flex;
+  flex-direction: column;
+  background: #fffbf2;
+  border: 2.5px solid #4d2427;
+  border-radius: 13px;
+  overflow: hidden;
+  box-shadow: 0 3px 0 rgba(77, 36, 39, 0.22);
+  scroll-snap-align: start;
+  transition: transform 100ms ease, border-color 120ms ease;
+}
+
+.dm-card.is-equipped {
+  border-color: #1a6b48;
+  background: #fff9ea;
+}
+
+.dm-card.is-previewing {
+  border-color: #d47b27;
+  background: #fff5db;
+}
+
+.dm-card-ribbon {
+  position: absolute;
+  top: 5px;
+  left: 5px;
+  z-index: 2;
+  padding: 2px 7px;
+  border-radius: 6px;
+  border: 1.5px solid #4d2427;
+  font-family: 'Fredoka', system-ui, sans-serif;
+  font-size: 0.68rem;
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: 0.02em;
+}
+
+.dm-ribbon-equipped {
+  background: #1a6b48;
+  color: #fffbf2;
+}
+
+.dm-ribbon-previewing {
+  background: #e5a638;
+  color: #4d2427;
+}
+
+.dm-ribbon-default {
+  background: #f0dfd0;
+  color: #4d2427;
+}
+
+.dm-ribbon-owned {
+  background: #d8ecd0;
+  color: #215737;
+}
+
+.dm-ribbon-unowned {
+  background: #733f3b;
+  color: #fff9ee;
+}
+
+.dm-card-art {
+  flex: 1 1 auto;
+  min-height: 64px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px 10px 4px;
+  background: #f8f0e4;
+  cursor: pointer;
+}
+
+.dm-card-art img {
+  max-width: 100%;
+  max-height: 62px;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  display: block;
+}
+
+.dm-card-art.is-swatch {
+  padding: 6px 8px 4px;
+}
+
+.dm-card-art.is-swatch img {
+  width: 100%;
+  height: 70px;
+  object-fit: cover;
+  border-radius: 7px;
+  border: 1.8px solid rgba(77, 36, 39, 0.35);
+}
+
+.dm-card-titlebar {
+  padding: 4px 7px;
+  background: #efe0d2;
+  border-top: 2px solid rgba(77, 36, 39, 0.2);
+  border-bottom: 2px solid rgba(77, 36, 39, 0.2);
+  font-family: 'Fredoka', system-ui, sans-serif;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: #4d2427;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dm-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 6px;
+  background: #fffbf2;
+}
+
+.dm-card-btn {
+  appearance: none;
+  flex: 1 1 auto;
+  min-height: 34px;
+  padding: 0 6px;
+  border-radius: 8px;
+  border: 2px solid #4d2427;
+  font-family: 'Fredoka', system-ui, sans-serif;
+  font-size: 0.76rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dm-card-btn-preview {
+  flex: 0 0 auto;
+  background: #f5e6d3;
+  color: #4d2427;
+  padding: 0 8px;
+}
+
+.dm-card-btn-preview:hover {
+  background: #ffe9b8;
+}
+
+.dm-card-btn-equip {
+  background: #1a6b48;
+  color: #fffbf2;
+}
+
+.dm-card-btn-equip:hover {
+  background: #228258;
+}
+
+.dm-card-btn-buy {
+  background: #e5a638;
+  color: #4d2427;
+}
+
+.dm-card-btn-buy:hover:not(:disabled) {
+  background: #f0b548;
+}
+
+.dm-card-btn-buy:disabled {
+  background: #d8c8be;
+  color: #6b5350;
+  cursor: not-allowed;
+}
+
+.dm-card-btn-equipped {
+  background: #dfeee0;
+  color: #1a6b48;
+  border-color: #1a6b48;
+  cursor: default;
+}
+
+.dm-card-btn-remove {
+  flex: 0 0 auto;
+  background: #f9e0d9;
+  color: #8f322c;
+  padding: 0 7px;
+}
+
+/* ---- MODALS (Presets & Unsaved Changes Guard) ---- */
+.dm-modal-backdrop {
+  position: absolute;
+  inset: 0;
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(34, 16, 18, 0.58);
+  z-index: 60;
+}
+
+.dm-modal-backdrop.is-hidden {
+  display: none;
+}
+
+.dm-modal-card {
+  width: min(500px, 100%);
+  max-height: 88dvh;
+  overflow-y: auto;
+  background: #fffbf2;
+  border: 3px solid #4d2427;
+  border-radius: 18px;
+  box-shadow: 0 12px 32px rgba(24, 10, 12, 0.45);
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.dm-modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.dm-modal-title {
+  font-family: 'Fredoka', system-ui, sans-serif;
+  font-size: 1.2rem;
+  font-weight: 700;
+  color: #4d2427;
+}
+
+.dm-modal-body {
+  font-size: 0.92rem;
+  line-height: 1.45;
+  color: #5e3e3c;
+}
+
+.dm-modal-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.dm-preset-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.dm-preset-row {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 13px;
+  background: #f6eadc;
+  border: 2.5px solid #7d5952;
+}
+
+.dm-preset-row.is-active {
+  border-color: #1a6b48;
+  background: #eef6ea;
+}
+
+.dm-preset-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.dm-preset-slot-num {
+  font-family: 'Fredoka', system-ui, sans-serif;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: #7c5851;
+  white-space: nowrap;
+}
+
+.dm-preset-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 36px;
+  padding: 4px 10px;
+  border-radius: 8px;
+  border: 2px solid #7d5952;
+  background: #fffbf2;
+  color: #4d2427;
+  font-family: 'Fredoka', system-ui, sans-serif;
+  font-size: 0.92rem;
+  font-weight: 700;
+}
+
+.dm-preset-input:focus {
+  outline: none;
+  border-color: #1a6b48;
+}
+
+.dm-preset-status {
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: #1a6b48;
+  white-space: nowrap;
+}
+
+.dm-preset-buttons {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.dm-overwrite-confirm {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: #fff0cc;
+  border: 2px solid #b36b22;
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+
+/* ============================================================================
+   MOBILE-FIRST RESPONSIVE ADAPTATION (<= 768px: 360px - 430px phones & narrow tablets)
+   Keeps room clearly visible above a compact collapsible bottom sheet!
+   ============================================================================ */
+@media (max-width: 768px) {
+  .dm-topbar {
+    padding: 6px 8px;
+    gap: 6px;
+  }
+
+  .dm-top-center {
+    display: none;
+  }
+
+  .dm-btn {
+    min-height: 40px;
+    padding: 0 10px;
+    font-size: 0.82rem;
+    border-radius: 10px;
+  }
+
+  .dm-btn-reset-label {
+    display: none;
+  }
+
+  .dm-money-plaque {
+    min-height: 40px;
+    padding: 0 10px;
+    font-size: 0.9rem;
+  }
+
+  .dm-dock-wrap {
+    padding: 0 6px 6px;
+  }
+
+  .dm-shelf-shell {
+    flex-direction: column;
+    height: min(44dvh, 304px);
+    min-height: 238px;
+    border-radius: 16px;
+  }
+
+  .dm-category-rail {
+    flex: 0 0 auto;
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 8px;
+    border-right: none;
+    border-bottom: 2px solid #4d2427;
+    overflow-x: auto;
+    overflow-y: hidden;
+    touch-action: pan-x;
+  }
+
+  .dm-cat-tab {
+    width: auto;
+    min-height: 36px;
+    padding: 5px 11px;
+    font-size: 0.8rem;
+  }
+
+  .dm-cat-tab.is-active {
+    box-shadow: inset 0 -3px 0 #e5a638;
+  }
+
+  .dm-cat-count {
+    display: none;
+  }
+
+  .dm-shelf-main {
+    padding: 6px 8px 6px;
+    gap: 5px;
+    overflow: hidden;
+  }
+
+  .dm-shelf-heading {
+    font-size: 0.84rem;
+  }
+
+  .dm-card {
+    flex: 0 0 148px;
+  }
+
+  .dm-card-art {
+    min-height: 62px;
+    padding: 6px 8px 3px;
+  }
+
+  .dm-card-art img {
+    max-height: 58px;
+  }
+
+  .dm-card-art.is-swatch img {
+    height: 54px;
+  }
+
+  .dm-card-btn {
+    min-height: 36px;
+    font-size: 0.74rem;
+  }
+
+  .dm-collapsed-bar {
+    width: 100%;
+    justify-content: space-between;
+  }
+}
+
+@media (max-width: 600px) {
+  .dm-topbar {
+    padding: 6px;
+    gap: 4px;
+  }
+
+  .dm-top-left,
+  .dm-top-right {
+    gap: 4px;
+  }
+
+  /* Bottom dock already exposes Open Catalogue / Room View on phones */
+  [data-testid='dm-toggle-shelf-btn'] {
+    display: none;
+  }
+
+  .dm-btn {
+    min-height: 38px;
+    padding: 0 8px;
+    font-size: 0.74rem;
+    border-radius: 9px;
+    border-width: 2px;
+  }
+
+  .dm-money-plaque {
+    min-height: 38px;
+    padding: 0 8px;
+    font-size: 0.8rem;
+    border-radius: 9px;
+    border-width: 2px;
+  }
+}
+

@@ -74,6 +74,13 @@ export class RestaurantHud {
   private readonly moodW = 128;
   private readonly moodIconBaseX: number;
   private readonly moodIconBaseY: number;
+  private readonly hudStaticObjects: (
+    | Phaser.GameObjects.Graphics
+    | Phaser.GameObjects.Image
+    | Phaser.GameObjects.Text
+    | Phaser.GameObjects.Zone
+    | Phaser.GameObjects.Container
+  )[] = [];
 
   private targetRatio = 1;
   private displayedRatio = 1;
@@ -81,6 +88,10 @@ export class RestaurantHud {
   private isPaused = false;
   private pulseClockMs = 0;
   private lastCustomerOrderId = -1;
+  private hudVisible = true;
+  private lastBadgeTotal = 0;
+  private lastGardenUnlocked = false;
+  private lastGardenReadyCount = 0;
 
   public constructor(
     scene: Phaser.Scene,
@@ -90,6 +101,7 @@ export class RestaurantHud {
     onMyPadClick?: () => void,
     onRecipeBookClick?: () => void,
     onGardenClick?: () => void,
+    onDecorateClick?: () => void,
   ) {
     this.scene = scene;
     const ox = offsetX;
@@ -99,11 +111,13 @@ export class RestaurantHud {
     const dayW = 206;
     this.drawPlaque(scene, dayX, PLAQUE_Y, dayW, PLAQUE_HEIGHT);
 
-    scene.add
-      .image(dayX + 30, PLAQUE_Y + PLAQUE_HEIGHT / 2, ASSET_KEYS.HUD_ICON_SUN)
-      .setOrigin(0.5)
-      .setScale(0.36)
-      .setDepth(52);
+    this.hudStaticObjects.push(
+      scene.add
+        .image(dayX + 30, PLAQUE_Y + PLAQUE_HEIGHT / 2, ASSET_KEYS.HUD_ICON_SUN)
+        .setOrigin(0.5)
+        .setScale(0.36)
+        .setDepth(52),
+    );
 
     this.dayText = scene.add
       .text(dayX + 64, PLAQUE_Y + 9, '', {
@@ -157,6 +171,7 @@ export class RestaurantHud {
     const pauseX = ox + GAME_WIDTH - pauseW - 20;
     this.drawPlaque(scene, pauseX, PLAQUE_Y, pauseW, PLAQUE_HEIGHT);
     const pauseBars = scene.add.graphics().setDepth(52);
+    this.hudStaticObjects.push(pauseBars);
     pauseBars.fillStyle(0xfff9ee, 1);
     pauseBars.fillRoundedRect(pauseX + 17, PLAQUE_Y + 15, 7, 24, 3);
     pauseBars.fillRoundedRect(pauseX + 30, PLAQUE_Y + 15, 7, 24, 3);
@@ -171,6 +186,7 @@ export class RestaurantHud {
         .setDepth(55)
         .setInteractive({ useHandCursor: true });
       pauseHit.on('pointerup', () => onPauseClick());
+      this.hudStaticObjects.push(pauseHit);
     }
 
     // 3b. Adjacent Top-Right MyPad Tablet Button Plaque (with live notification badge)
@@ -178,6 +194,7 @@ export class RestaurantHud {
     const mypadX = pauseX - mypadW - 10;
     this.drawPlaque(scene, mypadX, PLAQUE_Y, mypadW, PLAQUE_HEIGHT);
     const padIcon = scene.add.graphics().setDepth(52);
+    this.hudStaticObjects.push(padIcon);
     padIcon.fillStyle(0xfff9ee, 1);
     padIcon.fillRoundedRect(mypadX + 12, PLAQUE_Y + 13, 30, 28, 6);
     padIcon.lineStyle(2, COLORS.PLUM_INK, 1);
@@ -215,6 +232,7 @@ export class RestaurantHud {
         .setDepth(55)
         .setInteractive({ useHandCursor: true });
       padHit.on('pointerup', () => onMyPadClick());
+      this.hudStaticObjects.push(padHit);
     }
 
     // 3c. Adjacent Top-Right Illustrated Open Recipe Book Plaque
@@ -222,6 +240,7 @@ export class RestaurantHud {
     const bookX = mypadX - bookW - 10;
     this.drawPlaque(scene, bookX, PLAQUE_Y, bookW, PLAQUE_HEIGHT);
     const bookIcon = scene.add.graphics().setDepth(52);
+    this.hudStaticObjects.push(bookIcon);
     // Terracotta hardcover backing
     bookIcon.fillStyle(0xb85549, 1);
     bookIcon.fillRoundedRect(bookX + 9, PLAQUE_Y + 14, 36, 26, 4);
@@ -250,6 +269,7 @@ export class RestaurantHud {
         .setDepth(55)
         .setInteractive({ useHandCursor: true });
       bookHit.on('pointerup', () => onRecipeBookClick());
+      this.hudStaticObjects.push(bookHit);
     }
 
     // 4. Top-Right Plaque: Available Money with overlapping hand-drawn cash icon
@@ -257,12 +277,14 @@ export class RestaurantHud {
     const moneyX = bookX - moneyW - 12;
     this.drawPlaque(scene, moneyX, PLAQUE_Y, moneyW, PLAQUE_HEIGHT);
 
-    scene.add
-      .image(moneyX + 18, PLAQUE_Y + PLAQUE_HEIGHT / 2 + 1, ASSET_KEYS.HUD_ICON_CASH)
-      .setOrigin(0.5)
-      .setScale(0.45)
-      .setAngle(-6)
-      .setDepth(53);
+    this.hudStaticObjects.push(
+      scene.add
+        .image(moneyX + 18, PLAQUE_Y + PLAQUE_HEIGHT / 2 + 1, ASSET_KEYS.HUD_ICON_CASH)
+        .setOrigin(0.5)
+        .setScale(0.45)
+        .setAngle(-6)
+        .setDepth(53),
+    );
 
     this.moneyText = scene.add
       .text(moneyX + 114, PLAQUE_Y + PLAQUE_HEIGHT / 2, '', {
@@ -343,7 +365,78 @@ export class RestaurantHud {
       this.gardenContainer.add(gardenHit);
     }
 
+    // 4c. Live Room Customisation Plaque (hand-drawn paint-roller motif on Counter HUD)
+    if (onDecorateClick) {
+      const decorW = 54;
+      const decorX = gardenX - decorW - 10;
+      const decorBg = scene.add.graphics().setDepth(50);
+      decorBg.fillStyle(COLORS.PLUM_INK, 0.24);
+      decorBg.fillRoundedRect(decorX, PLAQUE_Y + 4, decorW, PLAQUE_HEIGHT, PLAQUE_RADIUS);
+      decorBg.fillStyle(0xb65d3a, 0.98);
+      decorBg.fillRoundedRect(decorX, PLAQUE_Y, decorW, PLAQUE_HEIGHT, PLAQUE_RADIUS);
+      decorBg.fillStyle(0xe5a638, 0.34);
+      decorBg.fillRoundedRect(decorX + 4, PLAQUE_Y + 4, decorW - 8, 12, 6);
+      decorBg.lineStyle(3.2, COLORS.PLUM_INK, 1);
+      decorBg.strokeRoundedRect(decorX, PLAQUE_Y, decorW, PLAQUE_HEIGHT, PLAQUE_RADIUS);
+      this.hudStaticObjects.push(decorBg);
+
+      // Illustrated paint roller icon
+      const rollerG = scene.add.graphics().setDepth(52);
+      const rx = decorX + decorW / 2;
+      const ry = PLAQUE_Y + PLAQUE_HEIGHT / 2;
+      rollerG.fillStyle(0xfff9ee, 1);
+      rollerG.fillRoundedRect(rx - 14, ry - 15, 24, 11, 4);
+      rollerG.fillStyle(0xf2b53b, 1);
+      rollerG.fillRoundedRect(rx - 14, ry - 15, 24, 5, 3);
+      rollerG.lineStyle(1.8, COLORS.PLUM_INK, 1);
+      rollerG.strokeRoundedRect(rx - 14, ry - 15, 24, 11, 4);
+      // Metal frame & handle
+      rollerG.lineStyle(2.4, 0xfff9ee, 1);
+      rollerG.lineBetween(rx + 10, ry - 9, rx + 14, ry - 9);
+      rollerG.lineBetween(rx + 14, ry - 9, rx + 14, ry + 1);
+      rollerG.lineBetween(rx + 14, ry + 1, rx - 1, ry + 1);
+      rollerG.lineBetween(rx - 1, ry + 1, rx - 1, ry + 6);
+      rollerG.fillStyle(0xf2b53b, 1);
+      rollerG.fillRoundedRect(rx - 5, ry + 5, 8, 12, 3);
+      rollerG.lineStyle(1.8, COLORS.PLUM_INK, 1);
+      rollerG.strokeRoundedRect(rx - 5, ry + 5, 8, 12, 3);
+      this.hudStaticObjects.push(rollerG);
+
+      const decorHit = scene.add
+        .zone(decorX + decorW / 2, PLAQUE_Y + PLAQUE_HEIGHT / 2, decorW, PLAQUE_HEIGHT)
+        .setOrigin(0.5)
+        .setDepth(55)
+        .setInteractive({ useHandCursor: true });
+      decorHit.on('pointerup', () => {
+        if (this.hudVisible) {
+          onDecorateClick();
+        }
+      });
+      this.hudStaticObjects.push(decorHit);
+    }
+
+    this.hudStaticObjects.push(
+      this.dayText,
+      this.timeText,
+      this.happinessText,
+      this.moneyText,
+      this.moodIcon,
+      this.patienceMeterGraphics,
+    );
+
     this.syncWithState(initialState);
+  }
+
+  public setVisible(visible: boolean): void {
+    this.hudVisible = visible;
+    for (const obj of this.hudStaticObjects) {
+      obj.setVisible(visible);
+    }
+    this.mypadBadgeContainer.setVisible(visible && this.lastBadgeTotal > 0);
+    this.gardenContainer.setVisible(visible && this.lastGardenUnlocked);
+    this.gardenBadgeContainer.setVisible(
+      visible && this.lastGardenUnlocked && this.lastGardenReadyCount > 0,
+    );
   }
 
   public syncWithState(state: RestaurantState): void {
@@ -362,19 +455,24 @@ export class RestaurantHud {
       state.mypadProgress,
       state.customerRecords,
     ).total;
-    this.mypadBadgeContainer.setVisible(badgeTotal > 0);
+    this.lastBadgeTotal = badgeTotal;
+    this.mypadBadgeContainer.setVisible(this.hudVisible && badgeTotal > 0);
     if (badgeTotal > 0) {
       this.mypadBadgeText.setText(String(badgeTotal));
     }
 
     const gardenUnlocked = state.gardenProgress.unlocked;
-    this.gardenContainer.setVisible(gardenUnlocked);
+    this.lastGardenUnlocked = gardenUnlocked;
+    this.gardenContainer.setVisible(this.hudVisible && gardenUnlocked);
     if (gardenUnlocked) {
       const readyCount = getReadyHarvestCount(state.gardenProgress);
-      this.gardenBadgeContainer.setVisible(readyCount > 0);
+      this.lastGardenReadyCount = readyCount;
+      this.gardenBadgeContainer.setVisible(this.hudVisible && readyCount > 0);
       if (readyCount > 0) {
         this.gardenBadgeText.setText(String(readyCount));
       }
+    } else {
+      this.lastGardenReadyCount = 0;
     }
   }
 
@@ -571,6 +669,7 @@ export class RestaurantHud {
     height: number,
   ): void {
     const g = scene.add.graphics().setDepth(50);
+    this.hudStaticObjects.push(g);
 
     // Subtle grounded shadow
     g.fillStyle(COLORS.PLUM_INK, 0.24);
