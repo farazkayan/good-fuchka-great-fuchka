@@ -1,8 +1,4 @@
 import { roundCurrency } from '../day/economy';
-
-function toPaisa(amount: number): number {
-  return Math.round(amount * 100);
-}
 import type {
   CustomizationDraftState,
   CustomizationPurchaseResult,
@@ -10,16 +6,22 @@ import type {
   CustomizationTarget,
   ItemPresentationStatus,
   LayoutPresetSlot,
+  PlacedAnchorInstance,
   PresetApplyResult,
   RestaurantCustomizationState,
   RestaurantLayoutData,
   RestaurantSurfacesState,
+  WindowGroupLayoutState,
+  WindowTreatmentApplyMode,
 } from './customizationTypes';
 import {
   canPlaceItemOnTarget,
   isAnchorActiveInLayout,
+  isWindowBayAnchorId,
+  LEGACY_V1_ANCHOR_ID_MAP,
   RESTAURANT_ANCHORS,
   RESTAURANT_ANCHORS_BY_ID,
+  WINDOW_BAY_ANCHOR_IDS,
 } from './restaurantAnchors';
 import {
   DEFAULT_SURFACE_ITEMS,
@@ -28,13 +30,59 @@ import {
   RESTAURANT_CATALOG_BY_ID,
 } from './restaurantCatalog';
 
-export const CUSTOMIZATION_SCHEMA_VERSION = 1;
+function toPaisa(amount: number): number {
+  return Math.round(amount * 100);
+}
+
+export const CUSTOMIZATION_SCHEMA_VERSION = 2;
 
 export const DEFAULT_PRESET_NAMES: readonly [string, string, string] = [
   'Maple Row Classic',
   'Evening Bistro',
   'Seasonal Look',
 ];
+
+function buildInstancesFromAnchors(
+  anchors: Readonly<Record<string, string | null>>,
+): readonly PlacedAnchorInstance[] {
+  const instances: PlacedAnchorInstance[] = [];
+  for (const anchor of RESTAURANT_ANCHORS) {
+    const itemId = anchors[anchor.id];
+    if (itemId) {
+      instances.push({
+        instanceId: `inst_${anchor.id}`,
+        anchorId: anchor.id,
+        itemId,
+        ...(anchor.groupId ? { groupId: anchor.groupId } : {}),
+      });
+    }
+  }
+  return instances;
+}
+
+function inferWindowGroupFromAnchors(
+  anchors: Readonly<Record<string, string | null>>,
+  explicitMode?: WindowTreatmentApplyMode,
+): WindowGroupLayoutState {
+  const bayItems = WINDOW_BAY_ANCHOR_IDS.map((id) => anchors[id] ?? null);
+  const allEqual = bayItems.every((item) => item === bayItems[0]);
+  if (explicitMode === 'per_window') {
+    return {
+      mode: 'per_window',
+      linkedItemId: allEqual ? bayItems[0] ?? null : null,
+    };
+  }
+  if (allEqual) {
+    return {
+      mode: 'linked_all',
+      linkedItemId: bayItems[0] ?? null,
+    };
+  }
+  return {
+    mode: 'per_window',
+    linkedItemId: null,
+  };
+}
 
 export function createDefaultRestaurantLayout(): RestaurantLayoutData {
   const anchors: Record<string, string | null> = {};
@@ -48,15 +96,23 @@ export function createDefaultRestaurantLayout(): RestaurantLayoutData {
       counter: DEFAULT_SURFACE_ITEMS.counter,
     },
     anchors,
+    windowGroup: {
+      mode: 'linked_all',
+      linkedItemId: null,
+    },
+    instances: buildInstancesFromAnchors(anchors),
   };
 }
 
 export function cloneRestaurantLayout(
   layout: RestaurantLayoutData,
 ): RestaurantLayoutData {
+  const anchors = { ...layout.anchors };
   return {
     surfaces: { ...layout.surfaces },
-    anchors: { ...layout.anchors },
+    anchors,
+    windowGroup: { ...layout.windowGroup },
+    instances: buildInstancesFromAnchors(anchors),
   };
 }
 
@@ -93,6 +149,7 @@ export function createInitialCustomizationState(): RestaurantCustomizationState 
 function sanitizeLayoutAgainstOwned(
   rawLayout: unknown,
   ownedSet: ReadonlySet<string>,
+  sourceSchemaVersion: number = CUSTOMIZATION_SCHEMA_VERSION,
 ): { readonly layout: RestaurantLayoutData; readonly fallbackCount: number } {
   const defaults = createDefaultRestaurantLayout();
   let fallbackCount = 0;
@@ -133,9 +190,37 @@ function sanitizeLayoutAgainstOwned(
       : null;
 
   if (rawAnchors) {
+    // Detect whether this is a legacy v1 single-table layout
+    const isLegacyV1 =
+      sourceSchemaVersion < 2 &&
+      !('table_center_front' in rawAnchors) &&
+      ('dining_center_set' in rawAnchors || 'dining_right_table' in rawAnchors);
+
+    // Build normalized lookup translating v1 anchor IDs -> v2 anchor IDs without losing custom placements
+    const translated: Record<string, unknown> = {};
+    for (const [key, val] of Object.entries(rawAnchors)) {
+      const mappedKey = LEGACY_V1_ANCHOR_ID_MAP[key] ?? key;
+      if (isLegacyV1) {
+        // In v1 saves, right table & center chairs were empty `null` by default because the
+        // old compound set hid them; upgrade empty legacy slots to our furnished v2 defaults
+        // while preserving any explicitly placed custom items!
+        if (
+          val === null &&
+          (mappedKey === 'table_right_bay' ||
+            mappedKey === 'chair_center_front_l' ||
+            mappedKey === 'chair_center_front_r' ||
+            mappedKey === 'chair_right_bay_l' ||
+            mappedKey === 'chair_right_bay_r')
+        ) {
+          continue;
+        }
+      }
+      translated[mappedKey] = val;
+    }
+
     for (const anchor of RESTAURANT_ANCHORS) {
-      if (!(anchor.id in rawAnchors)) continue;
-      const val = rawAnchors[anchor.id];
+      if (!(anchor.id in translated)) continue;
+      const val = translated[anchor.id];
       if (val === null) {
         anchors[anchor.id] = null;
         continue;
@@ -161,14 +246,47 @@ function sanitizeLayoutAgainstOwned(
     }
   }
 
+  // Resolve windowGroup cleanly (supports linked_all default + per_window override)
+  const rawWg = candidate.windowGroup as Partial<WindowGroupLayoutState> | undefined;
+  let windowGroup: WindowGroupLayoutState;
+  if (rawWg && rawWg.mode === 'linked_all') {
+    const rawLinked = rawWg.linkedItemId ?? null;
+    let validLinked: string | null = null;
+    if (typeof rawLinked === 'string') {
+      const def = RESTAURANT_CATALOG_BY_ID[rawLinked];
+      if (def && ownedSet.has(rawLinked) && def.compatibleCategories.includes('windows')) {
+        validLinked = rawLinked;
+      } else {
+        fallbackCount += 1;
+      }
+    }
+    for (const bayId of WINDOW_BAY_ANCHOR_IDS) {
+      anchors[bayId] = validLinked;
+    }
+    windowGroup = {
+      mode: 'linked_all',
+      linkedItemId: validLinked,
+    };
+  } else {
+    windowGroup = inferWindowGroupFromAnchors(
+      anchors,
+      rawWg?.mode === 'per_window' ? 'per_window' : undefined,
+    );
+  }
+
   return {
-    layout: { surfaces, anchors },
+    layout: {
+      surfaces,
+      anchors,
+      windowGroup,
+      instances: buildInstancesFromAnchors(anchors),
+    },
     fallbackCount,
   };
 }
 
 /**
- * Safely sanitizes & migrates persisted restaurant customization state.
+ * Safely sanitizes & migrates persisted restaurant customization state (v1 -> v2).
  * Idempotent: running twice produces identical output. Unknown/missing IDs
  * gracefully fall back to valid defaults without losing ownership or currency.
  */
@@ -181,6 +299,11 @@ export function sanitizeCustomizationState(
   }
 
   const parsed = raw as Partial<RestaurantCustomizationState>;
+  const sourceVersion =
+    typeof parsed.schemaVersion === 'number' && Number.isFinite(parsed.schemaVersion)
+      ? parsed.schemaVersion
+      : 1;
+
   const ownedSet = new Set<string>(getDefaultOwnedCustomizationIds());
   if (Array.isArray(parsed.ownedItemIds)) {
     for (const id of parsed.ownedItemIds) {
@@ -193,6 +316,7 @@ export function sanitizeCustomizationState(
   const sanitizedSaved = sanitizeLayoutAgainstOwned(
     parsed.savedLayout,
     ownedSet,
+    sourceVersion,
   ).layout;
 
   const rawPresets = Array.isArray(parsed.presets) ? parsed.presets : [];
@@ -210,7 +334,7 @@ export function sanitizeCustomizationState(
       rawSlot?.layout !== undefined &&
       typeof rawSlot.layout === 'object';
     const layout = hasLayout
-      ? sanitizeLayoutAgainstOwned(rawSlot!.layout, ownedSet).layout
+      ? sanitizeLayoutAgainstOwned(rawSlot!.layout, ownedSet, sourceVersion).layout
       : slotIndex === 0 && !rawSlot
         ? cloneRestaurantLayout(sanitizedSaved)
         : null;
@@ -261,6 +385,12 @@ export function areLayoutsEqual(
   ) {
     return false;
   }
+  if (
+    a.windowGroup.mode !== b.windowGroup.mode ||
+    a.windowGroup.linkedItemId !== b.windowGroup.linkedItemId
+  ) {
+    return false;
+  }
   for (const anchor of RESTAURANT_ANCHORS) {
     if ((a.anchors[anchor.id] ?? null) !== (b.anchors[anchor.id] ?? null)) {
       return false;
@@ -292,19 +422,39 @@ export function resolveRenderedLayout(
   }
   if (target.kind === 'surface') {
     return {
+      ...draft.layout,
       surfaces: {
         ...draft.layout.surfaces,
         [target.surface]: itemId,
       },
-      anchors: draft.layout.anchors,
     };
   }
+  if (target.kind === 'window_group') {
+    const nextAnchors: Record<string, string | null> = { ...draft.layout.anchors };
+    for (const bayId of WINDOW_BAY_ANCHOR_IDS) {
+      nextAnchors[bayId] = itemId;
+    }
+    return {
+      surfaces: draft.layout.surfaces,
+      anchors: nextAnchors,
+      windowGroup: {
+        mode: 'linked_all',
+        linkedItemId: itemId,
+      },
+      instances: buildInstancesFromAnchors(nextAnchors),
+    };
+  }
+  const nextAnchors: Record<string, string | null> = {
+    ...draft.layout.anchors,
+    [target.anchorId]: itemId,
+  };
   return {
     surfaces: draft.layout.surfaces,
-    anchors: {
-      ...draft.layout.anchors,
-      [target.anchorId]: itemId,
-    },
+    anchors: nextAnchors,
+    windowGroup: isWindowBayAnchorId(target.anchorId)
+      ? inferWindowGroupFromAnchors(nextAnchors, 'per_window')
+      : draft.layout.windowGroup,
+    instances: buildInstancesFromAnchors(nextAnchors),
   };
 }
 
@@ -314,6 +464,13 @@ export function getEquippedItemForTarget(
 ): string | null {
   if (target.kind === 'surface') {
     return layout.surfaces[target.surface];
+  }
+  if (target.kind === 'window_group') {
+    const first = layout.anchors[WINDOW_BAY_ANCHOR_IDS[0]] ?? null;
+    const allMatch = WINDOW_BAY_ANCHOR_IDS.every(
+      (id) => (layout.anchors[id] ?? null) === first,
+    );
+    return allMatch ? first : null;
   }
   return layout.anchors[target.anchorId] ?? null;
 }
@@ -351,6 +508,7 @@ export function targetsMatch(
 ): boolean {
   if (!a || !b) return false;
   if (a.kind !== b.kind) return false;
+  if (a.kind === 'window_group' && b.kind === 'window_group') return true;
   if (a.kind === 'surface' && b.kind === 'surface') {
     return a.surface === b.surface;
   }
@@ -358,6 +516,52 @@ export function targetsMatch(
     return a.anchorId === b.anchorId;
   }
   return false;
+}
+
+export function setWindowGroupModeInDraft(
+  draft: CustomizationDraftState,
+  mode: WindowTreatmentApplyMode,
+): CustomizationDraftState {
+  if (mode === 'linked_all') {
+    // Sync all 3 bays to the first occupied bay (or null if none) when re-linking
+    const preferredItem =
+      draft.layout.windowGroup.linkedItemId ??
+      draft.layout.anchors.window_bay_center ??
+      draft.layout.anchors.window_bay_left ??
+      draft.layout.anchors.window_bay_right ??
+      null;
+    const nextAnchors: Record<string, string | null> = { ...draft.layout.anchors };
+    for (const bayId of WINDOW_BAY_ANCHOR_IDS) {
+      nextAnchors[bayId] = preferredItem;
+    }
+    return {
+      ...draft,
+      preview: null,
+      layout: {
+        surfaces: { ...draft.layout.surfaces },
+        anchors: nextAnchors,
+        windowGroup: {
+          mode: 'linked_all',
+          linkedItemId: preferredItem,
+        },
+        instances: buildInstancesFromAnchors(nextAnchors),
+      },
+    };
+  }
+
+  return {
+    ...draft,
+    preview: null,
+    layout: {
+      surfaces: { ...draft.layout.surfaces },
+      anchors: { ...draft.layout.anchors },
+      windowGroup: {
+        mode: 'per_window',
+        linkedItemId: null,
+      },
+      instances: buildInstancesFromAnchors(draft.layout.anchors),
+    },
+  };
 }
 
 export function applyPreviewToDraft(
@@ -386,6 +590,7 @@ export function clearPreviewFromDraft(
 
 /**
  * Equips an already-owned item onto the selected target inside the unsaved draft.
+ * Supports surfaces, individual anchors, and the linked 3-window group.
  * Clears any active preview. Never modifies savedLayout or currency.
  */
 export function equipItemInDraft(
@@ -401,26 +606,56 @@ export function equipItemInDraft(
     return draft;
   }
   if (target.kind === 'surface') {
+    const anchors = { ...draft.layout.anchors };
     return {
       layout: {
         surfaces: {
           ...draft.layout.surfaces,
           [target.surface]: itemId,
         },
-        anchors: { ...draft.layout.anchors },
+        anchors,
+        windowGroup: { ...draft.layout.windowGroup },
+        instances: buildInstancesFromAnchors(anchors),
       },
       preview: null,
       activePresetSlot: draft.activePresetSlot,
     };
   }
 
+  if (target.kind === 'window_group') {
+    const nextAnchors: Record<string, string | null> = { ...draft.layout.anchors };
+    for (const bayId of WINDOW_BAY_ANCHOR_IDS) {
+      nextAnchors[bayId] = itemId;
+    }
+    return {
+      layout: {
+        surfaces: { ...draft.layout.surfaces },
+        anchors: nextAnchors,
+        windowGroup: {
+          mode: 'linked_all',
+          linkedItemId: itemId,
+        },
+        instances: buildInstancesFromAnchors(nextAnchors),
+      },
+      preview: null,
+      activePresetSlot: draft.activePresetSlot,
+    };
+  }
+
+  const nextAnchors: Record<string, string | null> = {
+    ...draft.layout.anchors,
+    [target.anchorId]: itemId,
+  };
+  const nextWindowGroup = isWindowBayAnchorId(target.anchorId)
+    ? inferWindowGroupFromAnchors(nextAnchors, 'per_window')
+    : { ...draft.layout.windowGroup };
+
   return {
     layout: {
       surfaces: { ...draft.layout.surfaces },
-      anchors: {
-        ...draft.layout.anchors,
-        [target.anchorId]: itemId,
-      },
+      anchors: nextAnchors,
+      windowGroup: nextWindowGroup,
+      instances: buildInstancesFromAnchors(nextAnchors),
     },
     preview: null,
     activePresetSlot: draft.activePresetSlot,
@@ -428,21 +663,43 @@ export function equipItemInDraft(
 }
 
 /**
- * Unequips an anchor (setting it to empty `null`), or resets a global surface
- * to its default material finish.
+ * Unequips an anchor (or all 3 linked windows), or resets a global surface to its default.
  */
 export function unequipTargetInDraft(
   draft: CustomizationDraftState,
   target: CustomizationTarget,
 ): CustomizationDraftState {
   if (target.kind === 'surface') {
+    const anchors = { ...draft.layout.anchors };
     return {
       layout: {
         surfaces: {
           ...draft.layout.surfaces,
           [target.surface]: DEFAULT_SURFACE_ITEMS[target.surface],
         },
-        anchors: { ...draft.layout.anchors },
+        anchors,
+        windowGroup: { ...draft.layout.windowGroup },
+        instances: buildInstancesFromAnchors(anchors),
+      },
+      preview: null,
+      activePresetSlot: draft.activePresetSlot,
+    };
+  }
+
+  if (target.kind === 'window_group') {
+    const nextAnchors: Record<string, string | null> = { ...draft.layout.anchors };
+    for (const bayId of WINDOW_BAY_ANCHOR_IDS) {
+      nextAnchors[bayId] = null;
+    }
+    return {
+      layout: {
+        surfaces: { ...draft.layout.surfaces },
+        anchors: nextAnchors,
+        windowGroup: {
+          mode: 'linked_all',
+          linkedItemId: null,
+        },
+        instances: buildInstancesFromAnchors(nextAnchors),
       },
       preview: null,
       activePresetSlot: draft.activePresetSlot,
@@ -458,11 +715,17 @@ export function unequipTargetInDraft(
     [target.anchorId]: null,
   };
 
-  // Clear preview if it belonged to this target or any child anchor hidden by removing a table
+  const nextWindowGroup = isWindowBayAnchorId(target.anchorId)
+    ? inferWindowGroupFromAnchors(nextAnchors, 'per_window')
+    : { ...draft.layout.windowGroup };
+
   const nextLayout: RestaurantLayoutData = {
     surfaces: { ...draft.layout.surfaces },
     anchors: nextAnchors,
+    windowGroup: nextWindowGroup,
+    instances: buildInstancesFromAnchors(nextAnchors),
   };
+
   let nextPreview = draft.preview;
   if (nextPreview && targetsMatch(nextPreview.target, target)) {
     nextPreview = null;
@@ -493,10 +756,12 @@ export function resetDraftToDefaults(
 
 /**
  * Atomic Buy & Equip transaction using existing Taka currency.
+ * - Purchasing a window treatment while targeting `window_group` charges ONCE
+ *   and applies cleanly across all 3 storefront window bays!
  * - Deducts currency exactly once using integer paisa arithmetic.
  * - Guards against duplicate purchase (already_owned) and insufficient funds.
  * - Persists permanent ownership in `customization.ownedItemIds` immediately,
- *   while equipping into `draft` (so discarding layout edits preserves ownership!).
+ *   while equipping into `draft` (so discarding layout edits preserves ownership).
  */
 export function purchaseAndEquipCustomizationItem(
   money: number,
@@ -565,19 +830,19 @@ export function purchaseAndEquipCustomizationItem(
   };
   const nextDraft = equipItemInDraft(nextCustomization, draft, target, itemId);
 
+  const scopeSuffix =
+    target.kind === 'window_group' ? ' across all 3 windows!' : '!';
+
   return {
     ok: true,
     money: nextMoney,
     spent: item.price,
     customization: nextCustomization,
     draft: nextDraft,
-    message: `Purchased & equipped ${item.displayName}!`,
+    message: `Purchased & equipped ${item.displayName}${scopeSuffix}`,
   };
 }
 
-/**
- * Commits the draft's equipped layout to permanent `savedLayout` and clears any temporary preview.
- */
 export function commitDraftToSavedLayout(
   customization: RestaurantCustomizationState,
   draft: CustomizationDraftState,
@@ -601,10 +866,6 @@ export function commitDraftToSavedLayout(
   };
 }
 
-/**
- * Saves/overwrites one of the 3 named layout preset slots with the current draft layout.
- * Stores ONLY layout & slot metadata (ownership and currency remain shared globally).
- */
 export function saveDraftToPresetSlot(
   customization: RestaurantCustomizationState,
   draft: CustomizationDraftState,
@@ -659,10 +920,6 @@ export function renamePresetSlot(
   };
 }
 
-/**
- * Applies a saved layout preset slot into the current draft using ONLY owned items.
- * Never spends currency. Safely falls back to valid defaults if any item is missing/unowned.
- */
 export function applyPresetSlotToDraft(
   customization: RestaurantCustomizationState,
   draft: CustomizationDraftState,
@@ -682,6 +939,7 @@ export function applyPresetSlotToDraft(
   const { layout, fallbackCount } = sanitizeLayoutAgainstOwned(
     slot.layout,
     ownedSet,
+    customization.schemaVersion,
   );
 
   const nextDraft: CustomizationDraftState = {

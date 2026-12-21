@@ -386,6 +386,15 @@ export class RestaurantScene extends Phaser.Scene {
           );
           this.syncViewsAndDom();
         },
+        onLayoutMetricsChanged: () => {
+          const syncScale = (): void => {
+            if (!this.sys || !this.sys.isActive()) return;
+            this.scale.getParentBounds();
+            this.scale.refresh();
+          };
+          syncScale();
+          requestAnimationFrame(syncScale);
+        },
         onExitDecorationMode: () => this.handleExitDecorationMode(),
       },
     );

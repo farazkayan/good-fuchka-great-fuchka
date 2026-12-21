@@ -85,7 +85,7 @@ import {
 } from './userSettings';
 
 export const SAVE_STORAGE_KEY = 'gfgf_restaurant_save_v1';
-export const SAVE_SCHEMA_VERSION = 5;
+export const SAVE_SCHEMA_VERSION = 6;
 
 export type SavedSettings = UserSettings;
 

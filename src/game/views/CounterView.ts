@@ -58,7 +58,7 @@ export interface CounterViewCallbacks {
 }
 
 const PLATE_REST_X = 574;
-const PLATE_REST_Y = 576;
+const PLATE_REST_Y = 604;
 const PLATE_REST_SCALE = 0.42;
 const PLATE_LIFT_SCALE = 0.5;
 const PLATE_REST_DEPTH = 35;

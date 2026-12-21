@@ -5,6 +5,7 @@ import type {
   CustomizationItemDef,
   CustomizationSurfaceType,
   RestaurantLayoutData,
+  RuntimeCropPart,
 } from './customizationTypes';
 import type { ExteriorBackdropSelection } from './exteriorResolver';
 import {
@@ -20,22 +21,38 @@ const MAX_SPRITE_CACHE_DIM = 512;
 const MATERIAL_SAMPLE_SIZE = 512;
 
 /**
- * Cropped foreground counter slab bounds inside native 2720x1530 `counter_slab_oak_default.png`
- * matching our derived 1280x218 `counter_finish_mask.png` exactly.
+ * Full-width continuous central oak plank crop inside native 2720x1530
+ * `counter_slab_oak_default.png`, matching our derived 1280x104
+ * `counter_finish_mask.png` pixel-for-pixel (zero side corner gaps).
  */
 export const COUNTER_CROP_NATIVE = {
-  sx: 0,
-  sy: 536,
-  sw: 2720,
-  sh: 463,
+  sx: 460,
+  sy: 556,
+  sw: 1800,
+  sh: 420,
   dw: 1280,
-  dh: 218,
+  dh: 104,
+} as const;
+
+/**
+ * Hand-painted recessed wood wainscoting panel inside `interior_shell_master.png`
+ * (native 2720x1530) used to compose the cohesive watercolor-illustrated wood
+ * cabinet front face directly beneath the full-width counter slab.
+ */
+export const COUNTER_CABINET_PANEL_NATIVE = {
+  sx: 1286,
+  sy: 1122,
+  sw: 516,
+  sh: 100,
+  dw: 1280,
+  dh: 68,
 } as const;
 
 export const STRUCTURAL_TEXTURE_KEYS = {
   SHELL: 'rc_struct_interior_shell',
   GLASS_SHEEN: 'rc_struct_window_glass_sheen',
   COUNTER_SLAB_DEFAULT: 'rc_struct_counter_slab_oak',
+  COUNTER_CABINET_BASE: 'rc_struct_counter_cabinet_oak',
 } as const;
 
 export const MASK_TEXTURE_KEYS: Readonly<Record<CustomizationSurfaceType, string>> = {
@@ -48,6 +65,9 @@ export function getItemTextureKey(item: CustomizationItemDef): string {
   if (item.id === 'counter_slab_oak_default') {
     return STRUCTURAL_TEXTURE_KEYS.COUNTER_SLAB_DEFAULT;
   }
+  if (item.runtimeCropPart) {
+    return `rc_crop_${item.runtimeCropPart}_${item.id}`;
+  }
   if (item.atlasCell) {
     return `rc_atlas_item_${item.id}`;
   }
@@ -59,12 +79,10 @@ export function getItemTextureKey(item: CustomizationItemDef): string {
 
 /**
  * Lazy on-demand image & Phaser texture loader for Task 017 restaurant customisation.
- * - Never loads the entire 128 MB master collection at startup.
- * - Deduplicates in-flight fetches & Phaser textures per URL/key.
- * - Auto-trims transparent padding on individual sprites & atlas cells (respecting
- *   `safeTopPadPx` for top-edge hanging cords) so furniture/plants ground cleanly
- *   and GPU memory stays lean.
- * - Fails gracefully per optional asset so one missing file never breaks the shop.
+ * - Never loads the entire master collection at startup.
+ * - Derives edge-to-edge oak counter worktop, watercolor-illustrated cabinet front
+ *   panelling, and 2D-connected-component isolated default bistro table/chair sprites
+ *   purely at runtime without modifying any original master asset.
  */
 export class RestaurantAssetLoader {
   private readonly scene: Phaser.Scene;
@@ -72,6 +90,8 @@ export class RestaurantAssetLoader {
   private readonly inflightImages = new Map<string, Promise<HTMLImageElement | null>>();
   private readonly failedUrls = new Set<string>();
   private readonly readyTextureKeys = new Set<string>();
+  private counterCabinetBaseCanvas: HTMLCanvasElement | null = null;
+  private readonly runtimeCropCanvasCache = new Map<string, HTMLCanvasElement>();
 
   public constructor(scene: Phaser.Scene) {
     this.scene = scene;
@@ -83,6 +103,10 @@ export class RestaurantAssetLoader {
 
   public getRawImage(url: string): HTMLImageElement | null {
     return this.rawImages.get(url) ?? null;
+  }
+
+  public getCounterCabinetBaseCanvas(): HTMLCanvasElement | null {
+    return this.counterCabinetBaseCanvas;
   }
 
   public loadHtmlImage(url: string): Promise<HTMLImageElement | null> {
@@ -120,8 +144,8 @@ export class RestaurantAssetLoader {
   }
 
   /**
-   * Loads core architectural shell, glass sheen, cropped default oak counter,
-   * and surface masks needed to compose the Maple Row restaurant.
+   * Loads core architectural shell, glass sheen, full-width oak counter,
+   * watercolor-illustrated cabinet front panelling, and surface masks.
    */
   public async ensureStructuralAssets(): Promise<void> {
     const [shellImg, glassImg, counterImg] = await Promise.all([
@@ -140,6 +164,7 @@ export class RestaurantAssetLoader {
         1280,
         720,
       );
+      this.ensureCounterCabinetBaseTexture(shellImg);
     }
     if (glassImg) {
       this.registerScaledCanvasTexture(
@@ -177,9 +202,6 @@ export class RestaurantAssetLoader {
     return exterior.textureKey;
   }
 
-  /**
-   * Ensures all textures required to render a layout (surfaces + equipped anchors) are ready.
-   */
   public async ensureLayoutAssets(layout: RestaurantLayoutData): Promise<void> {
     const itemIds = new Set<string>([
       layout.surfaces.wall,
@@ -192,14 +214,10 @@ export class RestaurantAssetLoader {
     await Promise.all(Array.from(itemIds).map((id) => this.ensureItemLoaded(id)));
   }
 
-  /**
-   * Lazy-loads textures for a category when the player opens it in the decoration catalogue.
-   */
   public async preloadCategory(
     category: CustomizationCategoryId,
   ): Promise<void> {
     const items = getCatalogItemsForCategory(category);
-    // Deduplicate underlying URLs (especially important for 16-item atlases!)
     const uniqueUrls = new Set<string>();
     for (const item of items) {
       uniqueUrls.add(item.publicUrl);
@@ -207,9 +225,6 @@ export class RestaurantAssetLoader {
     await Promise.all(Array.from(uniqueUrls).map((url) => this.loadHtmlImage(url)));
   }
 
-  /**
-   * Loads and registers the Phaser texture (or material image) for a single catalogue item.
-   */
   public async ensureItemLoaded(itemId: string): Promise<string | null> {
     const item = getCatalogItemById(itemId);
     if (!item) return null;
@@ -230,7 +245,6 @@ export class RestaurantAssetLoader {
     }
 
     if (item.surfaceType) {
-      // Material textures are consumed directly by SurfaceCompositor at 512x512
       this.registerScaledCanvasTexture(
         key,
         img,
@@ -240,8 +254,19 @@ export class RestaurantAssetLoader {
       return key;
     }
 
+    if (item.runtimeCropPart) {
+      const partCanvas = this.extractBistroComponentCanvas(
+        img,
+        item.runtimeCropPart,
+      );
+      if (partCanvas && this.scene.sys && !this.scene.textures.exists(key)) {
+        this.scene.textures.addCanvas(key, partCanvas);
+      }
+      this.readyTextureKeys.add(key);
+      return key;
+    }
+
     if (item.atlasCell) {
-      // Extract all cells from this atlas once so browsing atlas items is instantaneous
       this.extractAtlasCellTexture(key, img, item.atlasCell);
       return key;
     }
@@ -251,17 +276,28 @@ export class RestaurantAssetLoader {
   }
 
   /**
-   * Generates a lightweight data-URL thumbnail for an atlas cell so the DOM catalogue
-   * card displays exact crisp artwork without clipping hanging cords or leaking neighboring cells.
+   * Generates a crisp data-URL thumbnail for atlas cells OR runtime-cropped items
+   * (such as the isolated default oak table & isolated default oak chair).
    */
-  public async getAtlasCellThumbnailDataUrl(itemId: string): Promise<string | null> {
+  public async getItemThumbnailDataUrl(itemId: string): Promise<string | null> {
     const item = getCatalogItemById(itemId);
-    if (!item?.atlasCell) return null;
-    const img = await this.loadHtmlImage(item.atlasCell.atlasUrl);
-    if (!img) return null;
+    if (!item) return null;
+    if (item.atlasCell) {
+      const img = await this.loadHtmlImage(item.atlasCell.atlasUrl);
+      if (!img) return null;
+      return this.buildAtlasCellCanvas(img, item.atlasCell).toDataURL('image/png');
+    }
+    if (item.runtimeCropPart) {
+      const img = await this.loadHtmlImage(item.publicUrl);
+      if (!img) return null;
+      const part = this.extractBistroComponentCanvas(img, item.runtimeCropPart);
+      return part ? part.toDataURL('image/png') : null;
+    }
+    return null;
+  }
 
-    const canvas = this.buildAtlasCellCanvas(img, item.atlasCell);
-    return canvas.toDataURL('image/png');
+  public getAtlasCellThumbnailDataUrl(itemId: string): Promise<string | null> {
+    return this.getItemThumbnailDataUrl(itemId);
   }
 
   public getStructuralShellImage(): HTMLImageElement | null {
@@ -293,6 +329,229 @@ export class RestaurantAssetLoader {
         }
       }
     }
+  }
+
+  /**
+   * Composes a cohesive 1280x68 hand-painted watercolor wood cabinet front face
+   * directly from `interior_shell_master.png`'s own recessed oak wainscoting panels,
+   * tiled cleanly into 4 proportional bays with a soft under-counter overhang shadow.
+   */
+  private ensureCounterCabinetBaseTexture(shellImg: HTMLImageElement): void {
+    if (
+      this.counterCabinetBaseCanvas &&
+      this.hasTexture(STRUCTURAL_TEXTURE_KEYS.COUNTER_CABINET_BASE)
+    ) {
+      return;
+    }
+
+    const { sx, sy, sw, sh, dw, dh } = COUNTER_CABINET_PANEL_NATIVE;
+    const canvas = document.createElement('canvas');
+    canvas.width = dw;
+    canvas.height = dh;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    if (!ctx) return;
+
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+
+    // Tile 4 matched recessed wainscoting panels edge-to-edge across 1280px (320px per bay),
+    // alternating subtle horizontal flips so wood grain & watercolor washes look genuinely hand-painted.
+    const bayCount = 4;
+    const bayW = dw / bayCount;
+    for (let i = 0; i < bayCount; i++) {
+      ctx.save();
+      const bx = i * bayW;
+      if (i % 2 === 1) {
+        ctx.translate(bx + bayW, 0);
+        ctx.scale(-1, 1);
+        ctx.drawImage(shellImg, sx, sy, sw, sh, 0, 0, bayW + 1, dh);
+      } else {
+        ctx.drawImage(shellImg, sx, sy, sw, sh, bx, 0, bayW + 1, dh);
+      }
+      ctx.restore();
+    }
+
+    // Soft cast shadow directly beneath the counter slab lip for natural depth
+    const underShadow = ctx.createLinearGradient(0, 0, 0, 18);
+    underShadow.addColorStop(0, 'rgba(42, 22, 16, 0.56)');
+    underShadow.addColorStop(0.55, 'rgba(42, 22, 16, 0.18)');
+    underShadow.addColorStop(1, 'rgba(42, 22, 16, 0)');
+    ctx.fillStyle = underShadow;
+    ctx.fillRect(0, 0, dw, 18);
+
+    // Subtle painterly vertical cabinet joinery dividers between the 4 bays
+    for (let i = 1; i < bayCount; i++) {
+      const seamX = Math.round(i * bayW);
+      ctx.fillStyle = 'rgba(54, 29, 20, 0.36)';
+      ctx.fillRect(seamX - 1, 0, 3, dh);
+      ctx.fillStyle = 'rgba(235, 196, 148, 0.16)';
+      ctx.fillRect(seamX + 2, 4, 2, dh - 8);
+    }
+
+    this.counterCabinetBaseCanvas = canvas;
+    if (
+      this.scene.sys &&
+      !this.scene.textures.exists(STRUCTURAL_TEXTURE_KEYS.COUNTER_CABINET_BASE)
+    ) {
+      this.scene.textures.addCanvas(
+        STRUCTURAL_TEXTURE_KEYS.COUNTER_CABINET_BASE,
+        canvas,
+      );
+    }
+    this.readyTextureKeys.add(STRUCTURAL_TEXTURE_KEYS.COUNTER_CABINET_BASE);
+  }
+
+  /**
+   * Non-destructive 2D connected-component extraction on `furniture_bistro_default.png`.
+   * Separates the 3 cleanly disconnected pixel islands (Left Chair, Center Round Table,
+   * Right Chair) with zero stray leg pixels even though their X spans overlap slightly.
+   */
+  private extractBistroComponentCanvas(
+    img: HTMLImageElement,
+    part: RuntimeCropPart,
+  ): HTMLCanvasElement | null {
+    const cached = this.runtimeCropCanvasCache.get(part);
+    if (cached) return cached;
+
+    const size = 512;
+    const temp = document.createElement('canvas');
+    temp.width = size;
+    temp.height = size;
+    const tctx = temp.getContext('2d', { willReadFrequently: true });
+    if (!tctx) return null;
+    tctx.imageSmoothingEnabled = true;
+    tctx.imageSmoothingQuality = 'high';
+    tctx.drawImage(img, 0, 0, size, size);
+
+    const imgData = tctx.getImageData(0, 0, size, size);
+    const data = imgData.data;
+
+    const labels = new Int32Array(size * size);
+    const queue = new Int32Array(size * size);
+    interface CompInfo {
+      readonly id: number;
+      readonly area: number;
+      readonly cx: number;
+      readonly minX: number;
+      readonly maxX: number;
+      readonly minY: number;
+      readonly maxY: number;
+    }
+    const components: CompInfo[] = [];
+    let nextLabel = 0;
+
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        const start = y * size + x;
+        if (labels[start] !== 0 || data[start * 4 + 3]! <= 24) continue;
+
+        nextLabel += 1;
+        let head = 0;
+        let tail = 0;
+        queue[tail++] = start;
+        labels[start] = nextLabel;
+
+        let sumX = 0;
+        let minX = x;
+        let maxX = x;
+        let minY = y;
+        let maxY = y;
+
+        while (head < tail) {
+          const idx = queue[head++]!;
+          const px = idx % size;
+          const py = (idx - px) / size;
+          sumX += px;
+          if (px < minX) minX = px;
+          if (px > maxX) maxX = px;
+          if (py < minY) minY = py;
+          if (py > maxY) maxY = py;
+
+          if (px > 0 && labels[idx - 1] === 0 && data[(idx - 1) * 4 + 3]! > 24) {
+            labels[idx - 1] = nextLabel;
+            queue[tail++] = idx - 1;
+          }
+          if (px < size - 1 && labels[idx + 1] === 0 && data[(idx + 1) * 4 + 3]! > 24) {
+            labels[idx + 1] = nextLabel;
+            queue[tail++] = idx + 1;
+          }
+          if (py > 0 && labels[idx - size] === 0 && data[(idx - size) * 4 + 3]! > 24) {
+            labels[idx - size] = nextLabel;
+            queue[tail++] = idx - size;
+          }
+          if (py < size - 1 && labels[idx + size] === 0 && data[(idx + size) * 4 + 3]! > 24) {
+            labels[idx + size] = nextLabel;
+            queue[tail++] = idx + size;
+          }
+        }
+
+        if (tail > 4000) {
+          components.push({
+            id: nextLabel,
+            area: tail,
+            cx: sumX / tail,
+            minX,
+            maxX,
+            minY,
+            maxY,
+          });
+        }
+      }
+    }
+
+    // Sort top 3 major islands left-to-right: [0]=Left Chair, [1]=Center Round Table, [2]=Right Chair
+    components.sort((a, b) => b.area - a.area);
+    const topThree = components.slice(0, 3).sort((a, b) => a.cx - b.cx);
+    if (topThree.length < 3) {
+      return temp;
+    }
+
+    const buildCompCanvas = (comp: CompInfo): HTMLCanvasElement => {
+      const pad = 4;
+      const cw = comp.maxX - comp.minX + 1 + pad * 2;
+      const ch = comp.maxY - comp.minY + 1 + pad * 2;
+      const out = document.createElement('canvas');
+      out.width = cw;
+      out.height = ch;
+      const octx = out.getContext('2d');
+      if (!octx) return out;
+      const outImg = octx.createImageData(cw, ch);
+      const od = outImg.data;
+
+      for (let py = comp.minY; py <= comp.maxY; py++) {
+        for (let px = comp.minX; px <= comp.maxX; px++) {
+          const sIdx = py * size + px;
+          // Copy pixels of this component plus soft 1px anti-aliased fringe (alpha <= 24) adjacent to it
+          const isMember =
+            labels[sIdx] === comp.id ||
+            (data[sIdx * 4 + 3]! > 0 &&
+              data[sIdx * 4 + 3]! <= 24 &&
+              ((px > 0 && labels[sIdx - 1] === comp.id) ||
+                (px < size - 1 && labels[sIdx + 1] === comp.id) ||
+                (py > 0 && labels[sIdx - size] === comp.id) ||
+                (py < size - 1 && labels[sIdx + size] === comp.id)));
+          if (!isMember) continue;
+
+          const dx = px - comp.minX + pad;
+          const dy = py - comp.minY + pad;
+          const di = (dy * cw + dx) * 4;
+          const si = sIdx * 4;
+          od[di] = data[si]!;
+          od[di + 1] = data[si + 1]!;
+          od[di + 2] = data[si + 2]!;
+          od[di + 3] = data[si + 3]!;
+        }
+      }
+      octx.putImageData(outImg, 0, 0);
+      return out;
+    };
+
+    const chairCanvas = buildCompCanvas(topThree[0]!);
+    const tableCanvas = buildCompCanvas(topThree[1]!);
+    this.runtimeCropCanvasCache.set('bistro_chair', chairCanvas);
+    this.runtimeCropCanvasCache.set('bistro_table', tableCanvas);
+
+    return part === 'bistro_chair' ? chairCanvas : tableCanvas;
   }
 
   private registerScaledCanvasTexture(
@@ -352,7 +611,6 @@ export class RestaurantAssetLoader {
       this.readyTextureKeys.add(key);
       return;
     }
-    // Downscale first to inspect alpha bounding box quickly (~1ms)
     const scale = Math.min(1, maxDim / Math.max(img.naturalWidth, img.naturalHeight));
     const sw = Math.max(1, Math.round(img.naturalWidth * scale));
     const sh = Math.max(1, Math.round(img.naturalHeight * scale));
@@ -409,7 +667,6 @@ export class RestaurantAssetLoader {
     img: HTMLImageElement,
     cell: AtlasCellCrop,
   ): HTMLCanvasElement {
-    // Respect manifest localBounds + safeTopPadPx so top-border hanging cords never clip
     const extraTop = cell.safeTopPadPx;
     const sx = Math.max(0, cell.x + Math.max(0, cell.localBounds.x - 2));
     const sy = Math.max(

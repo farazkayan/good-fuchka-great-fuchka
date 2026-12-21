@@ -13,42 +13,76 @@ import { getCatalogItemById } from './restaurantCatalog';
 /**
  * Exact measured vertical framing transform for `interior_shell_master.png`
  * (native 2720x1530 -> logical 1280x720 at exact 16:9 scale 0.470588235).
- * Shifting the room shell upward by SHELL_OFFSET_Y = -108 reveals 144px of
- * perspective dining floor (y = 468..612) cleanly above the foreground counter
- * slab (y = 544..636) while framing ceiling timber beams at y = 0..124 and
- * all 3 storefront window bays + doorway at y = 124..392.
+ * Shifting the room shell upward by SHELL_OFFSET_Y = -126 reveals a generous
+ * 114px+ perspective dining floor (y = 452..566+) cleanly above the full-width
+ * continuous foreground counter (y = 566..670) and watercolor wood cabinet front
+ * (y = 654..720), while framing the timber ceiling beams and all 3 storefront
+ * window bays + doorway cleanly.
  */
 export const SHELL_NATIVE_WIDTH = 2720;
 export const SHELL_NATIVE_HEIGHT = 1530;
 export const SHELL_LOGICAL_WIDTH = 1280;
 export const SHELL_LOGICAL_HEIGHT = 720;
-export const SHELL_OFFSET_Y = -108;
-
-/** Foreground oak counter slab logical bounds (aligned cleanly below dining floor). */
-export const COUNTER_SLAB_TOP_Y = 544;
-export const COUNTER_SLAB_FRONT_LIP_Y = 636;
-export const COUNTER_SLAB_HEIGHT = 218; // cropped 2720x463 -> 1280x218
+export const SHELL_OFFSET_Y = -126;
 
 /**
- * Exact measured window & door bay rects in 1280x720 logical coordinates
- * (derived from alpha=0 pixel scan of interior_shell_master.png shifted by SHELL_OFFSET_Y).
+ * True measured 1-point perspective vanishing point of `interior_shell_master.png`
+ * in UNSHIFTED 1280x720 coordinates (measured from left & right diagonal baseboards).
  */
-export const MEASURED_WINDOW_BAYS = {
-  door: { x: 198, y: 125, width: 96, height: 307 },
-  bayLeft: { x: 380, y: 131, width: 187, height: 260 },
-  bayCenter: { x: 623, y: 131, width: 200, height: 260 },
-  bayRight: { x: 885, y: 131, width: 184, height: 260 },
+export const SHELL_VANISHING_POINT_UNSHIFTED = {
+  x: 640,
+  y: 397,
 } as const;
 
 /**
+ * Full-width continuous foreground oak service counter (edge-to-edge 0..1280)
+ * plus illustrated watercolor cabinet front face below the front lip.
+ */
+export const COUNTER_SLAB_TOP_Y = 566;
+export const COUNTER_SLAB_FRONT_LIP_Y = 654;
+export const COUNTER_SLAB_HEIGHT = 104;
+export const COUNTER_CABINET_TOP_Y = 652;
+export const COUNTER_CABINET_HEIGHT = 68;
+
+/**
+ * Exact measured window & door bay rects in 1280x720 logical coordinates
+ * (derived from alpha=0 pixel scan of interior_shell_master.png shifted by SHELL_OFFSET_Y = -126).
+ */
+export const MEASURED_WINDOW_BAYS = {
+  door: { x: 198, y: 108, width: 96, height: 306 },
+  bayLeft: { x: 380, y: 114, width: 187, height: 259 },
+  bayCenter: { x: 624, y: 114, width: 198, height: 259 },
+  bayRight: { x: 884, y: 114, width: 184, height: 259 },
+} as const;
+
+export const WINDOW_BAY_ANCHOR_IDS = [
+  'window_bay_left',
+  'window_bay_center',
+  'window_bay_right',
+] as const;
+
+export type WindowBayAnchorId = (typeof WINDOW_BAY_ANCHOR_IDS)[number];
+
+export const WINDOW_BAY_RECT_BY_ANCHOR_ID: Readonly<
+  Record<
+    WindowBayAnchorId,
+    { readonly x: number; readonly y: number; readonly width: number; readonly height: number }
+  >
+> = {
+  window_bay_left: MEASURED_WINDOW_BAYS.bayLeft,
+  window_bay_center: MEASURED_WINDOW_BAYS.bayCenter,
+  window_bay_right: MEASURED_WINDOW_BAYS.bayRight,
+};
+
+/**
  * Protected gameplay zone (customer doorway walk-in, standing spot at x=272,
- * and plate handoff zone). Floor furniture, plants, and rugs stay clear of this area.
+ * and plate handoff corridor). Floor furniture, chairs, plants, and rugs stay strictly clear.
  */
 export const CUSTOMER_ROUTE_CLEARANCE_RECT = {
   x: 156,
-  y: 200,
-  width: 248,
-  height: 344,
+  y: 180,
+  width: 210,
+  height: 386,
 } as const;
 
 /**
@@ -61,11 +95,11 @@ export const SURFACE_REGIONS: readonly SurfaceRegionDef[] = [
     surface: 'counter',
     category: 'counter',
     label: 'Serving Counter',
-    focusPoint: { x: 640, y: 604 },
+    focusPoint: { x: 640, y: 626 },
     polygons: [
       [
-        { x: 0, y: 544 },
-        { x: 1280, y: 544 },
+        { x: 0, y: COUNTER_SLAB_TOP_Y },
+        { x: 1280, y: COUNTER_SLAB_TOP_Y },
         { x: 1280, y: 720 },
         { x: 0, y: 720 },
       ],
@@ -75,13 +109,15 @@ export const SURFACE_REGIONS: readonly SurfaceRegionDef[] = [
     surface: 'floor',
     category: 'flooring',
     label: 'Dining Room Floor',
-    focusPoint: { x: 660, y: 506 },
+    focusPoint: { x: 660, y: 504 },
     polygons: [
       [
-        { x: 112, y: 468 },
-        { x: 1168, y: 468 },
-        { x: 1280, y: 544 },
-        { x: 0, y: 544 },
+        { x: 138, y: 452 },
+        { x: 1142, y: 452 },
+        { x: 1280, y: 502 },
+        { x: 1280, y: COUNTER_SLAB_TOP_Y },
+        { x: 0, y: COUNTER_SLAB_TOP_Y },
+        { x: 0, y: 502 },
       ],
     ],
   },
@@ -89,69 +125,75 @@ export const SURFACE_REGIONS: readonly SurfaceRegionDef[] = [
     surface: 'wall',
     category: 'walls',
     label: 'Dining Room Walls',
-    focusPoint: { x: 1185, y: 270 },
+    focusPoint: { x: 1192, y: 256 },
     polygons: [
       // Left plaster wall
       [
-        { x: 0, y: 40 },
-        { x: 174, y: 108 },
-        { x: 174, y: 468 },
-        { x: 0, y: 516 },
+        { x: 0, y: 12 },
+        { x: 144, y: 66 },
+        { x: 144, y: 454 },
+        { x: 0, y: 500 },
       ],
       // Right plaster wall
       [
-        { x: 1110, y: 108 },
-        { x: 1280, y: 40 },
-        { x: 1280, y: 516 },
-        { x: 1110, y: 468 },
+        { x: 1136, y: 66 },
+        { x: 1280, y: 12 },
+        { x: 1280, y: 500 },
+        { x: 1136, y: 454 },
       ],
       // Upper back wall plaster spandrels above door & window bays
       [
-        { x: 174, y: 74 },
-        { x: 1110, y: 74 },
-        { x: 1110, y: 132 },
-        { x: 174, y: 132 },
+        { x: 174, y: 54 },
+        { x: 1106, y: 54 },
+        { x: 1106, y: 114 },
+        { x: 174, y: 114 },
       ],
     ],
   },
 ] as const;
 
 /**
- * Data-driven object anchor registry covering every independent customisation slot.
+ * Data-driven object anchor registry covering the complete already-furnished
+ * Maple Row dining room (3 staggered dining table groups + 6 independent chairs
+ * + rugs + plants + chalkboard + 3 ceiling pendants + 3 linked window bays +
+ * 6 parented tabletop slots + wall sconces + wall art + bench + seasonal garlands).
+ *
  * Depth layering convention in RestaurantBackdrop:
- *   1   Exterior Maple Row scenery
- *   2   Window glass sheen overlay
- *   3   Interior shell master
- *   4   Masked wall finish overlay
- *   5   Masked floor finish overlay
- *   6   Floor rugs & flat floor textiles
- *   7   Window treatments (fitted inside bay frames)
- *   8   Wall decor & wall sconces
- *   9   Window seating (bench / console) & back dining chairs
- *   10  Main dining tables & bistro sets
- *   11  Tabletop decorations (parented to tables)
- *   12  Floor plants & standing floor decor
- *   14  Ceiling pendant lights + gentle warm glows
- *   15  Seasonal beam garlands
- *   16  Dusk ambient tint
- *   20  CustomerSprite (hidden during decoration mode)
- *   30  Foreground counter slab + masked counter finish
+ *   1     Exterior Maple Row scenery
+ *   2     Window glass sheen overlay
+ *   3     Interior shell master
+ *   4     Masked wall finish overlay
+ *   5     Masked floor finish overlay
+ *   6     Floor rugs & flat floor textiles
+ *   7     Window treatments (mounted per windowMountStyle inside bay frames)
+ *   8     Wall decor & wall sconces
+ *   9.5+  Y-sorted dining room furniture, benches, chairs, tables, tabletops, plants
+ *         (computed smoothly from baseline Y so front tables occlude back tables cleanly)
+ *   14    Ceiling pendant lights + subtle warm light pools
+ *   14.6  Seasonal beam garlands
+ *   16    Dusk ambient tint
+ *   20    CustomerSprite (hidden during decoration mode)
+ *   29.5  Illustrated watercolor counter cabinet front face
+ *   30    Full-width foreground oak counter slab + masked finish composite
+ *   31-32 Grounded foreground counter props (POS register, tip jar, spice caddy)
  */
 export const RESTAURANT_ANCHORS: readonly AnchorDef[] = [
-  // ---- WINDOW BAYS (3 independent window treatment anchors) ----
+  // ---- WINDOW BAYS (3 storefront bays controlled as Linked All-3 Group or per-bay) ----
   {
     id: 'window_bay_left',
     label: 'Left Window Bay',
+    shortLabel: 'Left Bay',
     category: 'windows',
     allowedCategories: ['windows'],
+    groupId: 'window_bays',
     x: 473,
-    y: 244,
+    y: 243,
     originX: 0.5,
     originY: 0.5,
-    fitWidth: 192,
-    fitHeight: 242,
-    hitWidth: 184,
-    hitHeight: 220,
+    fitWidth: 194,
+    fitHeight: 256,
+    hitWidth: 186,
+    hitHeight: 250,
     hitOffsetY: 0,
     rotationDeg: 0,
     depth: 7,
@@ -161,16 +203,18 @@ export const RESTAURANT_ANCHORS: readonly AnchorDef[] = [
   {
     id: 'window_bay_center',
     label: 'Center Window Bay',
+    shortLabel: 'Center Bay',
     category: 'windows',
     allowedCategories: ['windows'],
+    groupId: 'window_bays',
     x: 723,
-    y: 244,
+    y: 243,
     originX: 0.5,
     originY: 0.5,
     fitWidth: 204,
-    fitHeight: 242,
+    fitHeight: 256,
     hitWidth: 196,
-    hitHeight: 220,
+    hitHeight: 250,
     hitOffsetY: 0,
     rotationDeg: 0,
     depth: 7,
@@ -180,16 +224,18 @@ export const RESTAURANT_ANCHORS: readonly AnchorDef[] = [
   {
     id: 'window_bay_right',
     label: 'Right Window Bay',
+    shortLabel: 'Right Bay',
     category: 'windows',
     allowedCategories: ['windows'],
-    x: 977,
-    y: 244,
+    groupId: 'window_bays',
+    x: 976,
+    y: 243,
     originX: 0.5,
     originY: 0.5,
-    fitWidth: 190,
-    fitHeight: 242,
-    hitWidth: 182,
-    hitHeight: 220,
+    fitWidth: 192,
+    fitHeight: 256,
+    hitWidth: 184,
+    hitHeight: 250,
     hitOffsetY: 0,
     rotationDeg: 0,
     depth: 7,
@@ -197,99 +243,104 @@ export const RESTAURANT_ANCHORS: readonly AnchorDef[] = [
     defaultItemId: null,
   },
 
-  // ---- SEASONAL GARLANDS (3 independent beam/window-top mounts) ----
+  // ---- SEASONAL GARLANDS (3 upper window lintel mounts) ----
   {
     id: 'seasonal_bay_left',
     label: 'Left Window Beam',
+    shortLabel: 'Left Beam',
     category: 'seasonal',
     allowedCategories: ['seasonal'],
     x: 473,
-    y: 108,
+    y: 68,
     originX: 0.5,
-    originY: 0.25,
-    fitWidth: 204,
-    fitHeight: 96,
+    originY: 0.2,
+    fitWidth: 196,
+    fitHeight: 74,
     hitWidth: 168,
-    hitHeight: 54,
+    hitHeight: 48,
     hitOffsetY: 16,
     rotationDeg: 0,
-    depth: 13.5,
+    depth: 13.2,
     clearanceZone: 'Upper lintel above left window bay',
     defaultItemId: null,
   },
   {
     id: 'seasonal_bay_center',
     label: 'Center Window Beam',
+    shortLabel: 'Center Beam',
     category: 'seasonal',
     allowedCategories: ['seasonal'],
     x: 723,
-    y: 108,
+    y: 68,
     originX: 0.5,
-    originY: 0.25,
-    fitWidth: 214,
-    fitHeight: 96,
+    originY: 0.2,
+    fitWidth: 206,
+    fitHeight: 74,
     hitWidth: 178,
-    hitHeight: 54,
+    hitHeight: 48,
     hitOffsetY: 16,
     rotationDeg: 0,
-    depth: 13.5,
+    depth: 13.2,
     clearanceZone: 'Upper lintel above center window bay',
     defaultItemId: null,
   },
   {
     id: 'seasonal_bay_right',
     label: 'Right Window Beam',
+    shortLabel: 'Right Beam',
     category: 'seasonal',
     allowedCategories: ['seasonal'],
-    x: 977,
-    y: 108,
+    x: 976,
+    y: 68,
     originX: 0.5,
-    originY: 0.25,
-    fitWidth: 204,
-    fitHeight: 96,
+    originY: 0.2,
+    fitWidth: 196,
+    fitHeight: 74,
     hitWidth: 168,
-    hitHeight: 54,
+    hitHeight: 48,
     hitOffsetY: 16,
     rotationDeg: 0,
-    depth: 13.5,
+    depth: 13.2,
     clearanceZone: 'Upper lintel above right window bay',
     defaultItemId: null,
   },
 
-  // ---- CEILING PENDANT LIGHTS (3 independent timber-beam mounts) ----
+  // ---- CEILING PENDANT LIGHTS (3 timber-beam mounts) ----
   {
     id: 'ceiling_light_left',
     label: 'Left Ceiling Pendant',
+    shortLabel: 'Left Lamp',
     category: 'ceiling_lights',
     allowedCategories: ['ceiling_lights'],
     x: 473,
-    y: 52,
+    y: 36,
     originX: 0.5,
     originY: 0.08,
-    fitWidth: 112,
-    fitHeight: 132,
-    hitWidth: 88,
-    hitHeight: 108,
-    hitOffsetY: 50,
+    fitWidth: 108,
+    fitHeight: 126,
+    hitWidth: 86,
+    hitHeight: 104,
+    hitOffsetY: 48,
     rotationDeg: 0,
     depth: 14,
-    clearanceZone: 'Timber ceiling beam above left bay (above customer line)',
+    clearanceZone: 'Timber ceiling beam above left bay',
     defaultItemId: 'pendant_lamps_terracotta_default',
   },
   {
     id: 'ceiling_light_center',
     label: 'Center Ceiling Pendant',
+    shortLabel: 'Center Lamp',
     category: 'ceiling_lights',
     allowedCategories: ['ceiling_lights'],
     x: 723,
-    y: 44,
+    y: 28,
     originX: 0.5,
     originY: 0.08,
-    fitWidth: 122,
-    fitHeight: 142,
-    hitWidth: 96,
-    hitHeight: 116,
-    hitOffsetY: 54,
+    fitWidth: 118,
+    fitHeight: 138,
+    hitWidth: 94,
+    hitHeight: 112,
+    hitOffsetY: 52,
     rotationDeg: 0,
     depth: 14,
     clearanceZone: 'Central timber beam',
@@ -298,37 +349,39 @@ export const RESTAURANT_ANCHORS: readonly AnchorDef[] = [
   {
     id: 'ceiling_light_right',
     label: 'Right Ceiling Pendant',
+    shortLabel: 'Right Lamp',
     category: 'ceiling_lights',
     allowedCategories: ['ceiling_lights'],
-    x: 977,
-    y: 52,
+    x: 976,
+    y: 36,
     originX: 0.5,
     originY: 0.08,
-    fitWidth: 112,
-    fitHeight: 132,
-    hitWidth: 88,
-    hitHeight: 108,
-    hitOffsetY: 50,
+    fitWidth: 108,
+    fitHeight: 126,
+    hitWidth: 86,
+    hitHeight: 104,
+    hitOffsetY: 48,
     rotationDeg: 0,
     depth: 14,
     clearanceZone: 'Timber ceiling beam above right bay',
     defaultItemId: 'pendant_lamps_terracotta_default',
   },
 
-  // ---- WALL SCONCES (2 independent side plaster mounts) ----
+  // ---- WALL SCONCES (2 side plaster mounts) ----
   {
     id: 'wall_sconce_left',
     label: 'Left Wall Sconce',
+    shortLabel: 'Left Sconce',
     category: 'wall_lights',
     allowedCategories: ['wall_lights'],
     x: 112,
-    y: 238,
+    y: 220,
     originX: 0.5,
     originY: 0.5,
-    fitWidth: 74,
-    fitHeight: 88,
-    hitWidth: 72,
-    hitHeight: 84,
+    fitWidth: 70,
+    fitHeight: 84,
+    hitWidth: 68,
+    hitHeight: 80,
     hitOffsetY: 0,
     rotationDeg: 0,
     depth: 8.5,
@@ -338,16 +391,17 @@ export const RESTAURANT_ANCHORS: readonly AnchorDef[] = [
   {
     id: 'wall_sconce_right',
     label: 'Right Wall Sconce',
+    shortLabel: 'Right Sconce',
     category: 'wall_lights',
     allowedCategories: ['wall_lights'],
-    x: 1138,
-    y: 238,
+    x: 1142,
+    y: 220,
     originX: 0.5,
     originY: 0.5,
-    fitWidth: 74,
-    fitHeight: 88,
-    hitWidth: 72,
-    hitHeight: 84,
+    fitWidth: 70,
+    fitHeight: 84,
+    hitWidth: 68,
+    hitHeight: 80,
     hitOffsetY: 0,
     rotationDeg: 0,
     depth: 8.5,
@@ -360,15 +414,16 @@ export const RESTAURANT_ANCHORS: readonly AnchorDef[] = [
   {
     id: 'wall_art_right_main',
     label: 'Right Wall Feature',
+    shortLabel: 'Right Wall',
     category: 'wall_decor',
     allowedCategories: ['wall_decor'],
     x: 1216,
-    y: 282,
+    y: 266,
     originX: 0.5,
     originY: 0.5,
-    fitWidth: 116,
+    fitWidth: 112,
     fitHeight: 132,
-    hitWidth: 108,
+    hitWidth: 104,
     hitHeight: 124,
     hitOffsetY: 0,
     rotationDeg: 0,
@@ -379,16 +434,17 @@ export const RESTAURANT_ANCHORS: readonly AnchorDef[] = [
   {
     id: 'wall_art_left_upper',
     label: 'Left Wall Display',
+    shortLabel: 'Left Wall',
     category: 'wall_decor',
     allowedCategories: ['wall_decor'],
     x: 52,
-    y: 256,
+    y: 242,
     originX: 0.5,
     originY: 0.5,
-    fitWidth: 88,
-    fitHeight: 108,
-    hitWidth: 82,
-    hitHeight: 104,
+    fitWidth: 84,
+    fitHeight: 104,
+    hitWidth: 78,
+    hitHeight: 100,
     hitOffsetY: 0,
     rotationDeg: 0,
     depth: 8,
@@ -397,325 +453,482 @@ export const RESTAURANT_ANCHORS: readonly AnchorDef[] = [
   },
   {
     id: 'wall_art_center_spandrel',
-    label: 'Back Wall Sign Mount',
+    label: 'Center-Left Pillar Mount',
+    shortLabel: 'Left Pillar',
     category: 'wall_decor',
     allowedCategories: ['wall_decor'],
-    x: 595,
-    y: 236,
+    x: 590,
+    y: 222,
     originX: 0.5,
     originY: 0.5,
-    fitWidth: 68,
-    fitHeight: 84,
-    hitWidth: 62,
-    hitHeight: 82,
+    fitWidth: 64,
+    fitHeight: 82,
+    hitWidth: 58,
+    hitHeight: 78,
     hitOffsetY: 0,
     rotationDeg: 0,
     depth: 8,
-    clearanceZone: 'Center-left architectural pillar mount',
+    clearanceZone: 'Center-left architectural timber pillar mount',
     defaultItemId: null,
   },
   {
     id: 'wall_art_right_pillar',
-    label: 'Right Pillar Accent',
+    label: 'Center-Right Pillar Mount',
+    shortLabel: 'Right Pillar',
     category: 'wall_decor',
     allowedCategories: ['wall_decor'],
-    x: 855,
-    y: 236,
+    x: 860,
+    y: 222,
     originX: 0.5,
     originY: 0.5,
-    fitWidth: 68,
-    fitHeight: 84,
-    hitWidth: 62,
-    hitHeight: 82,
+    fitWidth: 64,
+    fitHeight: 82,
+    hitWidth: 58,
+    hitHeight: 78,
     hitOffsetY: 0,
     rotationDeg: 0,
     depth: 8,
-    clearanceZone: 'Center-right architectural pillar mount',
+    clearanceZone: 'Center-right architectural timber pillar mount',
     defaultItemId: null,
   },
 
-  // ---- FLOOR DECOR / RUGS (2 clear dining floor anchors) ----
+  // ---- FLOOR DECOR / RUGS (2 clear dining floor anchors beneath seating groups) ----
   {
     id: 'rug_dining_center',
     label: 'Center Dining Rug',
+    shortLabel: 'Center Rug',
     category: 'floor_decor',
     allowedCategories: ['floor_decor'],
-    x: 686,
-    y: 526,
+    x: 734,
+    y: 544,
     originX: 0.5,
     originY: 0.55,
-    fitWidth: 264,
-    fitHeight: 102,
-    hitWidth: 210,
-    hitHeight: 68,
+    fitWidth: 278,
+    fitHeight: 104,
+    hitWidth: 214,
+    hitHeight: 62,
     hitOffsetY: 0,
     rotationDeg: 0,
     depth: 6,
-    clearanceZone: 'Center floor beneath center bistro table (clear of doorway)',
+    clearanceZone: 'Center floor beneath Center-Front dining group (clear of doorway)',
     defaultItemId: 'rug_jute_default',
   },
   {
     id: 'rug_dining_right',
     label: 'Right Floor Accent',
+    shortLabel: 'Right Rug',
     category: 'floor_decor',
     allowedCategories: ['floor_decor'],
-    x: 988,
-    y: 524,
+    x: 978,
+    y: 510,
     originX: 0.5,
     originY: 0.55,
-    fitWidth: 190,
-    fitHeight: 90,
+    fitWidth: 192,
+    fitHeight: 84,
     hitWidth: 152,
-    hitHeight: 64,
+    hitHeight: 58,
     hitOffsetY: 0,
     rotationDeg: 0,
     depth: 6,
-    clearanceZone: 'Right dining floor zone',
+    clearanceZone: 'Right bay dining floor zone',
     defaultItemId: null,
   },
 
-  // ---- WINDOW BENCH / CONSOLE SEATING ----
+  // ---- WINDOW BENCH / CONSOLE SEATING (flush against center bay wainscoting) ----
   {
     id: 'window_bench_center',
     label: 'Center Window Seating',
+    shortLabel: 'Center Bench',
     category: 'benches',
     allowedCategories: ['benches'],
-    x: 723,
-    y: 484,
+    x: 724,
+    y: 468,
     originX: 0.5,
     originY: 0.92,
-    fitWidth: 196,
-    fitHeight: 126,
-    hitWidth: 172,
-    hitHeight: 88,
-    hitOffsetY: -44,
+    fitWidth: 192,
+    fitHeight: 118,
+    hitWidth: 168,
+    hitHeight: 84,
+    hitOffsetY: -42,
     rotationDeg: 0,
-    depth: 9,
+    depth: 9.2,
     clearanceZone: 'Flush against center window bay wainscoting',
     defaultItemId: null,
   },
 
-  // ---- FURNITURE — TABLES & INDEPENDENT CHAIRS ----
+  // =========================================================================
+  // DINING GROUP 1 — LEFT BAY TABLE & CHAIRS (depth-staggered mid-ground)
+  // Positioned cleanly east of customer route (x = 420..564, clear of x = 156..366)
+  // =========================================================================
   {
-    id: 'chair_center_left',
-    label: 'Center Table Left Chair',
+    id: 'chair_left_bay_l',
+    label: 'Left Table — Left Chair',
+    shortLabel: 'Left Grp L',
     category: 'chairs',
     allowedCategories: ['chairs'],
-    x: 598,
-    y: 530,
+    groupId: 'dining_group_left',
+    x: 424,
+    y: 522,
     originX: 0.5,
-    originY: 0.92,
-    fitWidth: 102,
-    fitHeight: 122,
-    hitWidth: 74,
-    hitHeight: 96,
-    hitOffsetY: -48,
-    rotationDeg: 0,
-    depth: 9.4,
-    parentAnchorId: 'dining_center_set',
-    parentOffsetX: -88,
-    parentOffsetY: 0,
-    hiddenByParentCompoundSet: true,
-    clearanceZone: 'Flanks center table on left (east of customer aisle)',
-    defaultItemId: null,
-  },
-  {
-    id: 'chair_center_right',
-    label: 'Center Table Right Chair',
-    category: 'chairs',
-    allowedCategories: ['chairs'],
-    x: 774,
-    y: 530,
-    originX: 0.5,
-    originY: 0.92,
-    fitWidth: 102,
-    fitHeight: 122,
-    hitWidth: 74,
-    hitHeight: 96,
-    hitOffsetY: -48,
-    rotationDeg: 0,
-    depth: 9.4,
-    flipX: true,
-    parentAnchorId: 'dining_center_set',
-    parentOffsetX: 88,
-    parentOffsetY: 0,
-    hiddenByParentCompoundSet: true,
-    clearanceZone: 'Flanks center table on right',
-    defaultItemId: null,
-  },
-  {
-    id: 'dining_center_set',
-    label: 'Center Dining Table',
-    category: 'tables',
-    allowedCategories: ['tables'],
-    x: 686,
-    y: 532,
-    originX: 0.5,
-    originY: 0.9,
-    fitWidth: 236,
-    fitHeight: 156,
-    hitWidth: 146,
-    hitHeight: 102,
-    hitOffsetY: -54,
-    rotationDeg: 0,
-    depth: 10,
-    clearanceZone: 'Primary center dining floor clear of doorway & counter lip',
-    defaultItemId: 'furniture_bistro_default',
-  },
-  {
-    id: 'chair_right_left',
-    label: 'Right Table Left Chair',
-    category: 'chairs',
-    allowedCategories: ['chairs'],
-    x: 904,
-    y: 524,
-    originX: 0.5,
-    originY: 0.92,
-    fitWidth: 96,
-    fitHeight: 116,
-    hitWidth: 72,
+    originY: 0.94,
+    fitWidth: 78,
+    fitHeight: 108,
+    hitWidth: 64,
     hitHeight: 92,
     hitOffsetY: -46,
     rotationDeg: 0,
-    depth: 9.3,
-    parentAnchorId: 'dining_right_table',
-    parentOffsetX: -80,
-    parentOffsetY: 0,
+    depth: 10.6,
+    parentAnchorId: 'table_left_bay',
+    parentOffsetX: -68,
+    parentOffsetY: -2,
     hiddenByParentCompoundSet: true,
-    clearanceZone: 'Flanks right table on left',
-    defaultItemId: null,
+    clearanceZone: 'Left bay table west chair (east of customer walk-in corridor)',
+    defaultItemId: 'furniture_bistro_chair_default',
   },
   {
-    id: 'chair_right_right',
-    label: 'Right Table Right Chair',
+    id: 'chair_left_bay_r',
+    label: 'Left Table — Right Chair',
+    shortLabel: 'Left Grp R',
     category: 'chairs',
     allowedCategories: ['chairs'],
-    x: 1064,
-    y: 524,
+    groupId: 'dining_group_left',
+    x: 560,
+    y: 522,
     originX: 0.5,
-    originY: 0.92,
-    fitWidth: 96,
-    fitHeight: 116,
-    hitWidth: 72,
+    originY: 0.94,
+    fitWidth: 78,
+    fitHeight: 108,
+    hitWidth: 64,
     hitHeight: 92,
     hitOffsetY: -46,
     rotationDeg: 0,
-    depth: 9.3,
+    depth: 10.6,
     flipX: true,
-    parentAnchorId: 'dining_right_table',
-    parentOffsetX: 80,
-    parentOffsetY: 0,
+    parentAnchorId: 'table_left_bay',
+    parentOffsetX: 68,
+    parentOffsetY: -2,
     hiddenByParentCompoundSet: true,
-    clearanceZone: 'Flanks right table on right',
-    defaultItemId: null,
+    clearanceZone: 'Left bay table east chair',
+    defaultItemId: 'furniture_bistro_chair_default',
   },
   {
-    id: 'dining_right_table',
-    label: 'Right Window Table',
+    id: 'table_left_bay',
+    label: 'Left Bay Table',
+    shortLabel: 'Left Table',
     category: 'tables',
     allowedCategories: ['tables'],
-    x: 984,
-    y: 526,
+    groupId: 'dining_group_left',
+    x: 492,
+    y: 524,
     originX: 0.5,
-    originY: 0.9,
-    fitWidth: 204,
-    fitHeight: 142,
-    hitWidth: 136,
+    originY: 0.94,
+    fitWidth: 118,
+    fitHeight: 124,
+    hitWidth: 104,
     hitHeight: 96,
     hitOffsetY: -50,
     rotationDeg: 0,
-    depth: 10,
-    clearanceZone: 'Right bay dining floor clear of right corner plant',
-    defaultItemId: null,
+    depth: 10.7,
+    clearanceZone: 'Left bay dining zone east of doorway route',
+    defaultItemId: 'furniture_bistro_default',
   },
 
-  // ---- TABLETOP DECORATIONS (4 anchors parented to tables, max 2 per table) ----
+  // =========================================================================
+  // DINING GROUP 2 — CENTER-FRONT TABLE & CHAIRS (prominent foreground-dining)
+  // Grounded over the Braided Jute Rug with larger perspective scale
+  // =========================================================================
   {
-    id: 'tabletop_center_left',
-    label: 'Center Table Accent (Left)',
+    id: 'chair_center_front_l',
+    label: 'Center Table — Left Chair',
+    shortLabel: 'Center L',
+    category: 'chairs',
+    allowedCategories: ['chairs'],
+    groupId: 'dining_group_center',
+    x: 656,
+    y: 552,
+    originX: 0.5,
+    originY: 0.94,
+    fitWidth: 88,
+    fitHeight: 122,
+    hitWidth: 72,
+    hitHeight: 102,
+    hitOffsetY: -50,
+    rotationDeg: 0,
+    depth: 11.4,
+    parentAnchorId: 'table_center_front',
+    parentOffsetX: -78,
+    parentOffsetY: -2,
+    hiddenByParentCompoundSet: true,
+    clearanceZone: 'Center-front table west chair over braided rug',
+    defaultItemId: 'furniture_bistro_chair_default',
+  },
+  {
+    id: 'chair_center_front_r',
+    label: 'Center Table — Right Chair',
+    shortLabel: 'Center R',
+    category: 'chairs',
+    allowedCategories: ['chairs'],
+    groupId: 'dining_group_center',
+    x: 812,
+    y: 552,
+    originX: 0.5,
+    originY: 0.94,
+    fitWidth: 88,
+    fitHeight: 122,
+    hitWidth: 72,
+    hitHeight: 102,
+    hitOffsetY: -50,
+    rotationDeg: 0,
+    depth: 11.4,
+    flipX: true,
+    parentAnchorId: 'table_center_front',
+    parentOffsetX: 78,
+    parentOffsetY: -2,
+    hiddenByParentCompoundSet: true,
+    clearanceZone: 'Center-front table east chair over braided rug',
+    defaultItemId: 'furniture_bistro_chair_default',
+  },
+  {
+    id: 'table_center_front',
+    label: 'Center Dining Table',
+    shortLabel: 'Center Table',
+    category: 'tables',
+    allowedCategories: ['tables'],
+    groupId: 'dining_group_center',
+    x: 734,
+    y: 554,
+    originX: 0.5,
+    originY: 0.94,
+    fitWidth: 134,
+    fitHeight: 140,
+    hitWidth: 118,
+    hitHeight: 106,
+    hitOffsetY: -56,
+    rotationDeg: 0,
+    depth: 11.5,
+    clearanceZone: 'Primary center dining floor clear of doorway & behind counter lip',
+    defaultItemId: 'furniture_bistro_default',
+  },
+
+  // =========================================================================
+  // DINING GROUP 3 — RIGHT BAY TABLE & CHAIRS (depth-staggered back-right)
+  // =========================================================================
+  {
+    id: 'chair_right_bay_l',
+    label: 'Right Table — Left Chair',
+    shortLabel: 'Right Grp L',
+    category: 'chairs',
+    allowedCategories: ['chairs'],
+    groupId: 'dining_group_right',
+    x: 912,
+    y: 512,
+    originX: 0.5,
+    originY: 0.94,
+    fitWidth: 74,
+    fitHeight: 104,
+    hitWidth: 62,
+    hitHeight: 88,
+    hitOffsetY: -44,
+    rotationDeg: 0,
+    depth: 10.3,
+    parentAnchorId: 'table_right_bay',
+    parentOffsetX: -66,
+    parentOffsetY: -2,
+    hiddenByParentCompoundSet: true,
+    clearanceZone: 'Right bay table west chair',
+    defaultItemId: 'furniture_bistro_chair_default',
+  },
+  {
+    id: 'chair_right_bay_r',
+    label: 'Right Table — Right Chair',
+    shortLabel: 'Right Grp R',
+    category: 'chairs',
+    allowedCategories: ['chairs'],
+    groupId: 'dining_group_right',
+    x: 1044,
+    y: 512,
+    originX: 0.5,
+    originY: 0.94,
+    fitWidth: 74,
+    fitHeight: 104,
+    hitWidth: 62,
+    hitHeight: 88,
+    hitOffsetY: -44,
+    rotationDeg: 0,
+    depth: 10.3,
+    flipX: true,
+    parentAnchorId: 'table_right_bay',
+    parentOffsetX: 66,
+    parentOffsetY: -2,
+    hiddenByParentCompoundSet: true,
+    clearanceZone: 'Right bay table east chair (clear of right corner plant)',
+    defaultItemId: 'furniture_bistro_chair_default',
+  },
+  {
+    id: 'table_right_bay',
+    label: 'Right Bay Table',
+    shortLabel: 'Right Table',
+    category: 'tables',
+    allowedCategories: ['tables'],
+    groupId: 'dining_group_right',
+    x: 978,
+    y: 514,
+    originX: 0.5,
+    originY: 0.94,
+    fitWidth: 114,
+    fitHeight: 118,
+    hitWidth: 100,
+    hitHeight: 92,
+    hitOffsetY: -48,
+    rotationDeg: 0,
+    depth: 10.4,
+    clearanceZone: 'Right bay dining floor clear of right corner plant',
+    defaultItemId: 'furniture_bistro_default',
+  },
+
+  // ---- TABLETOP DECORATIONS (6 anchors parented to all 3 tables, 2 per table) ----
+  {
+    id: 'tabletop_left_l',
+    label: 'Left Table Accent (L)',
+    shortLabel: 'Left Tbl L',
     category: 'tabletop_decor',
     allowedCategories: ['tabletop_decor'],
-    x: 664,
-    y: 452,
+    groupId: 'dining_group_left',
+    x: 474,
+    y: 440,
+    originX: 0.5,
+    originY: 0.88,
+    fitWidth: 42,
+    fitHeight: 42,
+    hitWidth: 40,
+    hitHeight: 40,
+    hitOffsetY: -16,
+    rotationDeg: 0,
+    depth: 10.95,
+    parentAnchorId: 'table_left_bay',
+    parentOffsetX: -18,
+    parentOffsetY: -86,
+    clearanceZone: 'Parented to Left Bay Table surface',
+    defaultItemId: null,
+  },
+  {
+    id: 'tabletop_left_r',
+    label: 'Left Table Accent (R)',
+    shortLabel: 'Left Tbl R',
+    category: 'tabletop_decor',
+    allowedCategories: ['tabletop_decor'],
+    groupId: 'dining_group_left',
+    x: 512,
+    y: 440,
+    originX: 0.5,
+    originY: 0.88,
+    fitWidth: 42,
+    fitHeight: 42,
+    hitWidth: 40,
+    hitHeight: 40,
+    hitOffsetY: -16,
+    rotationDeg: 0,
+    depth: 10.95,
+    parentAnchorId: 'table_left_bay',
+    parentOffsetX: 20,
+    parentOffsetY: -86,
+    clearanceZone: 'Parented to Left Bay Table surface',
+    defaultItemId: null,
+  },
+  {
+    id: 'tabletop_center_l',
+    label: 'Center Table Accent (L)',
+    shortLabel: 'Center Tbl L',
+    category: 'tabletop_decor',
+    allowedCategories: ['tabletop_decor'],
+    groupId: 'dining_group_center',
+    x: 712,
+    y: 460,
     originX: 0.5,
     originY: 0.88,
     fitWidth: 48,
     fitHeight: 48,
-    hitWidth: 46,
-    hitHeight: 46,
+    hitWidth: 44,
+    hitHeight: 44,
     hitOffsetY: -18,
     rotationDeg: 0,
-    depth: 11,
-    parentAnchorId: 'dining_center_set',
+    depth: 11.75,
+    parentAnchorId: 'table_center_front',
     parentOffsetX: -22,
-    parentOffsetY: -80,
+    parentOffsetY: -96,
     clearanceZone: 'Parented to Center Dining Table surface',
     defaultItemId: null,
   },
   {
-    id: 'tabletop_center_right',
-    label: 'Center Table Accent (Right)',
+    id: 'tabletop_center_r',
+    label: 'Center Table Accent (R)',
+    shortLabel: 'Center Tbl R',
     category: 'tabletop_decor',
     allowedCategories: ['tabletop_decor'],
-    x: 710,
-    y: 452,
+    groupId: 'dining_group_center',
+    x: 756,
+    y: 460,
     originX: 0.5,
     originY: 0.88,
     fitWidth: 48,
     fitHeight: 48,
-    hitWidth: 46,
-    hitHeight: 46,
+    hitWidth: 44,
+    hitHeight: 44,
     hitOffsetY: -18,
     rotationDeg: 0,
-    depth: 11,
-    parentAnchorId: 'dining_center_set',
-    parentOffsetX: 24,
-    parentOffsetY: -80,
+    depth: 11.75,
+    parentAnchorId: 'table_center_front',
+    parentOffsetX: 22,
+    parentOffsetY: -96,
     clearanceZone: 'Parented to Center Dining Table surface',
     defaultItemId: null,
   },
   {
-    id: 'tabletop_right_left',
-    label: 'Right Table Accent (Left)',
+    id: 'tabletop_right_l',
+    label: 'Right Table Accent (L)',
+    shortLabel: 'Right Tbl L',
     category: 'tabletop_decor',
     allowedCategories: ['tabletop_decor'],
-    x: 964,
-    y: 452,
+    groupId: 'dining_group_right',
+    x: 960,
+    y: 432,
     originX: 0.5,
     originY: 0.88,
-    fitWidth: 46,
-    fitHeight: 46,
-    hitWidth: 44,
-    hitHeight: 44,
-    hitOffsetY: -18,
+    fitWidth: 40,
+    fitHeight: 40,
+    hitWidth: 38,
+    hitHeight: 38,
+    hitOffsetY: -16,
     rotationDeg: 0,
-    depth: 11,
-    parentAnchorId: 'dining_right_table',
-    parentOffsetX: -20,
-    parentOffsetY: -74,
-    clearanceZone: 'Parented to Right Window Table surface',
+    depth: 10.65,
+    parentAnchorId: 'table_right_bay',
+    parentOffsetX: -18,
+    parentOffsetY: -82,
+    clearanceZone: 'Parented to Right Bay Table surface',
     defaultItemId: null,
   },
   {
-    id: 'tabletop_right_right',
-    label: 'Right Table Accent (Right)',
+    id: 'tabletop_right_r',
+    label: 'Right Table Accent (R)',
+    shortLabel: 'Right Tbl R',
     category: 'tabletop_decor',
     allowedCategories: ['tabletop_decor'],
-    x: 1006,
-    y: 452,
+    groupId: 'dining_group_right',
+    x: 996,
+    y: 432,
     originX: 0.5,
     originY: 0.88,
-    fitWidth: 46,
-    fitHeight: 46,
-    hitWidth: 44,
-    hitHeight: 44,
-    hitOffsetY: -18,
+    fitWidth: 40,
+    fitHeight: 40,
+    hitWidth: 38,
+    hitHeight: 38,
+    hitOffsetY: -16,
     rotationDeg: 0,
-    depth: 11,
-    parentAnchorId: 'dining_right_table',
-    parentOffsetX: 22,
-    parentOffsetY: -74,
-    clearanceZone: 'Parented to Right Window Table surface',
+    depth: 10.65,
+    parentAnchorId: 'table_right_bay',
+    parentOffsetX: 18,
+    parentOffsetY: -82,
+    clearanceZone: 'Parented to Right Bay Table surface',
     defaultItemId: null,
   },
 
@@ -723,58 +936,61 @@ export const RESTAURANT_ANCHORS: readonly AnchorDef[] = [
   {
     id: 'plant_right_corner',
     label: 'Right Corner Planter',
+    shortLabel: 'Right Corner',
     category: 'plants',
     allowedCategories: ['plants'],
-    x: 1168,
-    y: 526,
+    x: 1172,
+    y: 538,
     originX: 0.5,
     originY: 0.94,
-    fitWidth: 154,
-    fitHeight: 184,
+    fitWidth: 152,
+    fitHeight: 182,
     hitWidth: 112,
     hitHeight: 150,
     hitOffsetY: -72,
     rotationDeg: 0,
-    depth: 12,
-    clearanceZone: 'Far-right corner clear of window & chalkboard',
+    depth: 11.2,
+    clearanceZone: 'Far-right corner clear of window, right table, & chalkboard',
     defaultItemId: 'plant_monstera_default',
   },
   {
     id: 'plant_left_corner',
     label: 'Left Corner Planter',
+    shortLabel: 'Left Corner',
     category: 'plants',
     allowedCategories: ['plants'],
-    x: 86,
-    y: 524,
+    x: 84,
+    y: 534,
     originX: 0.5,
     originY: 0.94,
-    fitWidth: 146,
-    fitHeight: 176,
-    hitWidth: 108,
-    hitHeight: 146,
-    hitOffsetY: -70,
+    fitWidth: 142,
+    fitHeight: 172,
+    hitWidth: 106,
+    hitHeight: 144,
+    hitOffsetY: -68,
     rotationDeg: 0,
-    depth: 12,
+    depth: 11.1,
     clearanceZone: 'Far-left wall corner west of doorway aisle',
     defaultItemId: null,
   },
   {
     id: 'plant_window_pillar',
     label: 'Window Pillar Planter',
+    shortLabel: 'Pillar Plant',
     category: 'plants',
     allowedCategories: ['plants'],
-    x: 472,
-    y: 500,
+    x: 590,
+    y: 470,
     originX: 0.5,
     originY: 0.94,
-    fitWidth: 118,
-    fitHeight: 146,
-    hitWidth: 88,
-    hitHeight: 120,
-    hitOffsetY: -56,
+    fitWidth: 106,
+    fitHeight: 132,
+    hitWidth: 82,
+    hitHeight: 110,
+    hitOffsetY: -54,
     rotationDeg: 0,
-    depth: 11.5,
-    clearanceZone: 'Tucked beside left bay window bench east of doorway',
+    depth: 9.4,
+    clearanceZone: 'Tucked beside center-left timber column between left & center bays',
     defaultItemId: null,
   },
 ] as const;
@@ -788,6 +1004,20 @@ export const SURFACE_REGIONS_BY_TYPE: Readonly<
   SURFACE_REGIONS.map((s) => [s.surface, s]),
 ) as Record<CustomizationSurfaceType, SurfaceRegionDef>;
 
+/** Legacy v1 anchor ID -> v2 multi-table anchor ID mapping for seamless save migration. */
+export const LEGACY_V1_ANCHOR_ID_MAP: Readonly<Record<string, string>> = {
+  dining_center_set: 'table_center_front',
+  chair_center_left: 'chair_center_front_l',
+  chair_center_right: 'chair_center_front_r',
+  dining_right_table: 'table_right_bay',
+  chair_right_left: 'chair_right_bay_l',
+  chair_right_right: 'chair_right_bay_r',
+  tabletop_center_left: 'tabletop_center_l',
+  tabletop_center_right: 'tabletop_center_r',
+  tabletop_right_left: 'tabletop_right_l',
+  tabletop_right_right: 'tabletop_right_r',
+};
+
 export function getAnchorById(anchorId: string): AnchorDef | null {
   return RESTAURANT_ANCHORS_BY_ID[anchorId] ?? null;
 }
@@ -796,6 +1026,10 @@ export function getAnchorsForCategory(
   category: AnchorCategoryId,
 ): readonly AnchorDef[] {
   return RESTAURANT_ANCHORS.filter((a) => a.allowedCategories.includes(category));
+}
+
+export function isWindowBayAnchorId(anchorId: string): anchorId is WindowBayAnchorId {
+  return (WINDOW_BAY_ANCHOR_IDS as readonly string[]).includes(anchorId);
 }
 
 export function isAnchorActiveInLayout(
@@ -808,7 +1042,6 @@ export function isAnchorActiveInLayout(
 
   const parentItemId = layout.anchors[anchor.parentAnchorId] ?? null;
   if (!parentItemId) {
-    // Tabletop decorations & flanking chairs require their parent table to exist
     return false;
   }
 
@@ -837,6 +1070,35 @@ export function resolveAnchorWorldPosition(
   };
 }
 
+/**
+ * Computes consistent Y-sorted Phaser depth for dining room floor items so
+ * front-row tables & chairs cleanly occlude rear-row furniture while remaining
+ * behind the depth-30 foreground service counter.
+ */
+export function computeAnchorRenderDepth(anchor: AnchorDef): number {
+  const pos = resolveAnchorWorldPosition(anchor);
+  if (anchor.category === 'tables') {
+    return 10 + (pos.y - 450) * 0.015;
+  }
+  if (anchor.category === 'chairs') {
+    return 10 + (pos.y - 450) * 0.015 - 0.06;
+  }
+  if (anchor.category === 'tabletop_decor') {
+    const parent = anchor.parentAnchorId
+      ? RESTAURANT_ANCHORS_BY_ID[anchor.parentAnchorId]
+      : null;
+    const parentY = parent ? resolveAnchorWorldPosition(parent).y : pos.y;
+    return 10 + (parentY - 450) * 0.015 + 0.25;
+  }
+  if (anchor.category === 'plants') {
+    return 10 + (pos.y - 450) * 0.015 + 0.04;
+  }
+  if (anchor.category === 'benches') {
+    return 10 + (pos.y - 450) * 0.015 - 0.08;
+  }
+  return anchor.depth;
+}
+
 export function canPlaceItemOnTarget(
   itemId: string,
   target: CustomizationTarget,
@@ -847,6 +1109,10 @@ export function canPlaceItemOnTarget(
 
   if (target.kind === 'surface') {
     return item.surfaceType === target.surface;
+  }
+
+  if (target.kind === 'window_group') {
+    return item.compatibleCategories.includes('windows');
   }
 
   const anchor = RESTAURANT_ANCHORS_BY_ID[target.anchorId];
@@ -865,6 +1131,9 @@ export function getCategoryForTarget(
   if (target.kind === 'surface') {
     return SURFACE_REGIONS_BY_TYPE[target.surface].category;
   }
+  if (target.kind === 'window_group') {
+    return 'windows';
+  }
   return RESTAURANT_ANCHORS_BY_ID[target.anchorId]?.category ?? null;
 }
 
@@ -875,6 +1144,12 @@ export function getDefaultTargetForCategory(
   if (category === 'walls') return { kind: 'surface', surface: 'wall' };
   if (category === 'flooring') return { kind: 'surface', surface: 'floor' };
   if (category === 'counter') return { kind: 'surface', surface: 'counter' };
+  if (category === 'windows') {
+    if (layout.windowGroup.mode === 'linked_all') {
+      return { kind: 'window_group' };
+    }
+    return { kind: 'anchor', anchorId: 'window_bay_center' };
+  }
 
   const candidates = getAnchorsForCategory(category);
   const active = candidates.filter((a) => isAnchorActiveInLayout(a.id, layout));
@@ -905,23 +1180,33 @@ export function isPointInPolygon(
 
 /**
  * Contextual hit-test in 1280x720 logical coordinates.
- * Checks active anchors in front-to-back depth order first, then falls back
- * to global surface regions (counter -> floor -> walls).
+ * Checks foreground counter first (so clicks on the full-width counter never accidentally
+ * hit dining tables behind it), then active anchors front-to-back, then remaining surfaces.
+ * When a window bay is tapped while windowGroup.mode === 'linked_all', returns `{ kind: 'window_group' }`
+ * unless `preferIndividualWindowBay` is requested.
  */
 export function findCustomizationTargetAtPoint(
   x: number,
   y: number,
   layout: RestaurantLayoutData,
-  options?: { readonly includeEmptyAnchors?: boolean },
+  options?: {
+    readonly includeEmptyAnchors?: boolean;
+    readonly preferIndividualWindowBay?: boolean;
+  },
 ): CustomizationTarget | null {
   const includeEmpty = options?.includeEmptyAnchors ?? true;
 
+  // 1. Foreground counter always occludes dining floor objects behind it
+  if (y >= COUNTER_SLAB_TOP_Y && y <= 720 && x >= 0 && x <= 1280) {
+    return { kind: 'surface', surface: 'counter' };
+  }
+
+  // 2. Check active object anchors front-to-back by rendered depth
   const sortedAnchors = [...RESTAURANT_ANCHORS].sort((a, b) => {
-    // Prefer occupied anchors slightly over empty anchors at the exact same spot,
-    // and higher-depth foreground anchors over deeper anchors.
+    const depthDiff = computeAnchorRenderDepth(b) - computeAnchorRenderDepth(a);
+    if (Math.abs(depthDiff) > 0.001) return depthDiff;
     const aOcc = layout.anchors[a.id] ? 1 : 0;
     const bOcc = layout.anchors[b.id] ? 1 : 0;
-    if (b.depth !== a.depth) return b.depth - a.depth;
     return bOcc - aOcc;
   });
 
@@ -932,8 +1217,14 @@ export function findCustomizationTargetAtPoint(
 
     const pos = resolveAnchorWorldPosition(anchor);
     const hitCenterY = pos.y + anchor.hitOffsetY;
-    const halfW = (isOccupied ? anchor.hitWidth : Math.min(anchor.hitWidth, 56)) / 2;
-    const halfH = (isOccupied ? anchor.hitHeight : Math.min(anchor.hitHeight, 56)) / 2;
+    const halfW =
+      (isOccupied || anchor.category === 'windows'
+        ? anchor.hitWidth
+        : Math.min(anchor.hitWidth, 58)) / 2;
+    const halfH =
+      (isOccupied || anchor.category === 'windows'
+        ? anchor.hitHeight
+        : Math.min(anchor.hitHeight, 58)) / 2;
 
     if (
       x >= pos.x - halfW &&
@@ -941,10 +1232,18 @@ export function findCustomizationTargetAtPoint(
       y >= hitCenterY - halfH &&
       y <= hitCenterY + halfH
     ) {
+      if (
+        anchor.category === 'windows' &&
+        !options?.preferIndividualWindowBay &&
+        layout.windowGroup.mode === 'linked_all'
+      ) {
+        return { kind: 'window_group' };
+      }
       return { kind: 'anchor', anchorId: anchor.id };
     }
   }
 
+  // 3. Remaining global surface regions (floor -> walls)
   for (const region of SURFACE_REGIONS) {
     for (const poly of region.polygons) {
       if (isPointInPolygon(x, y, poly)) {

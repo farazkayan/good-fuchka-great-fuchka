@@ -1,7 +1,8 @@
 /**
- * Core data types for Task 017 — Complete Restaurant Customisation System.
+ * Core data types for Task 017 — Complete Restaurant Customisation System (v2 Overhaul).
  * Keeps persisted ownership, saved room layout, layout presets, unsaved draft,
- * and temporary live previews strictly separated.
+ * temporary live previews, multi-instance furniture, and linked window groups
+ * cleanly modeled and strictly separated.
  */
 
 export type CustomizationSurfaceType = 'wall' | 'floor' | 'counter';
@@ -27,9 +28,24 @@ export type AnchorCategoryId = Exclude<
   'walls' | 'flooring' | 'counter'
 >;
 
+export type WindowTreatmentApplyMode = 'linked_all' | 'per_window';
+
+export type WindowMountStyle = 'full_drapes' | 'cafe_half' | 'roman_blind';
+
+export type ShadowFootprintKind =
+  | 'table_round'
+  | 'table_square'
+  | 'chair'
+  | 'bench'
+  | 'plant'
+  | 'none';
+
+export type RuntimeCropPart = 'bistro_table' | 'bistro_chair';
+
 export type CustomizationTarget =
   | { readonly kind: 'surface'; readonly surface: CustomizationSurfaceType }
-  | { readonly kind: 'anchor'; readonly anchorId: string };
+  | { readonly kind: 'anchor'; readonly anchorId: string }
+  | { readonly kind: 'window_group' };
 
 export interface AtlasCellCrop {
   readonly atlasId: string;
@@ -61,6 +77,12 @@ export interface CustomizationItemDef {
   readonly compatibleCategories: readonly AnchorCategoryId[];
   readonly isDefault: boolean;
   readonly isCompoundSet?: boolean;
+  /** Non-destructive runtime component extraction for multi-object source sprites. */
+  readonly runtimeCropPart?: RuntimeCropPart;
+  /** Fitting rule for window treatment artwork inside Maple Row window bays. */
+  readonly windowMountStyle?: WindowMountStyle;
+  /** Grounded floor contact shadow footprint style. */
+  readonly shadowKind?: ShadowFootprintKind;
   readonly price: number;
   readonly publicUrl: string;
   readonly sourceWidth: number;
@@ -105,6 +127,7 @@ export interface SurfaceRegionDef {
 export interface AnchorDef {
   readonly id: string;
   readonly label: string;
+  readonly shortLabel?: string;
   readonly category: AnchorCategoryId;
   readonly allowedCategories: readonly AnchorCategoryId[];
   /** Logical 1280x720 scene coordinates derived from the 2720x1530 shell geometry. */
@@ -122,6 +145,8 @@ export interface AnchorDef {
   readonly rotationDeg: number;
   readonly depth: number;
   readonly flipX?: boolean;
+  /** Optional logical group ID (e.g. 'dining_group_left', 'window_bays'). */
+  readonly groupId?: string;
   readonly parentAnchorId?: string;
   /** Offset relative to parent anchor (x, y) when parentAnchorId is set. */
   readonly parentOffsetX?: number;
@@ -140,9 +165,23 @@ export interface RestaurantSurfacesState {
   readonly counter: string;
 }
 
+export interface WindowGroupLayoutState {
+  readonly mode: WindowTreatmentApplyMode;
+  readonly linkedItemId: string | null;
+}
+
+export interface PlacedAnchorInstance {
+  readonly instanceId: string;
+  readonly anchorId: string;
+  readonly itemId: string;
+  readonly groupId?: string;
+}
+
 export interface RestaurantLayoutData {
   readonly surfaces: RestaurantSurfacesState;
   readonly anchors: Readonly<Record<string, string | null>>;
+  readonly windowGroup: WindowGroupLayoutState;
+  readonly instances?: readonly PlacedAnchorInstance[];
 }
 
 export interface LayoutPresetSlot {

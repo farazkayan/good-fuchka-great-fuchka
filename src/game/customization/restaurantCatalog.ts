@@ -6,7 +6,10 @@ import type {
   CustomizationCategoryId,
   CustomizationItemDef,
   CustomizationSurfaceType,
+  RuntimeCropPart,
+  ShadowFootprintKind,
   StructuralAssetDef,
+  WindowMountStyle,
 } from './customizationTypes';
 
 interface ManifestAtlasItem {
@@ -80,21 +83,21 @@ export const CUSTOMIZATION_CATEGORIES: readonly CategoryMeta[] = [
     shortLabel: 'Counter',
     isSurface: true,
     surfaceType: 'counter',
-    description: 'Service counter slab materials along the front serving bar.',
+    description: 'Full-width service counter slab and harmonised front panelling.',
   },
   {
     id: 'tables',
-    label: 'Tables & Bistro',
+    label: 'Dining Tables',
     shortLabel: 'Tables',
     isSurface: false,
-    description: 'Dining room tables and complete bistro seating sets.',
+    description: 'Independent café dining tables across the dining room.',
   },
   {
     id: 'chairs',
     label: 'Dining Chairs',
     shortLabel: 'Chairs',
     isSurface: false,
-    description: 'Independent café chairs that pair with individual dining tables.',
+    description: 'Independent café chairs that pair freely around every dining table.',
   },
   {
     id: 'benches',
@@ -150,7 +153,7 @@ export const CUSTOMIZATION_CATEGORIES: readonly CategoryMeta[] = [
     label: 'Windows',
     shortLabel: 'Windows',
     isSurface: false,
-    description: 'Café curtains, linen drapes, and woven blinds fitted per window bay.',
+    description: 'Coordinated drapes, café curtains, and woven blinds across the storefront bays.',
   },
   {
     id: 'seasonal',
@@ -167,11 +170,6 @@ export const CUSTOMIZATION_CATEGORY_BY_ID: Readonly<
   CUSTOMIZATION_CATEGORIES.map((c) => [c.id, c]),
 ) as Record<CustomizationCategoryId, CategoryMeta>;
 
-/**
- * Curated player-facing metadata & balanced Taka pricing (calibrated against
- * Task 016 economy: early day net profit ~৳25-42, mid ~৳45-78, late ~৳75-125).
- * Image paths, dimensions, defaults, and atlas cells come strictly from asset-manifest.json.
- */
 interface ItemTuning {
   readonly displayName: string;
   readonly shortDescription: string;
@@ -179,6 +177,9 @@ interface ItemTuning {
   readonly category?: CustomizationCategoryId;
   readonly compatibleCategories?: readonly AnchorCategoryId[];
   readonly isCompoundSet?: boolean;
+  readonly runtimeCropPart?: RuntimeCropPart;
+  readonly windowMountStyle?: WindowMountStyle;
+  readonly shadowKind?: ShadowFootprintKind;
   readonly scaleAdjust?: number;
   readonly offsetY?: number;
 }
@@ -281,23 +282,26 @@ const ASSET_TUNING: Readonly<Record<string, ItemTuning>> = {
     category: 'flooring',
   },
 
-  // Furniture — tables, sets, chairs, benches
+  // Furniture — tables, chairs, benches (default bistro asset cleanly split into standalone table + standalone chair at runtime)
   furniture_bistro_default: {
-    displayName: 'Classic Bistro Set',
-    shortDescription: 'Complete 3-piece round oak café table with matching chairs.',
+    displayName: 'Classic Oak Bistro Table',
+    shortDescription: 'Warm hand-turned oak café table pairing with any dining chair.',
     price: 0,
     category: 'tables',
     compatibleCategories: ['tables'],
-    isCompoundSet: true,
-    scaleAdjust: 1.08,
+    isCompoundSet: false,
+    runtimeCropPart: 'bistro_table',
+    shadowKind: 'table_round',
+    scaleAdjust: 1.0,
   },
   furniture_round_marble_table: {
     displayName: 'Round Marble Bistro Table',
-    shortDescription: 'Cafe marble-top pedestal table ready for custom chairs.',
+    shortDescription: 'Café marble-top pedestal table ready for custom chairs.',
     price: 74,
     category: 'tables',
     compatibleCategories: ['tables'],
-    scaleAdjust: 0.92,
+    shadowKind: 'table_round',
+    scaleAdjust: 0.98,
   },
   furniture_square_walnut_table: {
     displayName: 'Square Walnut Table',
@@ -305,7 +309,8 @@ const ASSET_TUNING: Readonly<Record<string, ItemTuning>> = {
     price: 82,
     category: 'tables',
     compatibleCategories: ['tables'],
-    scaleAdjust: 0.94,
+    shadowKind: 'table_square',
+    scaleAdjust: 1.0,
   },
   furniture_window_side_table: {
     displayName: 'Window Console Table',
@@ -313,7 +318,8 @@ const ASSET_TUNING: Readonly<Record<string, ItemTuning>> = {
     price: 68,
     category: 'benches',
     compatibleCategories: ['benches', 'tables'],
-    scaleAdjust: 0.98,
+    shadowKind: 'bench',
+    scaleAdjust: 0.96,
   },
   furniture_upholstered_window_bench: {
     displayName: 'Upholstered Window Bench',
@@ -321,7 +327,8 @@ const ASSET_TUNING: Readonly<Record<string, ItemTuning>> = {
     price: 92,
     category: 'benches',
     compatibleCategories: ['benches'],
-    scaleAdjust: 1.06,
+    shadowKind: 'bench',
+    scaleAdjust: 1.04,
   },
   furniture_bentwood_chair: {
     displayName: 'Classic Bentwood Chair',
@@ -329,6 +336,8 @@ const ASSET_TUNING: Readonly<Record<string, ItemTuning>> = {
     price: 48,
     category: 'chairs',
     compatibleCategories: ['chairs'],
+    shadowKind: 'chair',
+    scaleAdjust: 0.96,
   },
   furniture_cane_back_chair: {
     displayName: 'Woven Cane-Back Chair',
@@ -336,6 +345,8 @@ const ASSET_TUNING: Readonly<Record<string, ItemTuning>> = {
     price: 56,
     category: 'chairs',
     compatibleCategories: ['chairs'],
+    shadowKind: 'chair',
+    scaleAdjust: 0.98,
   },
 
   // Lighting — ceiling & wall
@@ -396,6 +407,7 @@ const ASSET_TUNING: Readonly<Record<string, ItemTuning>> = {
     price: 0,
     category: 'plants',
     compatibleCategories: ['plants'],
+    shadowKind: 'plant',
   },
   plant_rubber_plant: {
     displayName: 'Glossy Rubber Fig',
@@ -403,6 +415,7 @@ const ASSET_TUNING: Readonly<Record<string, ItemTuning>> = {
     price: 44,
     category: 'plants',
     compatibleCategories: ['plants'],
+    shadowKind: 'plant',
   },
   plant_flowering_hibiscus: {
     displayName: 'Flowering Hibiscus',
@@ -410,6 +423,7 @@ const ASSET_TUNING: Readonly<Record<string, ItemTuning>> = {
     price: 52,
     category: 'plants',
     compatibleCategories: ['plants'],
+    shadowKind: 'plant',
   },
   plant_indoor_olive_tree: {
     displayName: 'Indoor Olive Tree',
@@ -417,6 +431,7 @@ const ASSET_TUNING: Readonly<Record<string, ItemTuning>> = {
     price: 60,
     category: 'plants',
     compatibleCategories: ['plants'],
+    shadowKind: 'plant',
   },
   plant_kentia_palm: {
     displayName: 'Tall Kentia Palm',
@@ -424,6 +439,7 @@ const ASSET_TUNING: Readonly<Record<string, ItemTuning>> = {
     price: 64,
     category: 'plants',
     compatibleCategories: ['plants'],
+    shadowKind: 'plant',
   },
 
   // Floor & Wall single decorations
@@ -433,6 +449,7 @@ const ASSET_TUNING: Readonly<Record<string, ItemTuning>> = {
     price: 0,
     category: 'floor_decor',
     compatibleCategories: ['floor_decor'],
+    shadowKind: 'none',
   },
   wall_chalkboard_menu_default: {
     displayName: 'Chalkboard Menu Board',
@@ -472,13 +489,14 @@ const ASSET_TUNING: Readonly<Record<string, ItemTuning>> = {
     compatibleCategories: ['seasonal'],
   },
 
-  // Window Treatments
+  // Window Treatments (with accurate architectural mount styles)
   window_lace_cafe_curtains: {
     displayName: 'Lace Café Curtains',
     shortDescription: 'Delicate scalloped cream lace half-curtains letting daylight pour in.',
     price: 46,
     category: 'windows',
     compatibleCategories: ['windows'],
+    windowMountStyle: 'cafe_half',
   },
   window_terracotta_gingham_curtains: {
     displayName: 'Terracotta Gingham',
@@ -486,6 +504,7 @@ const ASSET_TUNING: Readonly<Record<string, ItemTuning>> = {
     price: 52,
     category: 'windows',
     compatibleCategories: ['windows'],
+    windowMountStyle: 'cafe_half',
   },
   window_bamboo_roman_blind: {
     displayName: 'Bamboo Roman Blind',
@@ -493,6 +512,7 @@ const ASSET_TUNING: Readonly<Record<string, ItemTuning>> = {
     price: 58,
     category: 'windows',
     compatibleCategories: ['windows'],
+    windowMountStyle: 'roman_blind',
   },
   window_sage_linen_curtains: {
     displayName: 'Sage Linen Drapes',
@@ -500,6 +520,7 @@ const ASSET_TUNING: Readonly<Record<string, ItemTuning>> = {
     price: 64,
     category: 'windows',
     compatibleCategories: ['windows'],
+    windowMountStyle: 'full_drapes',
   },
 };
 
@@ -511,6 +532,7 @@ const ATLAS_ITEM_TUNING: Readonly<
       readonly price: number;
       readonly category: AnchorCategoryId;
       readonly shortDescription: string;
+      readonly shadowKind?: ShadowFootprintKind;
       readonly scaleAdjust?: number;
       readonly offsetY?: number;
     }
@@ -664,6 +686,7 @@ const ATLAS_ITEM_TUNING: Readonly<
     price: 42,
     category: 'floor_decor',
     shortDescription: 'Standing oak A-frame specials board for the dining floor.',
+    shadowKind: 'plant',
     scaleAdjust: 0.78,
     offsetY: -8,
   },
@@ -671,12 +694,14 @@ const ATLAS_ITEM_TUNING: Readonly<
     price: 48,
     category: 'floor_decor',
     shortDescription: 'Hand-woven geometric terracotta & cream kilim floor rug.',
+    shadowKind: 'none',
     scaleAdjust: 1.05,
   },
   woven_jute_pouf: {
     price: 44,
     category: 'floor_decor',
     shortDescription: 'Cushioned braided jute floor pouf for relaxed corner seating.',
+    shadowKind: 'plant',
     scaleAdjust: 0.68,
     offsetY: -4,
   },
@@ -684,6 +709,7 @@ const ATLAS_ITEM_TUNING: Readonly<
     price: 38,
     category: 'floor_decor',
     shortDescription: 'Woven floor basket holding rolled linen throws and napkins.',
+    shadowKind: 'plant',
     scaleAdjust: 0.66,
     offsetY: -4,
   },
@@ -753,6 +779,7 @@ function buildCatalogFromManifest(): {
           category,
           compatibleCategories: [category],
           isDefault: false,
+          ...(tuning?.shadowKind ? { shadowKind: tuning.shadowKind } : {}),
           price: tuning?.price ?? 28,
           publicUrl: entry.publicUrl,
           sourceWidth: cell.width,
@@ -783,6 +810,13 @@ function buildCatalogFromManifest(): {
       compatibleCategories,
       isDefault: entry.isDefault,
       ...(tuning?.isCompoundSet ? { isCompoundSet: true } : {}),
+      ...(tuning?.runtimeCropPart
+        ? { runtimeCropPart: tuning.runtimeCropPart }
+        : {}),
+      ...(tuning?.windowMountStyle
+        ? { windowMountStyle: tuning.windowMountStyle }
+        : {}),
+      ...(tuning?.shadowKind ? { shadowKind: tuning.shadowKind } : {}),
       price: entry.isDefault ? 0 : (tuning?.price ?? 55),
       publicUrl: entry.publicUrl,
       sourceWidth: entry.width,
@@ -792,6 +826,26 @@ function buildCatalogFromManifest(): {
         : {}),
       ...(tuning?.offsetY !== undefined ? { offsetY: tuning.offsetY } : {}),
     });
+
+    // Derive standalone default Oak Bistro Chair non-destructively from furniture_bistro_default
+    if (entry.id === 'furniture_bistro_default') {
+      items.push({
+        id: 'furniture_bistro_chair_default',
+        manifestAssetId: entry.id,
+        displayName: 'Classic Oak Bistro Chair',
+        shortDescription: 'Original warm turned-oak Maple Row dining chair.',
+        category: 'chairs',
+        compatibleCategories: ['chairs'],
+        isDefault: true,
+        runtimeCropPart: 'bistro_chair',
+        shadowKind: 'chair',
+        price: 0,
+        publicUrl: entry.publicUrl,
+        sourceWidth: entry.width,
+        sourceHeight: entry.height,
+        scaleAdjust: 1.0,
+      });
+    }
   }
 
   return {
@@ -882,7 +936,6 @@ export function getCatalogItemsForCategory(
 ): readonly CustomizationItemDef[] {
   const list = RESTAURANT_CATALOG.filter((item) => {
     if (item.category === category) return true;
-    // Allow cross-compatible items (e.g. window console table also fits dining tables)
     if (
       !CUSTOMIZATION_CATEGORY_BY_ID[category].isSurface &&
       item.compatibleCategories.includes(category as AnchorCategoryId)
@@ -891,7 +944,6 @@ export function getCatalogItemsForCategory(
     }
     return false;
   });
-  // Defaults first, then sorted by price ascending for clean browsing
   return [...list].sort((a, b) => {
     if (a.isDefault !== b.isDefault) return a.isDefault ? -1 : 1;
     return a.price - b.price || a.displayName.localeCompare(b.displayName);

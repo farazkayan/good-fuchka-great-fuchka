@@ -4,7 +4,7 @@ import zlib from 'node:zlib';
 
 const ROOT = process.cwd();
 const MASK_DIR = path.join(ROOT, 'public', 'assets', 'restaurant', 'masks');
-const QA_DIR = path.join(ROOT, 'qa_output');
+const QA_DIR = path.join(ROOT, 'qa_output', 'task017');
 
 function paeth(a, b, c) {
   const p = a + b - c;
@@ -84,16 +84,18 @@ function encodeRgbaPng(w, h, rgba) {
   ihdr.writeUInt32BE(h, 4);
   ihdr[8] = 8;
   ihdr[9] = 6;
-  ihdr[10] = 0;
-  ihdr[11] = 0;
-  ihdr[12] = 0;
   const raw = Buffer.alloc((w * 4 + 1) * h);
   for (let y = 0; y < h; y++) {
     raw[y * (w * 4 + 1)] = 0;
     raw.set(rgba.subarray(y * w * 4, (y + 1) * w * 4), y * (w * 4 + 1) + 1);
   }
   const idat = zlib.deflateSync(raw, { level: 6 });
-  return Buffer.concat([sig, pngChunk('IHDR', ihdr), pngChunk('IDAT', idat), pngChunk('IEND', Buffer.alloc(0))]);
+  return Buffer.concat([
+    sig,
+    pngChunk('IHDR', ihdr),
+    pngChunk('IDAT', idat),
+    pngChunk('IEND', Buffer.alloc(0)),
+  ]);
 }
 
 function rgbToHsv(r, g, b) {
@@ -137,43 +139,6 @@ function blurAlpha(alpha, w, h, radius = 1) {
   return out;
 }
 
-function morphClose(bin, w, h) {
-  // Dilate then erode 1px to remove 1px speckle holes without leaking across timber beams
-  const dil = new Uint8Array(w * h);
-  for (let y = 1; y < h - 1; y++) {
-    for (let x = 1; x < w - 1; x++) {
-      let m = 0;
-      for (let dy = -1; dy <= 1; dy++) {
-        for (let dx = -1; dx <= 1; dx++) {
-          if (bin[(y + dy) * w + (x + dx)]) {
-            m = 1;
-            break;
-          }
-        }
-        if (m) break;
-      }
-      dil[y * w + x] = m;
-    }
-  }
-  const ero = new Uint8Array(w * h);
-  for (let y = 1; y < h - 1; y++) {
-    for (let x = 1; x < w - 1; x++) {
-      let m = 1;
-      for (let dy = -1; dy <= 1; dy++) {
-        for (let dx = -1; dx <= 1; dx++) {
-          if (!dil[(y + dy) * w + (x + dx)]) {
-            m = 0;
-            break;
-          }
-        }
-        if (!m) break;
-      }
-      ero[y * w + x] = m;
-    }
-  }
-  return ero;
-}
-
 function writeMaskPng(filePath, w, h, alpha) {
   const rgba = new Uint8Array(w * h * 4);
   for (let i = 0; i < w * h; i++) {
@@ -188,22 +153,26 @@ function writeMaskPng(filePath, w, h, alpha) {
 fs.mkdirSync(MASK_DIR, { recursive: true });
 fs.mkdirSync(QA_DIR, { recursive: true });
 
-const shell = decodePng(path.join(ROOT, 'public/assets/restaurant/architecture/interior_shell_master.png'));
-const counter = decodePng(path.join(ROOT, 'public/assets/restaurant/architecture/counter_slab_oak_default.png'));
+const shell = decodePng(
+  path.join(ROOT, 'public/assets/restaurant/architecture/interior_shell_master.png'),
+);
+const counter = decodePng(
+  path.join(ROOT, 'public/assets/restaurant/architecture/counter_slab_oak_default.png'),
+);
 
 const W = 1280;
 const H = 720;
-const sx = shell.w / W;
-const sy = shell.h / H;
+const sxScale = shell.w / W;
+const syScale = shell.h / H;
 
-// Sample shell at 1280x720 with 2x2 box average for clean antialiasing
+// Downsample interior_shell_master to 1280x720 with 2x2 box filter
 const shell1280 = new Uint8Array(W * H * 4);
 for (let y = 0; y < H; y++) {
-  const y0 = Math.min(shell.h - 1, Math.floor(y * sy));
-  const y1 = Math.min(shell.h - 1, Math.ceil((y + 0.5) * sy));
+  const y0 = Math.min(shell.h - 1, Math.floor(y * syScale));
+  const y1 = Math.min(shell.h - 1, Math.ceil((y + 0.5) * syScale));
   for (let x = 0; x < W; x++) {
-    const x0 = Math.min(shell.w - 1, Math.floor(x * sx));
-    const x1 = Math.min(shell.w - 1, Math.ceil((x + 0.5) * sx));
+    const x0 = Math.min(shell.w - 1, Math.floor(x * sxScale));
+    const x1 = Math.min(shell.w - 1, Math.ceil((x + 0.5) * sxScale));
     let r = 0, g = 0, b = 0, a = 0;
     for (const py of [y0, y1]) {
       for (const px of [x0, x1]) {
@@ -223,24 +192,32 @@ for (let y = 0; y < H; y++) {
 }
 
 // =========================================================================
-// 1. FLOOR SURFACE MASK (exact trapezoid below baseboard, excluding post bases)
+// 1. FLOOR SURFACE MASK (traced piecewise baseboard line + post base cutouts)
 // =========================================================================
+function getTracedFloorTopY(x) {
+  // Left diagonal baseboard (measured from ink border in interior_shell_master)
+  if (x < 138) {
+    return 628.0 - (x / 138) * (628.0 - 581.5);
+  }
+  // Right diagonal baseboard (symmetric)
+  if (x > 1142) {
+    return 581.5 + ((x - 1142) / 138) * (628.0 - 581.5);
+  }
+  // 5 vertical timber column bases extend slightly lower than the wainscoting plinth
+  if (x >= 138 && x <= 174) return 581.5; // far-left corner post
+  if (x >= 174 && x <= 298) return 576.5; // doorway threshold
+  if (x >= 298 && x <= 334) return 583.0; // door-right post
+  if (x >= 563 && x <= 604) return 583.0; // center-left post
+  if (x >= 845 && x <= 885) return 583.0; // center-right post
+  if (x >= 1106 && x <= 1142) return 582.0; // far-right corner post
+  // Wainscoting plinth across the 3 bay windows
+  return 578.0;
+}
+
 const floorAlpha = new Uint8Array(W * H);
 for (let y = 0; y < H; y++) {
   for (let x = 0; x < W; x++) {
-    // Baseboard line in 1280x720 space (measured directly from shell ink lines)
-    let baseY = 578.5;
-    if (x < 140) {
-      baseY = 624.5 - (x / 140) * (624.5 - 578.5);
-    } else if (x > 1140) {
-      baseY = 578.5 + ((x - 1140) / 140) * (624.5 - 578.5);
-    }
-
-    // Timber posts extend slightly lower (~3-4px) onto the floor at their bases
-    if ((x >= 139 && x <= 174) || (x >= 299 && x <= 333) || (x >= 565 && x <= 603) || (x >= 847 && x <= 885) || (x >= 1107 && x <= 1143)) {
-      baseY += 3.5;
-    }
-
+    const baseY = getTracedFloorTopY(x);
     const diff = y - baseY;
     if (diff >= 1.5) {
       floorAlpha[y * W + x] = 255;
@@ -252,130 +229,220 @@ for (let y = 0; y < H; y++) {
 writeMaskPng(path.join(MASK_DIR, 'floor_surface_mask.png'), W, H, floorAlpha);
 
 // =========================================================================
-// 2. WALL PLASTER MASK (strictly plaster regions: excludes brick, timber, window cutouts, floor)
+// 2. WALL PLASTER MASK (ink-bounded region growing from verified plaster seeds)
+//    Eliminates brick-mortar speckles, timber bleed, and missed window jambs!
 // =========================================================================
-// Side wall bays (between timber studs, above baseboard, below ceiling wall-beam)
-// Plus upper back-wall plaster spandrel above windows/door (between timber columns/corbels)
-// Plus sunlit plaster jamb reveals inside window recesses
-function isInWallCandidateZone(x, y) {
-  // Baseboard floor ceiling guard
-  let baseY = 574;
-  if (x < 140) baseY = 618 - (x / 140) * (618 - 574);
-  else if (x > 1140) baseY = 574 + ((x - 1140) / 140) * (618 - 574);
-  if (y >= baseY) return false;
+function isInsideWallArchitecturalEnvelope(x, y) {
+  const floorTop = getTracedFloorTopY(x) - 4;
+  if (y >= floorTop) return false;
 
-  // Left side wall (strictly inside ceiling-to-floor wall plane, excluding vertical timber studs & horizontal wood rail)
-  if (x >= 0 && x <= 136) {
-    const topY = 126 + (x / 136) * (175 - 126);
+  // Left side wall (strictly inside timber bay frames, avoiding studs & mid-rail)
+  if (x >= 0 && x <= 134) {
+    const topY = 128 + (x / 136) * (177 - 128);
     if (y <= topY) return false;
-    // Exclude vertical timber studs (measured at x≈30..44, x≈79..93) and horizontal mid-rail (y≈352..372 sloping slightly)
-    const railY = 368 - (x / 136) * 22;
-    if (Math.abs(y - railY) < 9) return false;
-    if ((x >= 27 && x <= 45) || (x >= 77 && x <= 94) || x >= 127) return false;
-    // Exclude curved corbel top-right corner of left wall
-    if (x > 94 && y < 236) return false;
+    const railY = 368 - (x / 136) * 21;
+    if (Math.abs(y - railY) < 8) return false;
+    if ((x >= 26 && x <= 45) || (x >= 77 && x <= 94) || x >= 127) return false;
+    if (x > 94 && y < 232) return false;
     return true;
   }
 
-  // Right side wall (symmetric mirror)
-  if (x >= 1144 && x <= 1279) {
+  // Right side wall (strictly inside timber bay frames, avoiding studs & mid-rail)
+  if (x >= 1146 && x <= 1279) {
     const dx = 1279 - x;
-    const topY = 126 + (dx / 136) * (175 - 126);
+    const topY = 128 + (dx / 136) * (177 - 128);
     if (y <= topY) return false;
-    const railY = 368 - (dx / 136) * 22;
-    if (Math.abs(y - railY) < 9) return false;
+    const railY = 368 - (dx / 136) * 21;
+    if (Math.abs(y - railY) < 8) return false;
     if ((x >= 1235 && x <= 1254) || (x >= 1185 && x <= 1203) || x <= 1152) return false;
-    if (x < 1186 && y < 236) return false;
+    if (x < 1186 && y < 232) return false;
     return true;
   }
 
-  // Back-wall upper plaster spandrels (above door and 3 window bays, strictly between columns & corbels)
-  if (y >= 179 && y <= 228) {
-    // Above door (174..300)
+  // Upper back-wall plaster spandrels above door and 3 window bays
+  if (y >= 178 && y <= 232) {
     if (x >= 174 && x <= 298 && y <= 214) return true;
-    // Above left window bay (358..552)
-    if (x >= 354 && x <= 558) return true;
-    // Above center window bay (614..836)
-    if (x >= 612 && x <= 838) return true;
-    // Above right window bay (894..1094)
-    if (x >= 892 && x <= 1094) return true;
+    if (x >= 352 && x <= 562) return true;
+    if (x >= 606 && x <= 842) return true;
+    if (x >= 886 && x <= 1102) return true;
   }
 
-  // Rightmost window recess plaster reveal (sunlit plaster cheek beside right bay window, x≈1075..1109, y≈226..505)
-  if (x >= 1074 && x <= 1109 && y >= 224 && y <= 506) return true;
-  // Left recess plaster cheek beside center/right columns (x≈362..378, y≈224..502; x≈604..620; x≈874..884)
-  if (x >= 604 && x <= 621 && y >= 224 && y <= 504) return true;
-  if (x >= 872 && x <= 885 && y >= 224 && y <= 504) return true;
+  // Sunlit plaster window jamb reveals (deep plaster cheeks inside bay recesses)
+  if (y >= 224 && y <= 506) {
+    // Left cheek of center window bay
+    if (x >= 602 && x <= 620) return true;
+    // Right cheek of center window bay
+    if (x >= 826 && x <= 845) return true;
+    // Right cheek of right window bay (sunlit vertical plaster strip)
+    if (x >= 1072 && x <= 1108) return true;
+  }
 
   return false;
 }
 
-// Classify pixels inside candidate wall zones: keep warm cream plaster, EXCLUDE red brick, dark wood timber, and transparent glass!
-const wallBin = new Uint8Array(W * H);
+// Per-pixel plaster eligibility (used inside ink-bounded connected region growing)
+const plasterEligible = new Uint8Array(W * H);
 for (let y = 0; y < H; y++) {
   for (let x = 0; x < W; x++) {
-    if (!isInWallCandidateZone(x, y)) continue;
+    if (!isInsideWallArchitecturalEnvelope(x, y)) continue;
     const o = (y * W + x) * 4;
     const r = shell1280[o];
     const g = shell1280[o + 1];
     const b = shell1280[o + 2];
     const a = shell1280[o + 3];
-    if (a < 235) continue; // exclude transparent glass cutouts
+    if (a < 235) continue;
 
+    const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
     const [h, s, v] = rgbToHsv(r, g, b);
-    // Warm cream plaster in this illustration has:
-    // High luminance (v >= 0.56), low-to-moderate saturation (s <= 0.36), and warm cream/tan hue (h 25..55)
-    // Exposed red brick has lower hue (h < 25) and/or higher redness (r - g > 38) and higher saturation!
-    // Timber wood framing has lower value (v < 0.62) and higher saturation (s > 0.36)!
-    const isBrick = (r - g > 34 && r - b > 52) || (h < 24 && s > 0.28);
-    const isDarkTimber = v < 0.52 || (v < 0.66 && s > 0.38);
-    const isPlaster = !isBrick && !isDarkTimber && v >= 0.52 && s <= 0.40;
-    if (isPlaster) {
-      wallBin[y * W + x] = 1;
+
+    // Dark hand-inked linework & deep wood shadows form topological barriers!
+    const isInkOrShadow = lum < 0.41;
+    // Exposed terracotta brick has red-orange hue (h <= 25) or strong redness (r - g > 37)
+    const isBrick = (r - g > 37 && r - b > 52) || (h < 25.5 && s > 0.27);
+    // Warm timber framing has darker value + golden-brown saturation
+    const isTimber = v < 0.54 && s > 0.42;
+
+    if (!isInkOrShadow && !isBrick && !isTimber && v >= 0.48 && s <= 0.43) {
+      plasterEligible[y * W + x] = 1;
     }
   }
 }
 
-const wallClosed = morphClose(wallBin, W, H);
+// Connected-component labeling inside plasterEligible:
+// Keep ONLY true plaster panels with sufficient connected area AND warm-cream (non-brick) mean hue.
+// Tiny brick-mortar pockets (<180px) trapped inside exposed brick patches are 100% eliminated!
+const wallBin = new Uint8Array(W * H);
+const visited = new Uint8Array(W * H);
+const queue = new Int32Array(W * H);
+
+for (let y = 0; y < H; y++) {
+  for (let x = 0; x < W; x++) {
+    const startIdx = y * W + x;
+    if (!plasterEligible[startIdx] || visited[startIdx]) continue;
+
+    let head = 0;
+    let tail = 0;
+    queue[tail++] = startIdx;
+    visited[startIdx] = 1;
+
+    let sumR = 0;
+    let sumG = 0;
+    let sumB = 0;
+    let minX = x;
+    let maxX = x;
+    let minY = y;
+    let maxY = y;
+
+    while (head < tail) {
+      const idx = queue[head++];
+      const cx = idx % W;
+      const cy = (idx - cx) / W;
+      const o = idx * 4;
+      sumR += shell1280[o];
+      sumG += shell1280[o + 1];
+      sumB += shell1280[o + 2];
+      if (cx < minX) minX = cx;
+      if (cx > maxX) maxX = cx;
+      if (cy < minY) minY = cy;
+      if (cy > maxY) maxY = cy;
+
+      if (cx > 0 && plasterEligible[idx - 1] && !visited[idx - 1]) {
+        visited[idx - 1] = 1;
+        queue[tail++] = idx - 1;
+      }
+      if (cx < W - 1 && plasterEligible[idx + 1] && !visited[idx + 1]) {
+        visited[idx + 1] = 1;
+        queue[tail++] = idx + 1;
+      }
+      if (cy > 0 && plasterEligible[idx - W] && !visited[idx - W]) {
+        visited[idx - W] = 1;
+        queue[tail++] = idx - W;
+      }
+      if (cy < H - 1 && plasterEligible[idx + W] && !visited[idx + W]) {
+        visited[idx + W] = 1;
+        queue[tail++] = idx + W;
+      }
+    }
+
+    const area = tail;
+    const meanR = sumR / Math.max(1, area);
+    const meanG = sumG / Math.max(1, area);
+    const meanB = sumB / Math.max(1, area);
+    const [meanH] = rgbToHsv(meanR, meanG, meanB);
+    const meanRG = meanR - meanG;
+
+    // Narrow vertical plaster jambs & spandrels can be ~130px; side wall panels are 500..6000px.
+    // Brick mortar speckles are tiny (<160px) or reddish (meanH < 27).
+    const isWindowOrSpandrel = minX >= 170 && maxX <= 1112;
+    const minArea = isWindowOrSpandrel ? 120 : 240;
+
+    if (area >= minArea && meanH >= 27.5 && meanRG < 36) {
+      for (let i = 0; i < area; i++) {
+        wallBin[queue[i]] = 1;
+      }
+    }
+  }
+}
+
+// Fill 1px interior pinholes inside accepted plaster regions without expanding outward
+const wallFilled = new Uint8Array(wallBin);
+for (let y = 1; y < H - 1; y++) {
+  for (let x = 1; x < W - 1; x++) {
+    const idx = y * W + x;
+    if (wallBin[idx]) continue;
+    const neighbors =
+      wallBin[idx - 1] +
+      wallBin[idx + 1] +
+      wallBin[idx - W] +
+      wallBin[idx + W];
+    if (neighbors >= 3) {
+      wallFilled[idx] = 1;
+    }
+  }
+}
+
 const wallRawAlpha = new Uint8Array(W * H);
-for (let i = 0; i < W * H; i++) wallRawAlpha[i] = wallClosed[i] ? 255 : 0;
+for (let i = 0; i < W * H; i++) wallRawAlpha[i] = wallFilled[i] ? 255 : 0;
 const wallAlpha = blurAlpha(wallRawAlpha, W, H, 1);
 writeMaskPng(path.join(MASK_DIR, 'wall_plaster_mask.png'), W, H, wallAlpha);
 
 // =========================================================================
-// 3. COUNTER FINISH MASK (derived strictly from counter_slab_oak_default.png)
+// 3. FULL-WIDTH CONTINUOUS COUNTER WORKTOP MASK (1280x104)
+//    Derived directly from the central continuous oak planks of
+//    counter_slab_oak_default.png (sx=460..2260, sy=556..976 -> 1280x104),
+//    spanning edge-to-edge 0..1280 with zero angled side gaps while keeping
+//    the dark hand-inked top and bottom slab outlines razor crisp!
 // =========================================================================
-// Counter bbox in 2720x1530 was x: 102..2617, y: 553..978 (2516x426)
-// Export a crisp 1280x218 mask aligned to the exact cropped slab silhouette (excluding dark outer ink border)
 const CW = 1280;
-const CH = 218;
-const srcX0 = 102;
-const srcY0 = 553;
-const srcW = 2516;
-const srcH = 426;
+const CH = 104;
+const COUNTER_SRC = { sx: 460, sy: 556, sw: 1800, sh: 420 };
+
+const counterCropRgba = new Uint8Array(CW * CH * 4);
 const counterAlpha = new Uint8Array(CW * CH);
-const counterBin = new Uint8Array(CW * CH);
+
 for (let y = 0; y < CH; y++) {
-  const syPx = Math.min(counter.h - 1, Math.round(srcY0 + (y / CH) * srcH));
+  const syPx = Math.min(
+    counter.h - 1,
+    Math.round(COUNTER_SRC.sy + (y / CH) * COUNTER_SRC.sh),
+  );
   for (let x = 0; x < CW; x++) {
-    const sxPx = Math.min(counter.w - 1, Math.round(srcX0 + (x / CW) * srcW));
-    const idx = (syPx * counter.w + sxPx) * 4;
-    const a = counter.rgba[idx + 3];
-    if (a > 180) {
-      counterBin[y * CW + x] = 1;
-    }
-  }
-}
-// Inset by 2px so the dark hand-inked outline of counter_slab_oak_default remains untouched!
-for (let y = 2; y < CH - 2; y++) {
-  for (let x = 2; x < CW - 2; x++) {
-    if (
-      counterBin[y * CW + x] &&
-      counterBin[(y - 2) * CW + x] &&
-      counterBin[(y + 2) * CW + x] &&
-      counterBin[y * CW + (x - 2)] &&
-      counterBin[y * CW + (x + 2)]
-    ) {
+    const sxPx = Math.min(
+      counter.w - 1,
+      Math.round(COUNTER_SRC.sx + (x / CW) * COUNTER_SRC.sw),
+    );
+    const si = (syPx * counter.w + sxPx) * 4;
+    const di = (y * CW + x) * 4;
+    const r = counter.rgba[si];
+    const g = counter.rgba[si + 1];
+    const b = counter.rgba[si + 2];
+    const a = counter.rgba[si + 3];
+    counterCropRgba[di] = r;
+    counterCropRgba[di + 1] = g;
+    counterCropRgba[di + 2] = b;
+    counterCropRgba[di + 3] = a;
+
+    // Mask strictly inside the top & bottom hand-inked edges (y=2..100) where slab is opaque
+    if (a > 200 && y >= 2 && y <= CH - 4) {
       counterAlpha[y * CW + x] = 255;
     }
   }
@@ -384,35 +451,67 @@ const counterSoft = blurAlpha(counterAlpha, CW, CH, 1);
 writeMaskPng(path.join(MASK_DIR, 'counter_finish_mask.png'), CW, CH, counterSoft);
 
 // =========================================================================
-// 4. QA PREVIEW OVERLAY (verify zero leaks over brick, timber, or windows!)
+// 4. INDIVIDUAL 100% QA VISUAL VERIFICATION OVERLAYS
 // =========================================================================
-const qa = new Uint8Array(shell1280);
-for (let i = 0; i < W * H; i++) {
-  const wa = wallAlpha[i] / 255;
-  const fa = floorAlpha[i] / 255;
-  if (wa > 0) {
-    // Tint wall mask teal (40, 175, 160)
-    const k = wa * 0.58;
-    qa[i * 4] = Math.round(qa[i * 4] * (1 - k) + 40 * k);
-    qa[i * 4 + 1] = Math.round(qa[i * 4 + 1] * (1 - k) + 175 * k);
-    qa[i * 4 + 2] = Math.round(qa[i * 4 + 2] * (1 - k) + 160 * k);
-    qa[i * 4 + 3] = 255;
+function writeQaOverlay(filePath, baseRgba, w, h, maskAlpha, tintRgb, opacity) {
+  const out = new Uint8Array(w * h * 4);
+  for (let i = 0; i < w * h; i++) {
+    let r = baseRgba[i * 4];
+    let g = baseRgba[i * 4 + 1];
+    let b = baseRgba[i * 4 + 2];
+    const a = baseRgba[i * 4 + 3];
+    if (a < 20) {
+      r = 225;
+      g = 236;
+      b = 246;
+    }
+    const ma = maskAlpha[i] / 255;
+    if (ma > 0) {
+      const k = ma * opacity;
+      r = Math.round(r * (1 - k) + tintRgb[0] * k);
+      g = Math.round(g * (1 - k) + tintRgb[1] * k);
+      b = Math.round(b * (1 - k) + tintRgb[2] * k);
+    }
+    out[i * 4] = r;
+    out[i * 4 + 1] = g;
+    out[i * 4 + 2] = b;
+    out[i * 4 + 3] = 255;
   }
-  if (fa > 0) {
-    // Tint floor mask warm gold (225, 165, 50)
-    const k = fa * 0.55;
-    qa[i * 4] = Math.round(qa[i * 4] * (1 - k) + 225 * k);
-    qa[i * 4 + 1] = Math.round(qa[i * 4 + 1] * (1 - k) + 165 * k);
-    qa[i * 4 + 2] = Math.round(qa[i * 4 + 2] * (1 - k) + 50 * k);
-    qa[i * 4 + 3] = 255;
-  }
+  fs.writeFileSync(filePath, encodeRgbaPng(w, h, out));
 }
-fs.writeFileSync(path.join(QA_DIR, 'mask_qa_preview.png'), encodeRgbaPng(W, H, qa));
+
+writeQaOverlay(
+  path.join(QA_DIR, 'mask_qa_wall.png'),
+  shell1280,
+  W,
+  H,
+  wallAlpha,
+  [22, 188, 174],
+  0.66,
+);
+writeQaOverlay(
+  path.join(QA_DIR, 'mask_qa_floor.png'),
+  shell1280,
+  W,
+  H,
+  floorAlpha,
+  [235, 160, 38],
+  0.6,
+);
+writeQaOverlay(
+  path.join(QA_DIR, 'mask_qa_counter.png'),
+  counterCropRgba,
+  CW,
+  CH,
+  counterSoft,
+  [44, 165, 118],
+  0.55,
+);
 
 const wallPx = wallAlpha.reduce((s, v) => s + (v > 128 ? 1 : 0), 0);
 const floorPx = floorAlpha.reduce((s, v) => s + (v > 128 ? 1 : 0), 0);
 const counterPx = counterSoft.reduce((s, v) => s + (v > 128 ? 1 : 0), 0);
-console.log('Generated precision masks:', {
+console.log('Generated precision masks & QA previews:', {
   wall_plaster_mask: `${wallPx} px (${((wallPx / (W * H)) * 100).toFixed(1)}%)`,
   floor_surface_mask: `${floorPx} px (${((floorPx / (W * H)) * 100).toFixed(1)}%)`,
   counter_finish_mask: `${counterPx} px (${((counterPx / (CW * CH)) * 100).toFixed(1)}%)`,

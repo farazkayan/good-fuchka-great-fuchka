@@ -15,6 +15,7 @@ import {
   resetDraftToDefaults,
   resolveRenderedLayout,
   saveDraftToPresetSlot,
+  setWindowGroupModeInDraft,
   unequipTargetInDraft,
 } from '../customization/customizationManager';
 import type {
@@ -59,6 +60,7 @@ export interface DecorationModeCallbacks {
   readonly onPresetsUpdated: (
     nextCustomization: RestaurantCustomizationState,
   ) => void;
+  readonly onLayoutMetricsChanged?: () => void;
   readonly onExitDecorationMode: () => void;
 }
 
@@ -104,7 +106,8 @@ export class DecorationModeOverlay {
   private purchaseInFlight = false;
   private pendingOverwriteSlot: 0 | 1 | 2 | null = null;
   private toastTimer?: number;
-  private readonly atlasThumbCache = new Map<string, string>();
+  private readonly itemThumbCache = new Map<string, string>();
+  private lastStageShelfOpen = false;
   private readonly keydownHandler: (e: KeyboardEvent) => void;
 
   public constructor(
@@ -418,6 +421,7 @@ export class DecorationModeOverlay {
     }
 
     this.root.classList.remove('is-hidden');
+    this.syncStageMetrics();
     this.syncLiveSceneAndUi();
     void this.preloadCurrentCategory();
   }
@@ -437,6 +441,7 @@ export class DecorationModeOverlay {
       this.activeCategory = cat;
     }
     this.shelfExpanded = true;
+    this.syncStageMetrics();
     this.syncLiveSceneAndUi();
     void this.preloadCurrentCategory();
   }
@@ -458,6 +463,7 @@ export class DecorationModeOverlay {
     if (this.toastTimer !== undefined) {
       window.clearTimeout(this.toastTimer);
     }
+    this.setStageShelfClass(false);
     this.root.remove();
   }
 
@@ -475,6 +481,7 @@ export class DecorationModeOverlay {
     this.presetsModalBackdrop.classList.add('is-hidden');
     this.unsavedModalBackdrop.classList.add('is-hidden');
     this.root.classList.add('is-hidden');
+    this.syncStageMetrics();
     this.callbacks.onSelectionChanged(null, null);
     this.callbacks.onExitDecorationMode();
   }
@@ -485,7 +492,24 @@ export class DecorationModeOverlay {
       // Closing the catalogue clears temporary preview so it never accidentally persists
       this.draft = clearPreviewFromDraft(this.draft);
     }
+    this.syncStageMetrics();
     this.syncLiveSceneAndUi();
+  }
+
+  private syncStageMetrics(): void {
+    const shouldReserve = this.isOpen && this.shelfExpanded;
+    this.setStageShelfClass(shouldReserve);
+  }
+
+  private setStageShelfClass(open: boolean): void {
+    const gameRoot = document.getElementById('game-root');
+    if (gameRoot) {
+      gameRoot.classList.toggle('dm-stage-shelf-open', open);
+    }
+    if (open !== this.lastStageShelfOpen) {
+      this.lastStageShelfOpen = open;
+      this.callbacks.onLayoutMetricsChanged?.();
+    }
   }
 
   private selectCategory(category: CustomizationCategoryId): void {
@@ -506,7 +530,21 @@ export class DecorationModeOverlay {
     if (this.draft.preview) {
       this.draft = clearPreviewFromDraft(this.draft);
     }
+    if (this.activeCategory === 'windows') {
+      this.draft = setWindowGroupModeInDraft(this.draft, 'per_window');
+    }
     this.selectedTarget = { kind: 'anchor', anchorId };
+    this.syncLiveSceneAndUi();
+  }
+
+  private selectLinkedWindowsGroup(): void {
+    if (!this.draft) return;
+    uiSound.playTap();
+    if (this.draft.preview) {
+      this.draft = clearPreviewFromDraft(this.draft);
+    }
+    this.draft = setWindowGroupModeInDraft(this.draft, 'linked_all');
+    this.selectedTarget = { kind: 'window_group' };
     this.syncLiveSceneAndUi();
   }
 
@@ -534,7 +572,11 @@ export class DecorationModeOverlay {
       item.id,
     );
     uiSound.playTap();
-    this.showToast(`Equipped ${item.displayName}`);
+    this.showToast(
+      this.selectedTarget.kind === 'window_group'
+        ? `Equipped ${item.displayName} across all 3 windows`
+        : `Equipped ${item.displayName}`,
+    );
     this.syncLiveSceneAndUi();
   }
 
@@ -545,7 +587,9 @@ export class DecorationModeOverlay {
     this.showToast(
       this.selectedTarget.kind === 'surface'
         ? 'Restored default surface'
-        : 'Removed item from slot',
+        : this.selectedTarget.kind === 'window_group'
+          ? 'Cleared all 3 windows'
+          : 'Removed item from slot',
     );
     this.syncLiveSceneAndUi();
   }
@@ -820,11 +864,23 @@ export class DecorationModeOverlay {
       this.categoryRailEl.append(btn);
     }
 
-    // Shelf Header + Multi-Anchor Switcher
+    // Shelf Header + Multi-Anchor / Linked-Window Switcher
     const catMeta = CUSTOMIZATION_CATEGORY_BY_ID[this.activeCategory];
     this.shelfHeadingEl.textContent = catMeta.label;
     this.anchorSwitcherEl.innerHTML = '';
     if (!catMeta.isSurface) {
+      if (catMeta.id === 'windows') {
+        const linkedBtn = document.createElement('button');
+        linkedBtn.type = 'button';
+        const isLinkedSel = this.selectedTarget.kind === 'window_group';
+        linkedBtn.className = `dm-anchor-btn dm-anchor-btn-linked${isLinkedSel ? ' is-active' : ''}`;
+        linkedBtn.dataset.testid = 'dm-anchor-window_group';
+        linkedBtn.title = 'Apply one window treatment cleanly across all 3 storefront bays';
+        linkedBtn.textContent = 'All 3 Windows';
+        linkedBtn.addEventListener('click', () => this.selectLinkedWindowsGroup());
+        this.anchorSwitcherEl.append(linkedBtn);
+      }
+
       const anchors = getAnchorsForCategory(
         catMeta.id as Exclude<CustomizationCategoryId, 'walls' | 'flooring' | 'counter'>,
       );
@@ -841,7 +897,7 @@ export class DecorationModeOverlay {
         btn.title = active
           ? anchor.label
           : 'Place a compatible table first to unlock this slot';
-        btn.textContent = anchor.label.replace(/ Table Accent| Ceiling Pendant| Window Bay/g, '');
+        btn.textContent = anchor.shortLabel ?? anchor.label;
         btn.addEventListener('click', () => this.selectAnchor(anchor.id));
         this.anchorSwitcherEl.append(btn);
       }
@@ -903,17 +959,16 @@ export class DecorationModeOverlay {
     const img = document.createElement('img');
     img.alt = item.displayName;
     img.loading = 'lazy';
-    if (item.atlasCell) {
-      const cachedThumb = this.atlasThumbCache.get(item.id);
+    if (item.atlasCell || item.runtimeCropPart) {
+      const cachedThumb = this.itemThumbCache.get(item.id);
       if (cachedThumb) {
         img.src = cachedThumb;
       } else {
-        // Generate exact cell thumbnail respecting safeTopPadPx without clipping hanging cords
         void this.assetLoader
-          .getAtlasCellThumbnailDataUrl(item.id)
+          .getItemThumbnailDataUrl(item.id)
           .then((url) => {
             if (!url) return;
-            this.atlasThumbCache.set(item.id, url);
+            this.itemThumbCache.set(item.id, url);
             if (img.isConnected) img.src = url;
           });
       }
@@ -938,7 +993,10 @@ export class DecorationModeOverlay {
       eqBtn.textContent = 'Equipped ✓';
       actions.append(eqBtn);
 
-      if (this.selectedTarget.kind === 'anchor') {
+      if (
+        this.selectedTarget.kind === 'anchor' ||
+        this.selectedTarget.kind === 'window_group'
+      ) {
         const rmBtn = document.createElement('button');
         rmBtn.type = 'button';
         rmBtn.className = 'dm-card-btn dm-card-btn-remove';
@@ -1007,6 +1065,9 @@ export class DecorationModeOverlay {
   private getTargetLabel(target: CustomizationTarget): string {
     if (target.kind === 'surface') {
       return SURFACE_REGIONS_BY_TYPE[target.surface].label;
+    }
+    if (target.kind === 'window_group') {
+      return 'All 3 Windows (Linked)';
     }
     return getAnchorById(target.anchorId)?.label ?? 'Selected Spot';
   }

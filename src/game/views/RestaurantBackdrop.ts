@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import { ASSET_KEYS } from '../assets/assetManifest';
-import { COLORS, GAME_HEIGHT, GAME_WIDTH } from '../constants';
+import { COLORS, GAME_WIDTH } from '../constants';
 import {
   getItemTextureKey,
   RestaurantAssetLoader,
@@ -9,47 +9,57 @@ import {
 import { SurfaceCompositor } from '../customization/SurfaceCompositor';
 import { createDefaultRestaurantLayout } from '../customization/customizationManager';
 import type {
+  AnchorDef,
   CustomizationCategoryId,
+  CustomizationItemDef,
   CustomizationTarget,
   RestaurantLayoutData,
+  ShadowFootprintKind,
 } from '../customization/customizationTypes';
 import {
   resolveExteriorBackdrop,
   type ExteriorBackdropSelection,
 } from '../customization/exteriorResolver';
 import {
-  COUNTER_SLAB_FRONT_LIP_Y,
+  computeAnchorRenderDepth,
+  COUNTER_CABINET_HEIGHT,
+  COUNTER_CABINET_TOP_Y,
   COUNTER_SLAB_HEIGHT,
   COUNTER_SLAB_TOP_Y,
   findCustomizationTargetAtPoint,
   getAnchorById,
   isAnchorActiveInLayout,
+  isWindowBayAnchorId,
   resolveAnchorWorldPosition,
   RESTAURANT_ANCHORS,
   SHELL_LOGICAL_HEIGHT,
   SHELL_LOGICAL_WIDTH,
   SHELL_OFFSET_Y,
   SURFACE_REGIONS_BY_TYPE,
+  WINDOW_BAY_ANCHOR_IDS,
+  WINDOW_BAY_RECT_BY_ANCHOR_ID,
 } from '../customization/restaurantAnchors';
 import { getCatalogItemById } from '../customization/restaurantCatalog';
 import type { DecorationCategory, DecorationId } from '../shop/shopTypes';
 import { uiSound } from '../utils/audio';
 
 /**
- * Renders the live Maple Row Bengali fuchka cafe interior in cleanly separated
- * depth layers powered by the Task 017 customisation system:
- *   - Depth 1:   Dynamic Maple Row exterior (16 season × time-of-day plates) visible through windows/door
- *   - Depth 2:   Translucent window glass sheen overlay
- *   - Depth 3:   Approved `interior_shell_master.png` architectural shell
- *   - Depth 4:   Masked wall plaster finish composite (brick/timber/frames preserved)
- *   - Depth 5:   Perspective-projected masked floor finish composite (sun shafts preserved)
- *   - Depth 6–15: Independent anchor sprites (rugs, windows, wall decor, sconces, benches,
- *                 chairs, tables/bistro sets, parented tabletops, plants, ceiling pendants + glows, garlands)
- *   - Depth 16:  Subtle golden-hour/dusk tint (owned by CounterView)
- *   - Depth 20:  CustomerSprite (hidden during live decoration mode)
- *   - Depth 29–30: Foreground oak counter slab + masked counter finish + warm wood apron
- *   - Depth 31–32: Interactive foreground props (POS register, tip jar, spice caddy) + runners
- *   - Depth 48:  Restrained Decoration Mode interactive anchor dots & selection highlight
+ * Renders the live Maple Row Bengali fuchka café interior in cleanly separated
+ * depth layers powered by the Task 017 v2 visual rebuild:
+ *   - Depth 1:     Dynamic Maple Row exterior (16 season × time-of-day plates)
+ *   - Depth 2:     Translucent window glass sheen overlay
+ *   - Depth 3:     Approved `interior_shell_master.png` architectural shell
+ *   - Depth 4:     Masked watercolor-preserving wall finish composite
+ *   - Depth 5:     Bilinear perspective-projected masked floor finish composite
+ *   - Depth 6–15:  Y-sorted dining room furniture (3 staggered table groups + 6 chairs),
+ *                  rugs, window treatments (fitted per mount style), wall decor, sconces,
+ *                  benches, parented tabletops, plants, ceiling pendants + light pools, garlands
+ *   - Depth 16:    Subtle golden-hour/dusk tint (owned by CounterView)
+ *   - Depth 20:    CustomerSprite (hidden during live decoration mode)
+ *   - Depth 29.5:  Illustrated watercolor wood cabinet front panelling (ZERO flat vector boxes)
+ *   - Depth 30:    Full-width continuous foreground oak counter slab + masked finish composite
+ *   - Depth 31–32: Crisp grounded foreground counter props (POS register, tip jar, spice caddy)
+ *   - Depth 47–48: Restrained Decoration Mode interactive highlights & anchor pins
  */
 export class RestaurantBackdrop {
   private readonly scene: Phaser.Scene;
@@ -63,16 +73,17 @@ export class RestaurantBackdrop {
   private shellImage!: Phaser.GameObjects.Image;
   private wallOverlayImage!: Phaser.GameObjects.Image;
   private floorOverlayImage!: Phaser.GameObjects.Image;
+  private counterCabinetImage!: Phaser.GameObjects.Image;
+  private counterCabinetOverlay!: Phaser.GameObjects.Image;
   private counterSlabImage!: Phaser.GameObjects.Image;
   private counterFinishOverlay!: Phaser.GameObjects.Image;
-  private counterCabinetApron!: Phaser.GameObjects.Graphics;
 
   private readonly anchorSprites = new Map<string, Phaser.GameObjects.Image>();
-  private readonly anchorShadows = new Map<string, Phaser.GameObjects.Ellipse>();
+  private readonly anchorShadows = new Map<string, Phaser.GameObjects.Graphics>();
   private readonly anchorGlows = new Map<string, Phaser.GameObjects.Graphics>();
 
   private tipJarSprite!: Phaser.GameObjects.Image;
-  private tipJarBaseScale = 0.41;
+  private tipJarBaseScale = 0.4;
   private readonly counterPropSprites: Phaser.GameObjects.Image[] = [];
   private lampGlowTweens: Phaser.Tweens.Tween[] = [];
   private reducedMotion = false;
@@ -111,7 +122,6 @@ export class RestaurantBackdrop {
     this.buildDecorationOverlayGraphics();
     this.bindDecorationPointerHandlers();
 
-    // Kick off initial structural + default layout load immediately
     void this.applyCustomizationLayout(this.currentLayout, this.currentExterior);
   }
 
@@ -127,9 +137,6 @@ export class RestaurantBackdrop {
     this.refreshLightGlowTweens();
   }
 
-  /**
-   * Subtle diegetic bounce + rising warm coin glint when a customer leaves a tip.
-   */
   public playTipJarBounce(reducedMotion = this.reducedMotion): void {
     if (!this.tipJarSprite || !this.tipJarSprite.active) {
       return;
@@ -158,7 +165,7 @@ export class RestaurantBackdrop {
     });
 
     const coinX = this.tipJarSprite.x;
-    const coinY = this.tipJarSprite.y - 56;
+    const coinY = this.tipJarSprite.y - 54;
     const coin = this.scene.add
       .circle(coinX, coinY - 22, 6.5, COLORS.MARIGOLD_BRIGHT, 0.98)
       .setStrokeStyle(1.8, COLORS.PLUM_INK, 0.95)
@@ -178,9 +185,6 @@ export class RestaurantBackdrop {
     });
   }
 
-  /**
-   * Preserves legacy After-Hours Shop counter accents (Brass Tip Jar & Counter Runners).
-   */
   public applyDecorations(
     equipped: Readonly<Record<DecorationCategory, DecorationId>>,
   ): void {
@@ -198,17 +202,13 @@ export class RestaurantBackdrop {
     const nextTipKey = useBrassTipPot
       ? ASSET_KEYS.SHOP_DECO_BRASS_TIP_JAR
       : ASSET_KEYS.COUNTER_TIP_JAR;
-    this.tipJarBaseScale = useBrassTipPot ? 0.45 : 0.39;
+    this.tipJarBaseScale = useBrassTipPot ? 0.44 : 0.38;
     if (this.tipJarSprite.texture.key !== nextTipKey) {
       this.tipJarSprite.setTexture(nextTipKey);
     }
     this.tipJarSprite.setScale(this.tipJarBaseScale);
   }
 
-  /**
-   * Applies the full Task 017 layout (global surfaces + all independent anchors +
-   * dynamic Maple Row exterior), lazily loading any newly needed textures.
-   */
   public async applyCustomizationLayout(
     layout: RestaurantLayoutData,
     exterior: ExteriorBackdropSelection,
@@ -245,9 +245,11 @@ export class RestaurantBackdrop {
       this.activeCategory = null;
     }
 
-    // Gently fade counter props slightly during decoration mode so the full counter surface is legible & clickable
+    // Keep foreground counter props crisp & grounded (never ghostly translucent smudges!);
+    // disable their gameplay pointer handlers while decorating so clicking anywhere on the
+    // counter cleanly selects the counter finish.
     for (const prop of this.counterPropSprites) {
-      prop.setAlpha(active ? 0.38 : 1);
+      prop.setAlpha(1);
       if (active) {
         prop.disableInteractive();
       } else {
@@ -272,7 +274,6 @@ export class RestaurantBackdrop {
   private buildArchitecturalLayers(): void {
     const ox = this.offsetX;
 
-    // Fallback backdrop until structural shell image finishes decoding (<100ms)
     this.exteriorImage = this.scene.add
       .image(ox, SHELL_OFFSET_Y, ASSET_KEYS.COUNTER_INTERIOR_BG)
       .setOrigin(0, 0)
@@ -283,7 +284,7 @@ export class RestaurantBackdrop {
       .image(ox, SHELL_OFFSET_Y, ASSET_KEYS.COUNTER_INTERIOR_BG)
       .setOrigin(0, 0)
       .setDisplaySize(SHELL_LOGICAL_WIDTH, SHELL_LOGICAL_HEIGHT)
-      .setAlpha(0.64)
+      .setAlpha(0.54)
       .setVisible(false)
       .setDepth(2);
 
@@ -311,10 +312,10 @@ export class RestaurantBackdrop {
 
   private buildLegacyCounterRunners(): void {
     const ox = this.offsetX;
-    const runnerX = ox + 468;
-    const runnerY = COUNTER_SLAB_TOP_Y + 14;
-    const runnerW = 468;
-    const runnerH = 50;
+    const runnerX = ox + 474;
+    const runnerY = COUNTER_SLAB_TOP_Y + 18;
+    const runnerW = 460;
+    const runnerH = 48;
 
     this.jamdaniRunner = this.scene.add.graphics().setDepth(31).setVisible(false);
     this.jamdaniRunner.fillStyle(COLORS.PLUM_INK, 0.16);
@@ -368,48 +369,63 @@ export class RestaurantBackdrop {
   private buildForegroundCounterAndProps(): void {
     const ox = this.offsetX;
 
-    // Warm hand-painted oak front cabinet apron beneath the counter slab bevel (y = 636..720)
-    this.counterCabinetApron = this.scene.add.graphics().setDepth(29);
-    this.drawCounterCabinetApron(0x8a5c3a, 0x6c4327);
+    // Watercolor-illustrated front cabinet panelling (derived from interior_shell_master wainscoting)
+    this.counterCabinetImage = this.scene.add
+      .image(ox, COUNTER_CABINET_TOP_Y, ASSET_KEYS.COUNTER_SLAB_FG)
+      .setOrigin(0, 0)
+      .setDisplaySize(GAME_WIDTH, COUNTER_CABINET_HEIGHT)
+      .setVisible(false)
+      .setDepth(29.5);
 
-    // Master oak counter slab (switches to cropped counter_slab_oak_default once decoded)
+    this.counterCabinetOverlay = this.scene.add
+      .image(ox, COUNTER_CABINET_TOP_Y, ASSET_KEYS.COUNTER_SLAB_FG)
+      .setOrigin(0, 0)
+      .setDisplaySize(GAME_WIDTH, COUNTER_CABINET_HEIGHT)
+      .setVisible(false)
+      .setDepth(29.6);
+
+    // Full-width edge-to-edge continuous oak worktop slab (0..1280, y=566..670)
     this.counterSlabImage = this.scene.add
-      .image(ox, COUNTER_SLAB_TOP_Y - 12, ASSET_KEYS.COUNTER_SLAB_FG)
+      .image(ox, COUNTER_SLAB_TOP_Y, ASSET_KEYS.COUNTER_SLAB_FG)
       .setOrigin(0, 0)
       .setDisplaySize(GAME_WIDTH, COUNTER_SLAB_HEIGHT)
       .setDepth(30);
 
-    // Masked alternative counter surface finish composite
+    // Masked alternative counter worktop finish composite
     this.counterFinishOverlay = this.scene.add
-      .image(ox, COUNTER_SLAB_TOP_Y - 12, ASSET_KEYS.COUNTER_SLAB_FG)
+      .image(ox, COUNTER_SLAB_TOP_Y, ASSET_KEYS.COUNTER_SLAB_FG)
       .setOrigin(0, 0)
       .setDisplaySize(GAME_WIDTH, COUNTER_SLAB_HEIGHT)
       .setVisible(false)
       .setDepth(30.4);
 
-    // Subtle grounded contact shadows for foreground counter props
+    // Crisp layered contact shadows grounding foreground props cleanly onto the oak worktop
     const shadows = this.scene.add.graphics().setDepth(31);
-    shadows.fillStyle(COLORS.PLUM_INK, 0.16);
-    shadows.fillEllipse(ox + 108, 640, 140, 20);
-    shadows.fillEllipse(ox + 424, 634, 68, 14);
-    shadows.fillEllipse(ox + 1172, 628, 136, 18);
+    shadows.fillStyle(COLORS.PLUM_INK, 0.14);
+    shadows.fillEllipse(ox + 106, 650, 148, 22);
+    shadows.fillEllipse(ox + 416, 644, 68, 15);
+    shadows.fillEllipse(ox + 1172, 642, 140, 20);
+    shadows.fillStyle(COLORS.PLUM_INK, 0.22);
+    shadows.fillEllipse(ox + 106, 649, 114, 13);
+    shadows.fillEllipse(ox + 416, 643, 48, 9);
+    shadows.fillEllipse(ox + 1172, 641, 108, 12);
 
     const posRegister = this.scene.add
-      .image(ox + 108, 644, ASSET_KEYS.COUNTER_POS_REGISTER)
+      .image(ox + 106, 654, ASSET_KEYS.COUNTER_POS_REGISTER)
       .setOrigin(0.5, 1)
-      .setScale(0.44)
+      .setScale(0.43)
       .setDepth(32);
 
     this.tipJarSprite = this.scene.add
-      .image(ox + 424, 638, ASSET_KEYS.COUNTER_TIP_JAR)
+      .image(ox + 416, 648, ASSET_KEYS.COUNTER_TIP_JAR)
       .setOrigin(0.5, 1)
       .setScale(this.tipJarBaseScale)
       .setDepth(32);
 
     const spiceCaddy = this.scene.add
-      .image(ox + 1172, 632, ASSET_KEYS.COUNTER_SPICE_CADDY)
+      .image(ox + 1172, 646, ASSET_KEYS.COUNTER_SPICE_CADDY)
       .setOrigin(0.5, 1)
-      .setScale(0.42)
+      .setScale(0.41)
       .setDepth(32);
 
     this.counterPropSprites.push(posRegister, this.tipJarSprite, spiceCaddy);
@@ -419,13 +435,13 @@ export class RestaurantBackdrop {
       getBaseScale: () => number;
       wiggleAngle: number;
     }[] = [
-      { sprite: posRegister, getBaseScale: () => 0.44, wiggleAngle: 0 },
+      { sprite: posRegister, getBaseScale: () => 0.43, wiggleAngle: 0 },
       {
         sprite: this.tipJarSprite,
         getBaseScale: () => this.tipJarBaseScale,
         wiggleAngle: 4,
       },
-      { sprite: spiceCaddy, getBaseScale: () => 0.42, wiggleAngle: -2.5 },
+      { sprite: spiceCaddy, getBaseScale: () => 0.41, wiggleAngle: -2.5 },
     ];
 
     for (const item of interactiveProps) {
@@ -484,29 +500,6 @@ export class RestaurantBackdrop {
     }
   }
 
-  private drawCounterCabinetApron(baseFill: number, panelShadow: number): void {
-    const ox = this.offsetX;
-    const g = this.counterCabinetApron;
-    g.clear();
-    const topY = COUNTER_SLAB_FRONT_LIP_Y - 10;
-    const h = GAME_HEIGHT - topY;
-    g.fillStyle(baseFill, 1);
-    g.fillRect(ox, topY, GAME_WIDTH, h);
-    // Subtle recessed timber cabinet moulding panels
-    g.fillStyle(panelShadow, 0.35);
-    g.fillRect(ox, topY, GAME_WIDTH, 10);
-    const panelCount = 4;
-    const gap = 22;
-    const panelW = (GAME_WIDTH - gap * (panelCount + 1)) / panelCount;
-    for (let i = 0; i < panelCount; i++) {
-      const px = ox + gap + i * (panelW + gap);
-      g.fillStyle(panelShadow, 0.24);
-      g.fillRoundedRect(px, topY + 18, panelW, h - 28, 6);
-      g.lineStyle(2, COLORS.PLUM_INK, 0.42);
-      g.strokeRoundedRect(px, topY + 18, panelW, h - 28, 6);
-    }
-  }
-
   private applyStructuralTextures(exterior: ExteriorBackdropSelection): void {
     if (this.scene.textures.exists(exterior.textureKey)) {
       this.exteriorImage
@@ -519,7 +512,7 @@ export class RestaurantBackdrop {
       this.glassSheenImage
         .setTexture(STRUCTURAL_TEXTURE_KEYS.GLASS_SHEEN)
         .setDisplaySize(SHELL_LOGICAL_WIDTH, SHELL_LOGICAL_HEIGHT)
-        .setAlpha(0.58)
+        .setAlpha(0.52)
         .setVisible(true);
     }
 
@@ -527,6 +520,13 @@ export class RestaurantBackdrop {
       this.shellImage
         .setTexture(STRUCTURAL_TEXTURE_KEYS.SHELL)
         .setDisplaySize(SHELL_LOGICAL_WIDTH, SHELL_LOGICAL_HEIGHT)
+        .setVisible(true);
+    }
+
+    if (this.scene.textures.exists(STRUCTURAL_TEXTURE_KEYS.COUNTER_CABINET_BASE)) {
+      this.counterCabinetImage
+        .setTexture(STRUCTURAL_TEXTURE_KEYS.COUNTER_CABINET_BASE)
+        .setDisplaySize(GAME_WIDTH, COUNTER_CABINET_HEIGHT)
         .setVisible(true);
     }
 
@@ -552,7 +552,7 @@ export class RestaurantBackdrop {
       this.wallOverlayImage.setVisible(false);
     }
 
-    // 2. Perspective-Projected Masked Floor Finish
+    // 2. Bilinear Perspective-Projected Masked Floor Finish
     const floorKey = this.surfaceCompositor.getOrCreateFloorComposite(
       layout.surfaces.floor,
     );
@@ -565,7 +565,7 @@ export class RestaurantBackdrop {
       this.floorOverlayImage.setVisible(false);
     }
 
-    // 3. Contour-Preserving Masked Counter Slab Finish
+    // 3. Full-Width Counter Slab Finish + Watercolor-Glazed Cabinet Panelling
     const counterKey = this.surfaceCompositor.getOrCreateCounterComposite(
       layout.surfaces.counter,
     );
@@ -578,17 +578,16 @@ export class RestaurantBackdrop {
       this.counterFinishOverlay.setVisible(false);
     }
 
-    // Harmonize counter cabinet apron subtly with chosen counter finish
-    if (layout.surfaces.counter === 'counter_finish_forest_green') {
-      this.drawCounterCabinetApron(0x285640, 0x1a3b2b);
-    } else if (layout.surfaces.counter === 'counter_finish_charcoal_soapstone') {
-      this.drawCounterCabinetApron(0x46484c, 0x2c2e32);
-    } else if (layout.surfaces.counter === 'counter_finish_smoked_walnut') {
-      this.drawCounterCabinetApron(0x5b3c28, 0x3e2719);
-    } else if (layout.surfaces.counter === 'counter_finish_ivory_marble') {
-      this.drawCounterCabinetApron(0x9a7554, 0x775639);
+    const cabinetKey = this.surfaceCompositor.getOrCreateCounterCabinetComposite(
+      layout.surfaces.counter,
+    );
+    if (cabinetKey && this.scene.textures.exists(cabinetKey)) {
+      this.counterCabinetOverlay
+        .setTexture(cabinetKey)
+        .setDisplaySize(GAME_WIDTH, COUNTER_CABINET_HEIGHT)
+        .setVisible(true);
     } else {
-      this.drawCounterCabinetApron(0x8a5c3a, 0x6c4327);
+      this.counterCabinetOverlay.setVisible(false);
     }
   }
 
@@ -613,18 +612,27 @@ export class RestaurantBackdrop {
       }
 
       const pos = resolveAnchorWorldPosition(anchor);
-      const worldX = ox + pos.x;
-      const worldY = pos.y + (item.offsetY ?? 0);
+      const renderDepth = computeAnchorRenderDepth(anchor);
 
       let sprite = existingSprite;
       if (!sprite) {
-        sprite = this.scene.add.image(worldX, worldY, texKey);
+        sprite = this.scene.add.image(ox + pos.x, pos.y, texKey);
         this.anchorSprites.set(anchor.id, sprite);
       } else if (sprite.texture.key !== texKey) {
         sprite.setTexture(texKey);
       }
 
-      // Fit cleanly inside anchor fitWidth x fitHeight while preserving natural aspect ratio
+      // Special architectural fitting for window treatments per mount style
+      if (isWindowBayAnchorId(anchor.id) && item.windowMountStyle) {
+        this.fitWindowTreatmentSprite(sprite, anchor, item);
+        sprite.setDepth(renderDepth).setVisible(true);
+        existingShadow?.setVisible(false);
+        existingGlow?.setVisible(false);
+        continue;
+      }
+
+      const worldX = ox + pos.x;
+      const worldY = pos.y + (item.offsetY ?? 0);
       const srcW = Math.max(1, sprite.width);
       const srcH = Math.max(1, sprite.height);
       const scaleAdjust = item.scaleAdjust ?? 1;
@@ -637,40 +645,30 @@ export class RestaurantBackdrop {
         .setScale(fitScale)
         .setAngle(anchor.rotationDeg)
         .setFlipX(Boolean(anchor.flipX))
-        .setDepth(anchor.depth)
+        .setDepth(renderDepth)
         .setVisible(true);
 
-      // Soft contact shadow for grounded floor furniture & plants (not rugs/windows/lights)
-      const needsFloorShadow =
-        anchor.category === 'tables' ||
-        anchor.category === 'chairs' ||
-        anchor.category === 'benches' ||
-        anchor.category === 'plants';
-      if (needsFloorShadow) {
-        const shadowW = Math.min(anchor.fitWidth * 0.82, sprite.displayWidth * 0.82);
-        const shadowH = Math.max(12, Math.round(shadowW * 0.16));
+      // Footprint-specific layered grounded floor shadow
+      const shadowKind = this.resolveShadowKind(anchor, item);
+      if (shadowKind !== 'none') {
         let shadow = existingShadow;
         if (!shadow) {
-          shadow = this.scene.add.ellipse(
-            worldX,
-            worldY - 2,
-            shadowW,
-            shadowH,
-            COLORS.PLUM_INK,
-            0.16,
-          );
+          shadow = this.scene.add.graphics();
           this.anchorShadows.set(anchor.id, shadow);
         }
-        shadow
-          .setPosition(worldX, worldY - 2)
-          .setSize(shadowW, shadowH)
-          .setDepth(anchor.depth - 0.15)
-          .setVisible(true);
+        this.drawGroundedShadow(
+          shadow,
+          shadowKind,
+          worldX,
+          worldY,
+          sprite.displayWidth,
+          renderDepth - 0.12,
+        );
       } else {
         existingShadow?.setVisible(false);
       }
 
-      // Subtle warm glow halo beneath equipped ceiling pendants & wall sconces
+      // Subtle warm glow pool beneath equipped ceiling pendants & wall sconces
       const isLightFixture =
         anchor.category === 'ceiling_lights' || anchor.category === 'wall_lights';
       if (isLightFixture) {
@@ -681,22 +679,122 @@ export class RestaurantBackdrop {
         }
         const glowY =
           anchor.category === 'ceiling_lights'
-            ? worldY + sprite.displayHeight * 0.85
+            ? worldY + sprite.displayHeight * 0.84
             : worldY;
-        const rOuter = anchor.category === 'ceiling_lights' ? 46 : 32;
-        const rInner = anchor.category === 'ceiling_lights' ? 22 : 16;
+        const rOuter = anchor.category === 'ceiling_lights' ? 52 : 34;
+        const rInner = anchor.category === 'ceiling_lights' ? 24 : 16;
         glow.clear();
-        glow.fillStyle(COLORS.LANTERN_GLOW, 0.13);
+        glow.fillStyle(COLORS.LANTERN_GLOW, 0.11);
         glow.fillCircle(worldX, glowY, rOuter);
-        glow.fillStyle(COLORS.LANTERN_GLOW, 0.1);
+        glow.fillStyle(COLORS.LANTERN_GLOW, 0.09);
         glow.fillCircle(worldX, glowY, rInner);
-        glow.setDepth(anchor.depth - 0.1).setVisible(true);
+        glow.setDepth(renderDepth - 0.1).setVisible(true);
       } else {
         existingGlow?.setVisible(false);
       }
     }
 
     this.refreshLightGlowTweens();
+  }
+
+  /**
+   * Fits window treatments accurately inside their measured window bay opening:
+   * - `full_drapes`: rod sits cleanly at window head, parted panels hang to sill
+   * - `cafe_half`: lower half-curtains sit across lower ~56% of bay keeping transom & view clear
+   * - `roman_blind`: woven shade mounts at window head, hanging cleanly over upper ~46%
+   */
+  private fitWindowTreatmentSprite(
+    sprite: Phaser.GameObjects.Image,
+    anchor: AnchorDef,
+    item: CustomizationItemDef,
+  ): void {
+    if (!isWindowBayAnchorId(anchor.id)) return;
+    const bay = WINDOW_BAY_RECT_BY_ANCHOR_ID[anchor.id];
+    const cx = this.offsetX + bay.x + bay.width / 2;
+
+    sprite.setAngle(0).setFlipX(false);
+
+    if (item.windowMountStyle === 'full_drapes') {
+      sprite
+        .setOrigin(0.5, 0)
+        .setPosition(cx, bay.y - 2)
+        .setDisplaySize(bay.width + 16, bay.height + 6);
+      return;
+    }
+
+    if (item.windowMountStyle === 'cafe_half') {
+      const targetH = Math.round(bay.height * 0.56);
+      sprite
+        .setOrigin(0.5, 1)
+        .setPosition(cx, bay.y + bay.height + 2)
+        .setDisplaySize(bay.width + 8, targetH);
+      return;
+    }
+
+    // roman_blind
+    const blindH = Math.round(bay.height * 0.46);
+    sprite
+      .setOrigin(0.5, 0)
+      .setPosition(cx, bay.y + 1)
+      .setDisplaySize(bay.width + 4, blindH);
+  }
+
+  private resolveShadowKind(
+    anchor: AnchorDef,
+    item: CustomizationItemDef,
+  ): ShadowFootprintKind {
+    if (item.shadowKind) return item.shadowKind;
+    if (anchor.category === 'tables') return 'table_round';
+    if (anchor.category === 'chairs') return 'chair';
+    if (anchor.category === 'benches') return 'bench';
+    if (anchor.category === 'plants') return 'plant';
+    return 'none';
+  }
+
+  private drawGroundedShadow(
+    g: Phaser.GameObjects.Graphics,
+    kind: ShadowFootprintKind,
+    x: number,
+    y: number,
+    displayWidth: number,
+    depth: number,
+  ): void {
+    g.clear();
+    if (kind === 'table_round') {
+      const w = displayWidth * 0.86;
+      const h = Math.max(14, Math.round(w * 0.22));
+      g.fillStyle(COLORS.PLUM_INK, 0.13);
+      g.fillEllipse(x, y - 2, w, h);
+      g.fillStyle(COLORS.PLUM_INK, 0.2);
+      g.fillEllipse(x, y - 2, w * 0.54, h * 0.56);
+    } else if (kind === 'table_square') {
+      const w = displayWidth * 0.88;
+      const h = Math.max(15, Math.round(w * 0.21));
+      g.fillStyle(COLORS.PLUM_INK, 0.14);
+      g.fillRoundedRect(x - w / 2, y - h / 2 - 2, w, h, 8);
+      g.fillStyle(COLORS.PLUM_INK, 0.18);
+      g.fillEllipse(x, y - 2, w * 0.72, h * 0.52);
+    } else if (kind === 'chair') {
+      const w = displayWidth * 0.72;
+      const h = Math.max(10, Math.round(w * 0.22));
+      g.fillStyle(COLORS.PLUM_INK, 0.13);
+      g.fillEllipse(x, y - 1, w, h);
+      g.fillStyle(COLORS.PLUM_INK, 0.17);
+      g.fillEllipse(x, y - 1, w * 0.58, h * 0.55);
+    } else if (kind === 'bench') {
+      const w = displayWidth * 0.9;
+      const h = Math.max(14, Math.round(w * 0.13));
+      g.fillStyle(COLORS.PLUM_INK, 0.15);
+      g.fillRoundedRect(x - w / 2, y - h / 2 - 2, w, h, 7);
+    } else if (kind === 'plant') {
+      const w = displayWidth * 0.54;
+      const h = Math.max(13, Math.round(w * 0.26));
+      g.fillStyle(COLORS.PLUM_INK, 0.15);
+      g.fillEllipse(x, y - 2, w, h);
+      g.fillStyle(COLORS.PLUM_INK, 0.22);
+      g.fillEllipse(x, y - 2, w * 0.62, h * 0.58);
+    }
+    g.setDepth(depth).setVisible(true);
   }
 
   private refreshLightGlowTweens(): void {
@@ -719,8 +817,8 @@ export class RestaurantBackdrop {
       glow.setAlpha(1);
       const tw = this.scene.tweens.add({
         targets: glow,
-        alpha: 0.52,
-        duration: 2200,
+        alpha: 0.56,
+        duration: 2400,
         delay: idx * 360,
         yoyo: true,
         repeat: -1,
@@ -777,7 +875,7 @@ export class RestaurantBackdrop {
       }
       const localX = pointer.worldX - this.offsetX;
       const localY = pointer.worldY;
-      if (localX < 0 || localX > GAME_WIDTH || localY < 0 || localY > GAME_HEIGHT) {
+      if (localX < 0 || localX > GAME_WIDTH || localY < 0 || localY > 720) {
         return;
       }
       const hit = findCustomizationTargetAtPoint(
@@ -812,16 +910,20 @@ export class RestaurantBackdrop {
     hg.clear();
     mg.clear();
 
-    // 1. Calm, restrained anchor markers: only show pins for the active category, selected, or hovered slot
+    // 1. Calm, restrained anchor markers: only show pins for active category, selected, or hovered slot
     for (const anchor of RESTAURANT_ANCHORS) {
       if (!isAnchorActiveInLayout(anchor.id, this.currentLayout)) continue;
       const isOccupied = Boolean(this.currentLayout.anchors[anchor.id]);
       const isSelected =
-        this.selectedTarget?.kind === 'anchor' &&
-        this.selectedTarget.anchorId === anchor.id;
+        (this.selectedTarget?.kind === 'anchor' &&
+          this.selectedTarget.anchorId === anchor.id) ||
+        (this.selectedTarget?.kind === 'window_group' &&
+          isWindowBayAnchorId(anchor.id));
       const isHovered =
-        this.hoveredTarget?.kind === 'anchor' &&
-        this.hoveredTarget.anchorId === anchor.id;
+        (this.hoveredTarget?.kind === 'anchor' &&
+          this.hoveredTarget.anchorId === anchor.id) ||
+        (this.hoveredTarget?.kind === 'window_group' &&
+          isWindowBayAnchorId(anchor.id));
       const matchesCategory =
         this.activeCategory !== null &&
         anchor.allowedCategories.includes(
@@ -832,7 +934,7 @@ export class RestaurantBackdrop {
         const pos = resolveAnchorWorldPosition(anchor);
         const mx = ox + pos.x;
         const my = pos.y + anchor.hitOffsetY;
-        const r = isSelected ? 12 : isHovered ? 11 : 9;
+        const r = isSelected ? 11 : isHovered ? 10 : 8;
 
         mg.fillStyle(COLORS.PLUM_INK, 0.24);
         mg.fillCircle(mx, my + 2, r + 1);
@@ -841,12 +943,12 @@ export class RestaurantBackdrop {
           isSelected ? 0.96 : 0.88,
         );
         mg.fillCircle(mx, my, r);
-        mg.lineStyle(isSelected ? 2.6 : 1.8, COLORS.PLUM_INK, 0.9);
+        mg.lineStyle(isSelected ? 2.4 : 1.8, COLORS.PLUM_INK, 0.9);
         mg.strokeCircle(mx, my, r);
 
         if (!isOccupied) {
           const arm = Math.max(3, Math.round(r * 0.42));
-          mg.lineStyle(1.9, COLORS.PLUM_INK, 0.9);
+          mg.lineStyle(1.8, COLORS.PLUM_INK, 0.9);
           mg.lineBetween(mx - arm, my, mx + arm, my);
           mg.lineBetween(mx, my - arm, mx, my + arm);
         } else {
@@ -856,7 +958,7 @@ export class RestaurantBackdrop {
       }
     }
 
-    // 2. Restrained highlight outline on hovered target (soft cream) & selected target (warm marigold)
+    // 2. Restrained highlight outline on hovered & selected target
     if (
       this.hoveredTarget &&
       JSON.stringify(this.hoveredTarget) !== JSON.stringify(this.selectedTarget)
@@ -864,7 +966,7 @@ export class RestaurantBackdrop {
       this.drawTargetHighlight(hg, this.hoveredTarget, 0xfff7e2, 0.08, 0xfff7e2, 0.55, 2.0);
     }
     if (this.selectedTarget) {
-      this.drawTargetHighlight(hg, this.selectedTarget, 0xe5a638, 0.1, 0xe5a638, 0.72, 2.4);
+      this.drawTargetHighlight(hg, this.selectedTarget, 0xe5a638, 0.09, 0xe5a638, 0.72, 2.4);
     }
   }
 
@@ -882,7 +984,6 @@ export class RestaurantBackdrop {
       const region = SURFACE_REGIONS_BY_TYPE[target.surface];
       g.fillStyle(fillHex, fillAlpha);
       g.lineStyle(lineWidth, strokeHex, strokeAlpha);
-      // For walls, highlight the left and right dining walls only so the upper beam line never cuts through pendants
       const polys =
         target.surface === 'wall'
           ? region.polygons.slice(0, 2)
@@ -891,6 +992,17 @@ export class RestaurantBackdrop {
         const pts = poly.map((p) => new Phaser.Math.Vector2(ox + p.x, p.y));
         g.fillPoints(pts, true);
         g.strokePoints(pts, true, true);
+      }
+      return;
+    }
+
+    if (target.kind === 'window_group') {
+      g.fillStyle(fillHex, fillAlpha);
+      g.lineStyle(lineWidth, strokeHex, strokeAlpha);
+      for (const bayId of WINDOW_BAY_ANCHOR_IDS) {
+        const bay = WINDOW_BAY_RECT_BY_ANCHOR_ID[bayId];
+        g.fillRoundedRect(ox + bay.x - 4, bay.y - 4, bay.width + 8, bay.height + 8, 10);
+        g.strokeRoundedRect(ox + bay.x - 4, bay.y - 4, bay.width + 8, bay.height + 8, 10);
       }
       return;
     }

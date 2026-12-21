@@ -10,12 +10,12 @@ export const CANONICAL_PORTRAIT_REFERENCE_HEIGHT = 490;
 export const TARGET_COUNTER_DISPLAY_HEIGHT = 316;
 export const COUNTER_CUSTOMER_ANCHOR_X = 272;
 /**
- * Maple Row oak counter slab top lip sits at y = 544 in 1280x720 logical coordinates.
- * Anchoring the bottom of our upper-body portrait at y = 556 tucks ~12px cleanly
+ * Maple Row oak counter slab top lip sits at y = 566 in 1280x720 logical coordinates.
+ * Anchoring the bottom of our upper-body portrait at y = 580 tucks ~14px cleanly
  * behind the counter lip so shoulders, collars, scarves, and outfits remain
  * fully visible above the serving counter.
  */
-export const COUNTER_CUSTOMER_ANCHOR_Y = 556;
+export const COUNTER_CUSTOMER_ANCHOR_Y = 580;
 
 /** Neutral non-character placeholder texture key used while an async WebP portrait loads. */
 export const NEUTRAL_PORTRAIT_PLACEHOLDER_KEY = '__canonical_portrait_placeholder__';
