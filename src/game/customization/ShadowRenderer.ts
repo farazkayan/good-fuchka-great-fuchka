@@ -49,6 +49,46 @@ export function buildShadowCacheKey(
   return `rc_shadow_${kind}_${qW}_${timeBand}`;
 }
 
+export interface FootprintShadowContactPoint {
+  readonly nx: number;
+  readonly ny: number;
+  readonly radiusXRatio: number;
+  readonly radiusYRatio: number;
+  readonly contactStrength: number;
+  readonly castWeight: number;
+}
+
+export interface FootprintShadowInput {
+  readonly contactOriginX: number;
+  readonly contactOriginY: number;
+  readonly footContacts: readonly FootprintShadowContactPoint[];
+  readonly underBodyOcclusion: {
+    readonly nx: number;
+    readonly ny: number;
+    readonly rxRatio: number;
+    readonly ryRatio: number;
+    readonly alpha: number;
+  };
+  readonly canopyCast: {
+    readonly nx: number;
+    readonly ny: number;
+    readonly rxRatio: number;
+    readonly ryRatio: number;
+    readonly alpha: number;
+    readonly lengthRatio: number;
+  };
+  readonly isCircularBase?: boolean;
+}
+
+export function buildFootprintShadowCacheKey(
+  profileId: string,
+  displayWidth: number,
+  timeBand: ShadowTimeBand,
+): string {
+  const qW = Math.max(20, Math.round(displayWidth / 4) * 4);
+  return `rc_fp_shadow_${profileId}_${qW}_${timeBand}`;
+}
+
 export interface ShadowSpec {
   readonly canvasW: number;
   readonly canvasH: number;
@@ -183,6 +223,168 @@ export class ShadowRenderer {
       canvasHeight: spec.canvasH,
       originX: spec.anchorX / spec.canvasW,
       originY: spec.anchorY / spec.canvasH,
+    };
+    this.cache.set(key, entry);
+    return entry;
+  }
+
+  /**
+   * Generates and caches a multi-leg localized watercolor footprint shadow whose
+   * contact crevices and directional cast streaks align pixel-for-pixel with the
+   * asset's measured leg tips or pot saucer base.
+   *
+   * Quantized to 4px width increments so drags and idle frames hit cache cleanly
+   * with zero per-frame regeneration or blur passes.
+   */
+  public getOrCreateFootprintShadow(
+    profileId: string,
+    displayWidth: number,
+    displayHeight: number,
+    footprint: FootprintShadowInput,
+    timeBand: ShadowTimeBand,
+  ): ShadowTextureEntry | null {
+    const qW = Math.max(20, Math.round(displayWidth / 4) * 4);
+    const aspect = displayWidth > 0 ? displayHeight / displayWidth : 1;
+    const qH = Math.max(20, Math.round(qW * aspect));
+    const key = buildFootprintShadowCacheKey(profileId, qW, timeBand);
+    const existing = this.cache.get(key);
+    if (existing && this.scene.textures.exists(key)) {
+      this.cacheHits++;
+      return existing;
+    }
+
+    this.cacheMisses++;
+    const isEvening = timeBand === 'evening';
+    const castFactor = isEvening ? 0.44 : 1.0;
+    const castAlphaScale = isEvening ? 0.68 : 1.0;
+    const contactAlphaScale = isEvening ? 1.06 : 1.0;
+
+    // Project all foot contacts relative to the sprite's floor-contact origin (0, 0)
+    const originPxX = footprint.contactOriginX * qW;
+    const originPxY = footprint.contactOriginY * qH;
+
+    const castLen = Math.max(
+      6,
+      Math.round(qW * footprint.canopyCast.lengthRatio * castFactor),
+    );
+    const castDx = Math.round(castLen * SHADOW_CAST_DIRECTION.dx * 1.48);
+    const castDy = Math.round(castLen * SHADOW_CAST_DIRECTION.dy * 0.42);
+
+    let minRelX = -qW * 0.55;
+    let maxRelX = qW * 0.55 + Math.max(0, castDx);
+    let minRelY = -qH * 0.25;
+    let maxRelY = qH * 0.25 + Math.max(0, castDy);
+
+    for (const pt of footprint.footContacts) {
+      const rx = pt.nx * qW - originPxX;
+      const ry = pt.ny * qH - originPxY;
+      const padX = Math.max(10, pt.radiusXRatio * qW * 2.2) + Math.abs(castDx) * 0.7;
+      const padY = Math.max(8, pt.radiusYRatio * qW * 2.2) + Math.abs(castDy) * 0.7;
+      if (rx - padX < minRelX) minRelX = rx - padX;
+      if (rx + padX > maxRelX) maxRelX = rx + padX;
+      if (ry - padY < minRelY) minRelY = ry - padY;
+      if (ry + padY > maxRelY) maxRelY = ry + padY;
+    }
+
+    const pad = 16;
+    const anchorX = Math.ceil(-minRelX) + pad;
+    const anchorY = Math.ceil(-minRelY) + pad;
+    const canvasW = Math.max(24, anchorX + Math.ceil(maxRelX) + pad);
+    const canvasH = Math.max(24, anchorY + Math.ceil(maxRelY) + pad);
+
+    const canvas = document.createElement('canvas');
+    canvas.width = canvasW;
+    canvas.height = canvasH;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+
+    // 1. Soft directional canopy/seat/tabletop cast shadow along Maple Row's sunlight vector
+    const canopyX = anchorX + (footprint.canopyCast.nx * qW - originPxX) + castDx;
+    const canopyY = anchorY + (footprint.canopyCast.ny * qH - originPxY) + castDy;
+    this.drawSoftEllipse(
+      ctx,
+      canopyX,
+      canopyY,
+      Math.max(4, footprint.canopyCast.rxRatio * qW),
+      Math.max(3, footprint.canopyCast.ryRatio * qW),
+      footprint.canopyCast.alpha * castAlphaScale,
+      0.26,
+    );
+
+    // 2. Broad, restrained under-furniture ambient occlusion pool unifying the legs on the floor
+    const aoX = anchorX + (footprint.underBodyOcclusion.nx * qW - originPxX) + 1.5;
+    const aoY = anchorY + (footprint.underBodyOcclusion.ny * qH - originPxY) + 0.5;
+    this.drawSoftEllipse(
+      ctx,
+      aoX,
+      aoY,
+      Math.max(4, footprint.underBodyOcclusion.rxRatio * qW),
+      Math.max(3, footprint.underBodyOcclusion.ryRatio * qW),
+      footprint.underBodyOcclusion.alpha * contactAlphaScale,
+      0.22,
+    );
+
+    // 3. Per-leg subtle directional floor cast streaks (gives discrete legs physical presence)
+    if (!footprint.isCircularBase) {
+      for (const pt of footprint.footContacts) {
+        const fx = anchorX + (pt.nx * qW - originPxX);
+        const fy = anchorY + (pt.ny * qH - originPxY);
+        const streakLenX = castDx * 0.62 * pt.castWeight;
+        const streakLenY = castDy * 0.56 * pt.castWeight;
+        const rx = Math.max(3.5, pt.radiusXRatio * qW * 1.35);
+        const ry = Math.max(2.0, pt.radiusYRatio * qW * 1.15);
+        this.drawSoftEllipse(
+          ctx,
+          fx + streakLenX * 0.55,
+          fy + streakLenY * 0.55,
+          rx + Math.abs(streakLenX) * 0.42,
+          ry + Math.abs(streakLenY) * 0.28,
+          0.115 * pt.castWeight * castAlphaScale,
+          0.2,
+        );
+      }
+    }
+
+    // 4. Crisp localized contact occlusion crevices directly at each measured leg tip / saucer base
+    for (const pt of footprint.footContacts) {
+      const fx = anchorX + (pt.nx * qW - originPxX);
+      const fy = anchorY + (pt.ny * qH - originPxY);
+      const baseRx = Math.max(3.2, pt.radiusXRatio * qW);
+      const baseRy = Math.max(1.5, pt.radiusYRatio * qW * 0.78);
+
+      // Soft watercolor contact penumbra shifted slightly along light direction
+      this.drawSoftEllipse(
+        ctx,
+        fx + 1.0,
+        fy + 0.5,
+        baseRx * 1.42,
+        baseRy * 1.18,
+        0.22 * pt.contactStrength * contactAlphaScale,
+        0.3,
+      );
+      // Flat tight contact crevice right where wood/ceramic meets the floor tile
+      this.drawSoftEllipse(
+        ctx,
+        fx + 0.3,
+        fy + 0.2,
+        baseRx * 0.85,
+        baseRy * 0.58,
+        0.38 * pt.contactStrength * contactAlphaScale,
+        0.44,
+      );
+    }
+
+    if (this.scene.textures.exists(key)) {
+      this.scene.textures.remove(key);
+    }
+    this.scene.textures.addCanvas(key, canvas);
+
+    const entry: ShadowTextureEntry = {
+      textureKey: key,
+      canvasWidth: canvasW,
+      canvasHeight: canvasH,
+      originX: anchorX / canvasW,
+      originY: anchorY / canvasH,
     };
     this.cache.set(key, entry);
     return entry;

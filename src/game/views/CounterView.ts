@@ -117,8 +117,23 @@ export class CounterView {
     this.scene = scene;
     this.callbacks = callbacks;
 
-    this.backdrop = new RestaurantBackdrop(scene, 0, () =>
-      this.callbacks.onMyPadAction?.(),
+    const initialExterior = resolveExteriorBackdrop(
+      initialState.dayNumber,
+      initialState.clockMinutes,
+      initialState.dayPhase === 'day_end',
+    );
+    this.lastAppliedLayoutRef = initialState.restaurantCustomization.savedLayout;
+    this.lastAppliedExteriorKey = initialExterior.textureKey;
+
+    this.backdrop = new RestaurantBackdrop(
+      scene,
+      0,
+      () => this.callbacks.onMyPadAction?.(),
+      {
+        layout: initialState.restaurantCustomization.savedLayout,
+        exterior: initialExterior,
+        equippedInterior: initialState.shopProgress.equippedDecorations.interior,
+      },
     );
     // Subtle golden-hour to dusk ambient lighting overlay that deepens gently near 9:00 PM
     this.eveningTint = scene.add
@@ -276,6 +291,18 @@ export class CounterView {
     return this.backdrop;
   }
 
+  public syncRendererViewport(cameraScrollX: number): void {
+    this.backdrop.syncCameraViewport(cameraScrollX);
+  }
+
+  public setRendererPaused(paused: boolean): void {
+    this.backdrop.setRendererPaused(paused);
+  }
+
+  public destroy(): void {
+    this.backdrop.destroy();
+  }
+
   public applyCustomizationLayout(
     layout: RestaurantLayoutData,
     dayNumber: number,
@@ -368,16 +395,18 @@ export class CounterView {
       }
     }
 
-    // Gentle golden-dusk ambiance as evening approaches
+    // Gentle golden-dusk ambiance as evening approaches (legacy 2D only —
+    // Three.js physical LightingRig handles golden_hour/blue_hour/night directly).
     const dayProgress = getDayProgressRatio(
       state.clockMinutes,
       modifiers.extraShiftMinutes,
     );
-    const duskAlpha = this.isDecorating
-      ? 0
-      : dayProgress > 0.72
-        ? Math.min(0.16, ((dayProgress - 0.72) / 0.28) * 0.16)
-        : 0;
+    const duskAlpha =
+      this.isDecorating || this.backdrop.isThreeJsActive()
+        ? 0
+        : dayProgress > 0.72
+          ? Math.min(0.16, ((dayProgress - 0.72) / 0.28) * 0.16)
+          : 0;
     this.eveningTint.setAlpha(duskAlpha);
 
     this.hud.syncWithState(state);
@@ -621,7 +650,7 @@ export class CounterView {
   }
 
   public releaseActivePortraitPin(): void {
-    this.customer.releaseActivePortraitPin();
+    this.customer.releaseActivePortraitPin(this.scene);
   }
 
   public prepareForDayOpening(customerId: string, season?: GameSeason): void {

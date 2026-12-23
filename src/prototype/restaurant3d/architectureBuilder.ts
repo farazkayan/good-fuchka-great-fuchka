@@ -30,6 +30,7 @@ export interface ArchitectureRig {
   setCounterFinish(materialId: string): Promise<void>;
   setWoodTheme(themeId: string): Promise<void>;
   setExteriorTimeOfDay(timeOfDay: PrototypeTimeOfDay): Promise<void>;
+  setExteriorPlate(url: string, timeOfDay: PrototypeTimeOfDay): Promise<void>;
   setWireframe(enabled: boolean): void;
   dispose(): void;
 }
@@ -903,7 +904,6 @@ export function buildRestaurantArchitecture(
   let currentFloorId = '';
   let currentCounterId = '';
   let currentWoodThemeId = '';
-  let currentTimeOfDay: PrototypeTimeOfDay = 'midday';
   let currentCabinetTint = '#D8B188';
 
   const setWoodTheme = async (themeId: string): Promise<void> => {
@@ -976,17 +976,13 @@ export function buildRestaurantArchitecture(
     }
   };
 
-  const setExteriorTimeOfDay = async (timeOfDay: PrototypeTimeOfDay): Promise<void> => {
-    currentTimeOfDay = timeOfDay;
-    const url = EXTERIOR_PLATE_URLS[timeOfDay];
-    const tex = await assetPool.loadMaterialTexture(url, 1, 1, {
-      repeat: false,
-      maxDim: 1280,
-    });
-    if (tex && currentTimeOfDay === timeOfDay) {
-      exteriorMat.map = tex;
-      exteriorMat.needsUpdate = true;
-    }
+  let currentExteriorUrl = '';
+
+  const setExteriorPlate = async (
+    url: string,
+    timeOfDay: PrototypeTimeOfDay,
+  ): Promise<void> => {
+    currentExteriorUrl = url;
 
     if (timeOfDay === 'night') {
       glassMat.opacity = 0.24;
@@ -1005,6 +1001,19 @@ export function buildRestaurantArchitecture(
       glassMat.envMapIntensity = 0.5;
       glassSheenMat.opacity = 0.28;
     }
+
+    const tex = await assetPool.loadMaterialTexture(url, 1, 1, {
+      repeat: false,
+      maxDim: 1280,
+    });
+    if (tex && currentExteriorUrl === url) {
+      exteriorMat.map = tex;
+      exteriorMat.needsUpdate = true;
+    }
+  };
+
+  const setExteriorTimeOfDay = async (timeOfDay: PrototypeTimeOfDay): Promise<void> => {
+    await setExteriorPlate(EXTERIOR_PLATE_URLS[timeOfDay], timeOfDay);
   };
 
   const setWireframe = (enabled: boolean): void => {
@@ -1039,6 +1048,7 @@ export function buildRestaurantArchitecture(
     setCounterFinish,
     setWoodTheme,
     setExteriorTimeOfDay,
+    setExteriorPlate,
     setWireframe,
     dispose() {
       for (const geo of trackedGeometries) geo.dispose();

@@ -61,6 +61,8 @@ export interface DomStatePatch {
   savedWall?: string;
   savedFloor?: string;
   savedCounter?: string;
+  renderer?: 'threejs' | 'legacy_2d';
+  rendererReady?: boolean;
 }
 
 export function syncDomGameState(patch: DomStatePatch): void {
@@ -229,6 +231,12 @@ export function syncDomGameState(patch: DomStatePatch): void {
   }
   if (patch.savedCounter !== undefined) {
     dataset.savedCounter = patch.savedCounter;
+  }
+  if (patch.renderer !== undefined) {
+    dataset.renderer = patch.renderer;
+  }
+  if (patch.rendererReady !== undefined) {
+    dataset.rendererReady = patch.rendererReady ? 'true' : 'false';
   }
 }
 

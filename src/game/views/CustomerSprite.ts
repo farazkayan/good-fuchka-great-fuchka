@@ -132,9 +132,11 @@ export class CustomerSprite extends Phaser.GameObjects.Container {
    * Releases the counter active-customer pin and invalidates any in-flight
    * expression loads for the departing customer so they can never re-pin or apply late.
    */
-  public releaseActivePortraitPin(): void {
+  public releaseActivePortraitPin(fallbackScene?: Phaser.Scene): void {
     this.portraitLoadToken += 1;
-    getCharacterPortraitAssetManager(this.scene).clearPinnedScope(
+    const targetScene = this.scene ?? fallbackScene;
+    if (!targetScene) return;
+    getCharacterPortraitAssetManager(targetScene).clearPinnedScope(
       COUNTER_PIN_SCOPE,
     );
   }

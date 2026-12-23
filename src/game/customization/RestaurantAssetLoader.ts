@@ -548,10 +548,39 @@ export class RestaurantAssetLoader {
 
     const chairCanvas = buildCompCanvas(topThree[0]!);
     const tableCanvas = buildCompCanvas(topThree[1]!);
+    const rightChairCanvas = buildCompCanvas(topThree[2]!);
     this.runtimeCropCanvasCache.set('bistro_chair', chairCanvas);
     this.runtimeCropCanvasCache.set('bistro_table', tableCanvas);
+    this.runtimeCropCanvasCache.set('bistro_chair_right', rightChairCanvas);
 
     return part === 'bistro_chair' ? chairCanvas : tableCanvas;
+  }
+
+  /**
+   * Non-destructively registers the artist's native right-facing bistro chair
+   * (`topThree[2]` of `furniture_bistro_default.png`) so right-side chairs keep
+   * consistent upper-left Maple Row sunlight highlights instead of flipX mirroring.
+   */
+  public async ensureBistroRightChairTexture(): Promise<string | null> {
+    const key = 'rc_crop_bistro_chair_right_default';
+    if (this.hasTexture(key)) {
+      return key;
+    }
+    const item = getCatalogItemById('furniture_bistro_default');
+    if (!item) return null;
+    const img = await this.loadHtmlImage(item.publicUrl);
+    if (!img) return null;
+
+    if (!this.runtimeCropCanvasCache.has('bistro_chair_right')) {
+      this.extractBistroComponentCanvas(img, 'bistro_table');
+    }
+    const canvas = this.runtimeCropCanvasCache.get('bistro_chair_right');
+    if (!canvas || !this.scene.sys) return null;
+    if (!this.scene.textures.exists(key)) {
+      this.scene.textures.addCanvas(key, canvas);
+    }
+    this.readyTextureKeys.add(key);
+    return key;
   }
 
   private registerScaledCanvasTexture(

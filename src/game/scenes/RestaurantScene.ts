@@ -394,6 +394,7 @@ export class RestaurantScene extends Phaser.Scene {
             if (!this.sys || !this.sys.isActive()) return;
             this.scale.getParentBounds();
             this.scale.refresh();
+            this.counterView?.syncRendererViewport(this.cameras.main.scrollX);
           };
           syncScale();
           requestAnimationFrame(syncScale);
@@ -473,6 +474,7 @@ export class RestaurantScene extends Phaser.Scene {
       this.clearLifecycleTimers();
       getCharacterPortraitAssetManager(this).cancelNextCustomerPreload();
       this.counterView?.releaseActivePortraitPin();
+      this.counterView?.destroy();
       this.dayOpeningOverlay?.destroy();
       this.dayEndReceiptOverlay?.destroy();
       this.afterHoursShopOverlay?.destroy();
@@ -486,6 +488,7 @@ export class RestaurantScene extends Phaser.Scene {
   }
 
   public override update(_time: number, delta: number): void {
+    this.counterView?.syncRendererViewport(this.cameras.main.scrollX);
     this.counterView?.updateHud(delta);
     this.prepView?.updateHud(delta);
 

@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import { ASSET_KEYS } from '../assets/assetManifest';
-import { COLORS, GAME_WIDTH } from '../constants';
+import { COLORS, GAME_HEIGHT, GAME_WIDTH } from '../constants';
 import {
   getItemTextureKey,
   RestaurantAssetLoader,
@@ -48,26 +48,53 @@ import {
   WINDOW_BAY_RECT_BY_ANCHOR_ID,
 } from '../customization/restaurantAnchors';
 import { getCatalogItemById } from '../customization/restaurantCatalog';
+import {
+  isWebGLAvailable,
+  ProductionRestaurant3DRenderer,
+} from '../renderer3d/ProductionRestaurant3DRenderer';
+import {
+  buildProduction3DSnapshot,
+  type ProductionRendererMode,
+} from '../renderer3d/productionStateAdapter';
 import type { DecorationCategory, DecorationId } from '../shop/shopTypes';
 import { uiSound } from '../utils/audio';
+import { syncDomGameState } from '../utils/domState';
+
+const THREE_COUNTER_OVERLAY_TEXTURE_KEY = 'restaurant_3d_counter_fg_overlay';
+
+export interface RestaurantBackdropInitialState {
+  readonly layout: RestaurantLayoutData;
+  readonly exterior: ExteriorBackdropSelection;
+  readonly equippedInterior?: DecorationId;
+}
+
+function shouldForceLegacy2DRenderer(): boolean {
+  if (typeof window === 'undefined') return false;
+  const params = new URLSearchParams(window.location.search);
+  return params.get('renderer') === '2d';
+}
 
 /**
- * Renders the live Maple Row Bengali fuchka café interior in cleanly separated
- * depth layers powered by the Task 017 v2 visual rebuild:
- *   - Depth 1:     Dynamic Maple Row exterior (16 season × time-of-day plates)
- *   - Depth 2:     Translucent window glass sheen overlay
- *   - Depth 3:     Approved `interior_shell_master.png` architectural shell
- *   - Depth 4:     Masked watercolor-preserving wall finish composite
- *   - Depth 5:     Bilinear perspective-projected masked floor finish composite
- *   - Depth 6–15:  Y-sorted dining room furniture (3 staggered table groups + 6 chairs),
- *                  rugs, window treatments (fitted per mount style), wall decor, sconces,
- *                  benches, parented tabletops, plants, ceiling pendants + light pools, garlands
- *   - Depth 16:    Subtle golden-hour/dusk tint (owned by CounterView)
- *   - Depth 20:    CustomerSprite (hidden during live decoration mode)
- *   - Depth 29.5:  Illustrated watercolor wood cabinet front panelling (ZERO flat vector boxes)
- *   - Depth 30:    Full-width continuous foreground oak counter slab + masked finish composite
- *   - Depth 31–32: Crisp grounded foreground counter props (POS register, tip jar, spice caddy)
- *   - Depth 47–48: Restrained Decoration Mode interactive highlights & anchor pins
+ * Production Maple Row restaurant interior controller.
+ *
+ * Normal production rendering path:
+ *   - Real Three.js Hybrid 2.5D/3D Renderer (`ProductionRestaurant3DRenderer`)
+ *     mounted behind Phaser's transparent canvas (`#restaurant-3d-layer`, z-index 1)
+ *     for walls, floor, architectural timber, window bays, exterior Maple Row plates,
+ *     physical lighting, and all 30+ dynamic customizable props.
+ *   - Foreground 3D service counter rendered via Three.js Pass 1 onto a Phaser
+ *     `CanvasTexture` at `depth = RENDER_BANDS.COUNTER_WORKTOP_BASE (30)` so
+ *     customers (`depth = 20`) stand cleanly BEHIND the real 3D counter while
+ *     interactive counter props (POS register, tip jar, spice caddy at depth 32),
+ *     served plates (depth 35), dialogue bubbles, HUD, and Decoration Mode
+ *     highlights (depth 47–48) render crisply ABOVE it.
+ *   - Atomic readiness cover (`depth = 46`): prevents any legacy 2D flash or
+ *     half-loaded textures until Three.js completes its first dual-pass frame.
+ *
+ * Deliberate Fallback Path:
+ *   - Only if WebGL is unavailable, context is fatally lost, or `?renderer=2d`
+ *     is explicitly requested, activates the legacy 2D Phaser `SurfaceCompositor`
+ *     room renderer cleanly.
  */
 export class RestaurantBackdrop {
   private readonly scene: Phaser.Scene;
@@ -77,16 +104,25 @@ export class RestaurantBackdrop {
   private readonly surfaceCompositor: SurfaceCompositor;
   private readonly shadowRenderer: ShadowRenderer;
 
-  private exteriorImage!: Phaser.GameObjects.Image;
-  private glassSheenImage!: Phaser.GameObjects.Image;
-  private shellImage!: Phaser.GameObjects.Image;
-  private wallOverlayImage!: Phaser.GameObjects.Image;
-  private floorOverlayImage!: Phaser.GameObjects.Image;
-  private counterCabinetImage!: Phaser.GameObjects.Image;
-  private counterCabinetOverlay!: Phaser.GameObjects.Image;
-  private counterSlabImage!: Phaser.GameObjects.Image;
-  private counterFinishOverlay!: Phaser.GameObjects.Image;
+  private rendererMode: ProductionRendererMode = 'threejs';
+  private renderer3D: ProductionRestaurant3DRenderer | null = null;
+  private counter3DCanvasTexture: Phaser.Textures.CanvasTexture | null = null;
+  private counter3DImage: Phaser.GameObjects.Image | null = null;
+  private readinessCover: Phaser.GameObjects.Rectangle | null = null;
+  private stageResizeObserver: ResizeObserver | null = null;
+  private destroyed = false;
 
+  // Legacy 2D fallback layers (ONLY built if WebGL is unavailable or fails!)
+  private legacyLayersBuilt = false;
+  private exteriorImage?: Phaser.GameObjects.Image;
+  private glassSheenImage?: Phaser.GameObjects.Image;
+  private shellImage?: Phaser.GameObjects.Image;
+  private wallOverlayImage?: Phaser.GameObjects.Image;
+  private floorOverlayImage?: Phaser.GameObjects.Image;
+  private counterCabinetImage?: Phaser.GameObjects.Image;
+  private counterCabinetOverlay?: Phaser.GameObjects.Image;
+  private counterSlabImage?: Phaser.GameObjects.Image;
+  private counterFinishOverlay?: Phaser.GameObjects.Image;
   private readonly anchorSprites = new Map<string, Phaser.GameObjects.Image>();
   private readonly anchorShadows = new Map<string, Phaser.GameObjects.Image>();
   private readonly anchorGlows = new Map<string, Phaser.GameObjects.Graphics>();
@@ -108,8 +144,9 @@ export class RestaurantBackdrop {
 
   // Decoration Mode state & subtle contextual highlight graphics
   private isDecorating = false;
-  private currentLayout: RestaurantLayoutData = createDefaultRestaurantLayout();
-  private currentExterior: ExteriorBackdropSelection = resolveExteriorBackdrop(1, 720, false);
+  private currentLayout: RestaurantLayoutData;
+  private currentExterior: ExteriorBackdropSelection;
+  private currentEquippedInterior: string;
   private selectedTarget: CustomizationTarget | null = null;
   private hoveredTarget: CustomizationTarget | null = null;
   private activeCategory: CustomizationCategoryId | null = null;
@@ -118,10 +155,13 @@ export class RestaurantBackdrop {
   private decorMarkersGraphics!: Phaser.GameObjects.Graphics;
   private renderGeneration = 0;
 
+  private boundScaleResize?: () => void;
+
   public constructor(
     scene: Phaser.Scene,
     offsetX = 0,
     onMyPadClick?: () => void,
+    initialState?: RestaurantBackdropInitialState,
   ) {
     this.scene = scene;
     this.offsetX = offsetX;
@@ -130,13 +170,25 @@ export class RestaurantBackdrop {
     this.surfaceCompositor = new SurfaceCompositor(scene, this.assetLoader);
     this.shadowRenderer = new ShadowRenderer(scene);
 
-    this.buildArchitecturalLayers();
+    this.currentLayout = initialState?.layout ?? createDefaultRestaurantLayout();
+    this.currentExterior =
+      initialState?.exterior ?? resolveExteriorBackdrop(1, 720, false);
+    this.currentEquippedInterior = initialState?.equippedInterior ?? 'default';
+
     this.buildLegacyCounterRunners();
-    this.buildForegroundCounterAndProps();
+    this.buildForegroundCounterProps();
     this.buildDecorationOverlayGraphics();
     this.bindDecorationPointerHandlers();
 
-    void this.applyCustomizationLayout(this.currentLayout, this.currentExterior);
+    this.initRenderer();
+  }
+
+  public isThreeJsActive(): boolean {
+    return this.rendererMode === 'threejs' && this.renderer3D !== null;
+  }
+
+  public getRendererMode(): ProductionRendererMode {
+    return this.rendererMode;
   }
 
   public getAssetLoader(): RestaurantAssetLoader {
@@ -149,6 +201,188 @@ export class RestaurantBackdrop {
 
   public getShadowRenderer(): ShadowRenderer {
     return this.shadowRenderer;
+  }
+
+  private initRenderer(): void {
+    const stageEl =
+      typeof document !== 'undefined'
+        ? document.getElementById('phaser-stage')
+        : null;
+    const canUseThree =
+      !shouldForceLegacy2DRenderer() &&
+      stageEl !== null &&
+      isWebGLAvailable();
+
+    if (!canUseThree) {
+      this.activateLegacy2DFallback(
+        shouldForceLegacy2DRenderer() ? 'forced_2d_query' : 'webgl_unavailable',
+      );
+      return;
+    }
+
+    this.rendererMode = 'threejs';
+    syncDomGameState({ renderer: 'threejs', rendererReady: false });
+
+    // Opaque neutral readiness cover prevents any legacy 2D flash or partial pop-in
+    // until Three.js completes initial textures/materials/props and renders Frame 1.
+    this.readinessCover = this.scene.add
+      .rectangle(
+        this.offsetX + GAME_WIDTH / 2,
+        GAME_HEIGHT / 2,
+        GAME_WIDTH,
+        GAME_HEIGHT,
+        0x21150f,
+        1,
+      )
+      .setDepth(46);
+
+    // Phaser CanvasTexture receiving Pass 1's transparent 3D foreground counter at depth 30
+    if (this.scene.textures.exists(THREE_COUNTER_OVERLAY_TEXTURE_KEY)) {
+      this.scene.textures.remove(THREE_COUNTER_OVERLAY_TEXTURE_KEY);
+    }
+    this.counter3DCanvasTexture = this.scene.textures.createCanvas(
+      THREE_COUNTER_OVERLAY_TEXTURE_KEY,
+      GAME_WIDTH,
+      GAME_HEIGHT,
+    );
+    this.counter3DImage = this.scene.add
+      .image(this.offsetX, 0, THREE_COUNTER_OVERLAY_TEXTURE_KEY)
+      .setOrigin(0, 0)
+      .setDisplaySize(GAME_WIDTH, GAME_HEIGHT)
+      .setDepth(RENDER_BANDS.COUNTER_WORKTOP_BASE);
+
+    try {
+      this.renderer3D = new ProductionRestaurant3DRenderer({
+        stageContainer: stageEl,
+        onCounterOverlayUpdated: (sourceCanvas) => {
+          this.updateCounter3DOverlay(sourceCanvas);
+        },
+        onReady: () => {
+          if (this.destroyed) return;
+          syncDomGameState({ renderer: 'threejs', rendererReady: true });
+          this.revealReadyScene();
+        },
+        onFallbackRequired: (reason) => {
+          if (this.destroyed) return;
+          this.activateLegacy2DFallback(reason);
+        },
+      });
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : String(err);
+      this.activateLegacy2DFallback(reason);
+      return;
+    }
+
+    // Align Three.js viewport with Phaser canvas immediately & on every resize
+    this.syncCameraViewport(this.scene.cameras.main?.scrollX ?? 0);
+
+    this.boundScaleResize = () => {
+      if (this.destroyed) return;
+      this.syncCameraViewport(this.scene.cameras.main?.scrollX ?? 0);
+    };
+    this.scene.scale.on('resize', this.boundScaleResize);
+
+    if (typeof ResizeObserver !== 'undefined') {
+      this.stageResizeObserver = new ResizeObserver(() => {
+        if (this.destroyed) return;
+        this.syncCameraViewport(this.scene.cameras.main?.scrollX ?? 0);
+      });
+      this.stageResizeObserver.observe(stageEl);
+    }
+
+    const initialSnapshot = buildProduction3DSnapshot(
+      this.currentLayout,
+      this.currentExterior,
+      this.currentEquippedInterior,
+    );
+    void this.renderer3D.init(initialSnapshot);
+  }
+
+  private updateCounter3DOverlay(sourceCanvas: HTMLCanvasElement): void {
+    if (this.destroyed || !this.counter3DCanvasTexture) return;
+    const ctx = this.counter3DCanvasTexture.getContext();
+    if (!ctx) return;
+    ctx.clearRect(0, 0, GAME_WIDTH, GAME_HEIGHT);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(sourceCanvas, 0, 0, GAME_WIDTH, GAME_HEIGHT);
+    this.counter3DCanvasTexture.refresh();
+  }
+
+  private revealReadyScene(): void {
+    if (!this.readinessCover || !this.readinessCover.active) return;
+    const cover = this.readinessCover;
+    this.readinessCover = null;
+    if (this.reducedMotion) {
+      cover.destroy();
+      return;
+    }
+    this.scene.tweens.add({
+      targets: cover,
+      alpha: 0,
+      duration: 170,
+      ease: 'Quad.easeOut',
+      onComplete: () => {
+        if (cover.active) cover.destroy();
+      },
+    });
+  }
+
+  private activateLegacy2DFallback(reason: string): void {
+    if (this.destroyed) return;
+    if (reason !== 'forced_2d_query') {
+      console.warn(
+        `[RestaurantBackdrop] Activating legacy 2D fallback renderer (${reason}).`,
+      );
+    }
+
+    if (this.renderer3D) {
+      this.renderer3D.dispose();
+      this.renderer3D = null;
+    }
+    if (this.counter3DImage) {
+      this.counter3DImage.destroy();
+      this.counter3DImage = null;
+    }
+    if (this.scene.textures.exists(THREE_COUNTER_OVERLAY_TEXTURE_KEY)) {
+      this.scene.textures.remove(THREE_COUNTER_OVERLAY_TEXTURE_KEY);
+      this.counter3DCanvasTexture = null;
+    }
+
+    this.rendererMode = 'legacy_2d';
+    syncDomGameState({ renderer: 'legacy_2d', rendererReady: false });
+
+    if (!this.legacyLayersBuilt) {
+      this.buildLegacyArchitecturalLayers();
+    }
+    void this.applyLegacy2DLayout(this.currentLayout, this.currentExterior).then(
+      () => {
+        if (this.destroyed) return;
+        syncDomGameState({ renderer: 'legacy_2d', rendererReady: true });
+        this.revealReadyScene();
+      },
+    );
+  }
+
+  public syncCameraViewport(cameraScrollX: number): void {
+    if (this.destroyed || !this.renderer3D) return;
+    const phaserCanvas = this.scene.game.canvas;
+    if (!phaserCanvas) return;
+    const rect = phaserCanvas.getBoundingClientRect();
+    if (rect.width < 2 || rect.height < 2) return;
+    this.renderer3D.syncViewport(
+      {
+        left: rect.left,
+        top: rect.top,
+        width: rect.width,
+        height: rect.height,
+      },
+      cameraScrollX,
+    );
+  }
+
+  public setRendererPaused(paused: boolean): void {
+    this.renderer3D?.setPaused(paused);
   }
 
   public setReducedMotion(reduced: boolean): void {
@@ -229,6 +463,18 @@ export class RestaurantBackdrop {
       this.tipJarSprite.setTexture(nextTipKey);
     }
     this.tipJarSprite.setScale(this.tipJarBaseScale);
+
+    if (this.currentEquippedInterior !== equipped.interior) {
+      this.currentEquippedInterior = equipped.interior;
+      if (this.renderer3D) {
+        const snapshot = buildProduction3DSnapshot(
+          this.currentLayout,
+          this.currentExterior,
+          this.currentEquippedInterior,
+        );
+        void this.renderer3D.syncSnapshot(snapshot);
+      }
+    }
   }
 
   public async applyCustomizationLayout(
@@ -237,22 +483,21 @@ export class RestaurantBackdrop {
   ): Promise<void> {
     this.currentLayout = layout;
     this.currentExterior = exterior;
-    const gen = ++this.renderGeneration;
 
-    await Promise.all([
-      this.assetLoader.ensureStructuralAssets(),
-      this.assetLoader.ensureExteriorLoaded(exterior),
-      this.assetLoader.ensureLayoutAssets(layout),
-    ]);
+    this.updateCounterPropShadowsForTime(exterior.timeOfDay);
 
-    if (gen !== this.renderGeneration || !this.scene.sys || !this.scene.sys.isActive()) {
+    if (this.rendererMode === 'threejs' && this.renderer3D) {
+      const snapshot = buildProduction3DSnapshot(
+        layout,
+        exterior,
+        this.currentEquippedInterior,
+      );
+      await this.renderer3D.syncSnapshot(snapshot);
+      this.redrawDecorationHighlights();
       return;
     }
 
-    this.applyStructuralTextures(exterior);
-    this.applySurfaceComposites(layout);
-    this.applyAnchorSprites(layout);
-    this.redrawDecorationHighlights();
+    await this.applyLegacy2DLayout(layout, exterior);
   }
 
   public setDecorationMode(
@@ -267,9 +512,6 @@ export class RestaurantBackdrop {
       this.activeCategory = null;
     }
 
-    // Keep foreground counter props crisp & grounded (never ghostly translucent smudges!);
-    // disable their gameplay pointer handlers while decorating so clicking anywhere on the
-    // counter cleanly selects the counter finish.
     for (const prop of this.counterPropSprites) {
       prop.setAlpha(1);
       if (active) {
@@ -293,43 +535,38 @@ export class RestaurantBackdrop {
     this.redrawDecorationHighlights();
   }
 
-  private buildArchitecturalLayers(): void {
-    const ox = this.offsetX;
+  public destroy(): void {
+    if (this.destroyed) return;
+    this.destroyed = true;
 
-    this.exteriorImage = this.scene.add
-      .image(ox, SHELL_OFFSET_Y, ASSET_KEYS.COUNTER_INTERIOR_BG)
-      .setOrigin(0, 0)
-      .setDisplaySize(SHELL_LOGICAL_WIDTH, SHELL_LOGICAL_HEIGHT)
-      .setDepth(RENDER_BANDS.EXTERIOR_PLATE);
-
-    this.glassSheenImage = this.scene.add
-      .image(ox, SHELL_OFFSET_Y, ASSET_KEYS.COUNTER_INTERIOR_BG)
-      .setOrigin(0, 0)
-      .setDisplaySize(SHELL_LOGICAL_WIDTH, SHELL_LOGICAL_HEIGHT)
-      .setAlpha(0.6)
-      .setVisible(false)
-      .setDepth(RENDER_BANDS.WINDOW_GLASS_REFLECTION);
-
-    this.shellImage = this.scene.add
-      .image(ox, SHELL_OFFSET_Y, ASSET_KEYS.COUNTER_INTERIOR_BG)
-      .setOrigin(0, 0)
-      .setDisplaySize(SHELL_LOGICAL_WIDTH, SHELL_LOGICAL_HEIGHT)
-      .setVisible(false)
-      .setDepth(RENDER_BANDS.ARCHITECTURAL_SHELL);
-
-    this.wallOverlayImage = this.scene.add
-      .image(ox, SHELL_OFFSET_Y, ASSET_KEYS.COUNTER_INTERIOR_BG)
-      .setOrigin(0, 0)
-      .setDisplaySize(SHELL_LOGICAL_WIDTH, SHELL_LOGICAL_HEIGHT)
-      .setVisible(false)
-      .setDepth(RENDER_BANDS.WALL_MATERIAL);
-
-    this.floorOverlayImage = this.scene.add
-      .image(ox, SHELL_OFFSET_Y, ASSET_KEYS.COUNTER_INTERIOR_BG)
-      .setOrigin(0, 0)
-      .setDisplaySize(SHELL_LOGICAL_WIDTH, SHELL_LOGICAL_HEIGHT)
-      .setVisible(false)
-      .setDepth(RENDER_BANDS.FLOOR_MATERIAL);
+    if (this.boundScaleResize) {
+      this.scene.scale.off('resize', this.boundScaleResize);
+      this.boundScaleResize = undefined;
+    }
+    if (this.stageResizeObserver) {
+      this.stageResizeObserver.disconnect();
+      this.stageResizeObserver = null;
+    }
+    if (this.renderer3D) {
+      this.renderer3D.dispose();
+      this.renderer3D = null;
+    }
+    if (this.readinessCover && this.readinessCover.active) {
+      this.readinessCover.destroy();
+      this.readinessCover = null;
+    }
+    if (this.counter3DImage && this.counter3DImage.active) {
+      this.counter3DImage.destroy();
+      this.counter3DImage = null;
+    }
+    if (this.scene.textures?.exists(THREE_COUNTER_OVERLAY_TEXTURE_KEY)) {
+      this.scene.textures.remove(THREE_COUNTER_OVERLAY_TEXTURE_KEY);
+      this.counter3DCanvasTexture = null;
+    }
+    for (const tw of this.lampGlowTweens) {
+      tw.stop();
+    }
+    this.lampGlowTweens = [];
   }
 
   private buildLegacyCounterRunners(): void {
@@ -388,44 +625,14 @@ export class RestaurantBackdrop {
     );
   }
 
-  private buildForegroundCounterAndProps(): void {
+  private buildForegroundCounterProps(): void {
     const ox = this.offsetX;
 
-    // Watercolor-illustrated front cabinet panelling (derived from interior_shell_master wainscoting)
-    this.counterCabinetImage = this.scene.add
-      .image(ox, COUNTER_CABINET_TOP_Y, ASSET_KEYS.COUNTER_SLAB_FG)
-      .setOrigin(0, 0)
-      .setDisplaySize(GAME_WIDTH, COUNTER_CABINET_HEIGHT)
-      .setVisible(false)
-      .setDepth(RENDER_BANDS.COUNTER_CABINET_BASE);
-
-    this.counterCabinetOverlay = this.scene.add
-      .image(ox, COUNTER_CABINET_TOP_Y, ASSET_KEYS.COUNTER_SLAB_FG)
-      .setOrigin(0, 0)
-      .setDisplaySize(GAME_WIDTH, COUNTER_CABINET_HEIGHT)
-      .setVisible(false)
-      .setDepth(RENDER_BANDS.COUNTER_CABINET_FINISH);
-
-    // Full-width edge-to-edge continuous oak worktop slab (0..1280, y=566..670)
-    this.counterSlabImage = this.scene.add
-      .image(ox, COUNTER_SLAB_TOP_Y, ASSET_KEYS.COUNTER_SLAB_FG)
-      .setOrigin(0, 0)
-      .setDisplaySize(GAME_WIDTH, COUNTER_SLAB_HEIGHT)
-      .setDepth(RENDER_BANDS.COUNTER_WORKTOP_BASE);
-
-    // Masked alternative counter worktop finish composite
-    this.counterFinishOverlay = this.scene.add
-      .image(ox, COUNTER_SLAB_TOP_Y, ASSET_KEYS.COUNTER_SLAB_FG)
-      .setOrigin(0, 0)
-      .setDisplaySize(GAME_WIDTH, COUNTER_SLAB_HEIGHT)
-      .setVisible(false)
-      .setDepth(RENDER_BANDS.COUNTER_WORKTOP_FINISH);
-
-    // Cached watercolor contact + directional shadows grounding foreground props cleanly on worktop
+    // Grounded contact shadows beneath interactive foreground counter props
     const counterPropShadowDefs: readonly { x: number; y: number; width: number }[] = [
-      { x: ox + 106, y: 650, width: 152 },
-      { x: ox + 416, y: 644, width: 72 },
-      { x: ox + 1172, y: 642, width: 144 },
+      { x: ox + 106, y: 632, width: 146 },
+      { x: ox + 416, y: 626, width: 68 },
+      { x: ox + 1172, y: 624, width: 136 },
     ];
     const initialBand = resolveShadowTimeBand(this.currentExterior.timeOfDay);
     for (const def of counterPropShadowDefs) {
@@ -444,21 +651,21 @@ export class RestaurantBackdrop {
     }
 
     const posRegister = this.scene.add
-      .image(ox + 106, 654, ASSET_KEYS.COUNTER_POS_REGISTER)
+      .image(ox + 106, 636, ASSET_KEYS.COUNTER_POS_REGISTER)
       .setOrigin(0.5, 1)
-      .setScale(0.43)
+      .setScale(0.41)
       .setDepth(RENDER_BANDS.COUNTER_PROPS);
 
     this.tipJarSprite = this.scene.add
-      .image(ox + 416, 648, ASSET_KEYS.COUNTER_TIP_JAR)
+      .image(ox + 416, 630, ASSET_KEYS.COUNTER_TIP_JAR)
       .setOrigin(0.5, 1)
       .setScale(this.tipJarBaseScale)
       .setDepth(RENDER_BANDS.COUNTER_PROPS);
 
     const spiceCaddy = this.scene.add
-      .image(ox + 1172, 646, ASSET_KEYS.COUNTER_SPICE_CADDY)
+      .image(ox + 1172, 628, ASSET_KEYS.COUNTER_SPICE_CADDY)
       .setOrigin(0.5, 1)
-      .setScale(0.41)
+      .setScale(0.39)
       .setDepth(RENDER_BANDS.COUNTER_PROPS);
 
     this.counterPropSprites.push(posRegister, this.tipJarSprite, spiceCaddy);
@@ -468,13 +675,13 @@ export class RestaurantBackdrop {
       getBaseScale: () => number;
       wiggleAngle: number;
     }[] = [
-      { sprite: posRegister, getBaseScale: () => 0.43, wiggleAngle: 0 },
+      { sprite: posRegister, getBaseScale: () => 0.41, wiggleAngle: 0 },
       {
         sprite: this.tipJarSprite,
         getBaseScale: () => this.tipJarBaseScale,
         wiggleAngle: 4,
       },
-      { sprite: spiceCaddy, getBaseScale: () => 0.41, wiggleAngle: -2.5 },
+      { sprite: spiceCaddy, getBaseScale: () => 0.39, wiggleAngle: -2.5 },
     ];
 
     for (const item of interactiveProps) {
@@ -533,24 +740,8 @@ export class RestaurantBackdrop {
     }
   }
 
-  private applyStructuralTextures(exterior: ExteriorBackdropSelection): void {
-    if (this.scene.textures.exists(exterior.textureKey)) {
-      this.exteriorImage
-        .setTexture(exterior.textureKey)
-        .setDisplaySize(SHELL_LOGICAL_WIDTH, SHELL_LOGICAL_HEIGHT)
-        .setVisible(true);
-    }
-
-    if (this.scene.textures.exists(STRUCTURAL_TEXTURE_KEYS.GLASS_SHEEN)) {
-      this.glassSheenImage
-        .setTexture(STRUCTURAL_TEXTURE_KEYS.GLASS_SHEEN)
-        .setDisplaySize(SHELL_LOGICAL_WIDTH, SHELL_LOGICAL_HEIGHT)
-        .setAlpha(this.resolveGlassSheenAlpha(exterior.timeOfDay))
-        .setVisible(true);
-    }
-
-    // Update cached counter prop shadows when switching between daylight and evening
-    const shadowBand = resolveShadowTimeBand(exterior.timeOfDay);
+  private updateCounterPropShadowsForTime(timeOfDay: ExteriorTimeOfDay): void {
+    const shadowBand = resolveShadowTimeBand(timeOfDay);
     for (const item of this.counterPropShadowSpecs) {
       const entry = this.shadowRenderer.getOrCreateShadow(
         'counter_prop',
@@ -563,22 +754,148 @@ export class RestaurantBackdrop {
           .setOrigin(entry.originX, entry.originY);
       }
     }
+  }
 
-    if (this.scene.textures.exists(STRUCTURAL_TEXTURE_KEYS.SHELL)) {
+  // =========================================================================
+  // LEGACY 2D FALLBACK RENDERER (ONLY used if WebGL is unavailable or fails)
+  // =========================================================================
+
+  private buildLegacyArchitecturalLayers(): void {
+    this.legacyLayersBuilt = true;
+    const ox = this.offsetX;
+
+    this.exteriorImage = this.scene.add
+      .image(ox, SHELL_OFFSET_Y, ASSET_KEYS.COUNTER_INTERIOR_BG)
+      .setOrigin(0, 0)
+      .setDisplaySize(SHELL_LOGICAL_WIDTH, SHELL_LOGICAL_HEIGHT)
+      .setVisible(false)
+      .setDepth(RENDER_BANDS.EXTERIOR_PLATE);
+
+    this.glassSheenImage = this.scene.add
+      .image(ox, SHELL_OFFSET_Y, ASSET_KEYS.COUNTER_INTERIOR_BG)
+      .setOrigin(0, 0)
+      .setDisplaySize(SHELL_LOGICAL_WIDTH, SHELL_LOGICAL_HEIGHT)
+      .setAlpha(0.6)
+      .setVisible(false)
+      .setDepth(RENDER_BANDS.WINDOW_GLASS_REFLECTION);
+
+    this.shellImage = this.scene.add
+      .image(ox, SHELL_OFFSET_Y, ASSET_KEYS.COUNTER_INTERIOR_BG)
+      .setOrigin(0, 0)
+      .setDisplaySize(SHELL_LOGICAL_WIDTH, SHELL_LOGICAL_HEIGHT)
+      .setVisible(false)
+      .setDepth(RENDER_BANDS.ARCHITECTURAL_SHELL);
+
+    this.wallOverlayImage = this.scene.add
+      .image(ox, SHELL_OFFSET_Y, ASSET_KEYS.COUNTER_INTERIOR_BG)
+      .setOrigin(0, 0)
+      .setDisplaySize(SHELL_LOGICAL_WIDTH, SHELL_LOGICAL_HEIGHT)
+      .setVisible(false)
+      .setDepth(RENDER_BANDS.WALL_MATERIAL);
+
+    this.floorOverlayImage = this.scene.add
+      .image(ox, SHELL_OFFSET_Y, ASSET_KEYS.COUNTER_INTERIOR_BG)
+      .setOrigin(0, 0)
+      .setDisplaySize(SHELL_LOGICAL_WIDTH, SHELL_LOGICAL_HEIGHT)
+      .setVisible(false)
+      .setDepth(RENDER_BANDS.FLOOR_MATERIAL);
+
+    this.counterCabinetImage = this.scene.add
+      .image(ox, COUNTER_CABINET_TOP_Y, ASSET_KEYS.COUNTER_SLAB_FG)
+      .setOrigin(0, 0)
+      .setDisplaySize(GAME_WIDTH, COUNTER_CABINET_HEIGHT)
+      .setVisible(false)
+      .setDepth(RENDER_BANDS.COUNTER_CABINET_BASE);
+
+    this.counterCabinetOverlay = this.scene.add
+      .image(ox, COUNTER_CABINET_TOP_Y, ASSET_KEYS.COUNTER_SLAB_FG)
+      .setOrigin(0, 0)
+      .setDisplaySize(GAME_WIDTH, COUNTER_CABINET_HEIGHT)
+      .setVisible(false)
+      .setDepth(RENDER_BANDS.COUNTER_CABINET_FINISH);
+
+    this.counterSlabImage = this.scene.add
+      .image(ox, COUNTER_SLAB_TOP_Y, ASSET_KEYS.COUNTER_SLAB_FG)
+      .setOrigin(0, 0)
+      .setDisplaySize(GAME_WIDTH, COUNTER_SLAB_HEIGHT)
+      .setVisible(false)
+      .setDepth(RENDER_BANDS.COUNTER_WORKTOP_BASE);
+
+    this.counterFinishOverlay = this.scene.add
+      .image(ox, COUNTER_SLAB_TOP_Y, ASSET_KEYS.COUNTER_SLAB_FG)
+      .setOrigin(0, 0)
+      .setDisplaySize(GAME_WIDTH, COUNTER_SLAB_HEIGHT)
+      .setVisible(false)
+      .setDepth(RENDER_BANDS.COUNTER_WORKTOP_FINISH);
+  }
+
+  private async applyLegacy2DLayout(
+    layout: RestaurantLayoutData,
+    exterior: ExteriorBackdropSelection,
+  ): Promise<void> {
+    const gen = ++this.renderGeneration;
+
+    await Promise.all([
+      this.assetLoader.ensureStructuralAssets(),
+      this.assetLoader.ensureExteriorLoaded(exterior),
+      this.assetLoader.ensureLayoutAssets(layout),
+    ]);
+
+    if (
+      this.destroyed ||
+      gen !== this.renderGeneration ||
+      !this.scene.sys ||
+      !this.scene.sys.isActive()
+    ) {
+      return;
+    }
+
+    this.applyLegacyStructuralTextures(exterior);
+    this.applyLegacySurfaceComposites(layout);
+    this.applyLegacyAnchorSprites(layout);
+    this.redrawDecorationHighlights();
+  }
+
+  private applyLegacyStructuralTextures(exterior: ExteriorBackdropSelection): void {
+    if (this.exteriorImage && this.scene.textures.exists(exterior.textureKey)) {
+      this.exteriorImage
+        .setTexture(exterior.textureKey)
+        .setDisplaySize(SHELL_LOGICAL_WIDTH, SHELL_LOGICAL_HEIGHT)
+        .setVisible(true);
+    }
+
+    if (
+      this.glassSheenImage &&
+      this.scene.textures.exists(STRUCTURAL_TEXTURE_KEYS.GLASS_SHEEN)
+    ) {
+      this.glassSheenImage
+        .setTexture(STRUCTURAL_TEXTURE_KEYS.GLASS_SHEEN)
+        .setDisplaySize(SHELL_LOGICAL_WIDTH, SHELL_LOGICAL_HEIGHT)
+        .setAlpha(this.resolveGlassSheenAlpha(exterior.timeOfDay))
+        .setVisible(true);
+    }
+
+    if (this.shellImage && this.scene.textures.exists(STRUCTURAL_TEXTURE_KEYS.SHELL)) {
       this.shellImage
         .setTexture(STRUCTURAL_TEXTURE_KEYS.SHELL)
         .setDisplaySize(SHELL_LOGICAL_WIDTH, SHELL_LOGICAL_HEIGHT)
         .setVisible(true);
     }
 
-    if (this.scene.textures.exists(STRUCTURAL_TEXTURE_KEYS.COUNTER_CABINET_BASE)) {
+    if (
+      this.counterCabinetImage &&
+      this.scene.textures.exists(STRUCTURAL_TEXTURE_KEYS.COUNTER_CABINET_BASE)
+    ) {
       this.counterCabinetImage
         .setTexture(STRUCTURAL_TEXTURE_KEYS.COUNTER_CABINET_BASE)
         .setDisplaySize(GAME_WIDTH, COUNTER_CABINET_HEIGHT)
         .setVisible(true);
     }
 
-    if (this.scene.textures.exists(STRUCTURAL_TEXTURE_KEYS.COUNTER_SLAB_DEFAULT)) {
+    if (
+      this.counterSlabImage &&
+      this.scene.textures.exists(STRUCTURAL_TEXTURE_KEYS.COUNTER_SLAB_DEFAULT)
+    ) {
       this.counterSlabImage
         .setTexture(STRUCTURAL_TEXTURE_KEYS.COUNTER_SLAB_DEFAULT)
         .setDisplaySize(GAME_WIDTH, COUNTER_SLAB_HEIGHT)
@@ -586,60 +903,65 @@ export class RestaurantBackdrop {
     }
   }
 
-  private applySurfaceComposites(layout: RestaurantLayoutData): void {
-    // 1. Masked Wall Finish
+  private applyLegacySurfaceComposites(layout: RestaurantLayoutData): void {
     const wallKey = this.surfaceCompositor.getOrCreateWallComposite(
       layout.surfaces.wall,
     );
-    if (wallKey && this.scene.textures.exists(wallKey)) {
-      this.wallOverlayImage
-        .setTexture(wallKey)
-        .setDisplaySize(SHELL_LOGICAL_WIDTH, SHELL_LOGICAL_HEIGHT)
-        .setVisible(true);
-    } else {
-      this.wallOverlayImage.setVisible(false);
+    if (this.wallOverlayImage) {
+      if (wallKey && this.scene.textures.exists(wallKey)) {
+        this.wallOverlayImage
+          .setTexture(wallKey)
+          .setDisplaySize(SHELL_LOGICAL_WIDTH, SHELL_LOGICAL_HEIGHT)
+          .setVisible(true);
+      } else {
+        this.wallOverlayImage.setVisible(false);
+      }
     }
 
-    // 2. Bilinear Perspective-Projected Masked Floor Finish
     const floorKey = this.surfaceCompositor.getOrCreateFloorComposite(
       layout.surfaces.floor,
     );
-    if (floorKey && this.scene.textures.exists(floorKey)) {
-      this.floorOverlayImage
-        .setTexture(floorKey)
-        .setDisplaySize(SHELL_LOGICAL_WIDTH, SHELL_LOGICAL_HEIGHT)
-        .setVisible(true);
-    } else {
-      this.floorOverlayImage.setVisible(false);
+    if (this.floorOverlayImage) {
+      if (floorKey && this.scene.textures.exists(floorKey)) {
+        this.floorOverlayImage
+          .setTexture(floorKey)
+          .setDisplaySize(SHELL_LOGICAL_WIDTH, SHELL_LOGICAL_HEIGHT)
+          .setVisible(true);
+      } else {
+        this.floorOverlayImage.setVisible(false);
+      }
     }
 
-    // 3. Full-Width Counter Slab Finish + Watercolor-Glazed Cabinet Panelling
     const counterKey = this.surfaceCompositor.getOrCreateCounterComposite(
       layout.surfaces.counter,
     );
-    if (counterKey && this.scene.textures.exists(counterKey)) {
-      this.counterFinishOverlay
-        .setTexture(counterKey)
-        .setDisplaySize(GAME_WIDTH, COUNTER_SLAB_HEIGHT)
-        .setVisible(true);
-    } else {
-      this.counterFinishOverlay.setVisible(false);
+    if (this.counterFinishOverlay) {
+      if (counterKey && this.scene.textures.exists(counterKey)) {
+        this.counterFinishOverlay
+          .setTexture(counterKey)
+          .setDisplaySize(GAME_WIDTH, COUNTER_SLAB_HEIGHT)
+          .setVisible(true);
+      } else {
+        this.counterFinishOverlay.setVisible(false);
+      }
     }
 
     const cabinetKey = this.surfaceCompositor.getOrCreateCounterCabinetComposite(
       layout.surfaces.counter,
     );
-    if (cabinetKey && this.scene.textures.exists(cabinetKey)) {
-      this.counterCabinetOverlay
-        .setTexture(cabinetKey)
-        .setDisplaySize(GAME_WIDTH, COUNTER_CABINET_HEIGHT)
-        .setVisible(true);
-    } else {
-      this.counterCabinetOverlay.setVisible(false);
+    if (this.counterCabinetOverlay) {
+      if (cabinetKey && this.scene.textures.exists(cabinetKey)) {
+        this.counterCabinetOverlay
+          .setTexture(cabinetKey)
+          .setDisplaySize(GAME_WIDTH, COUNTER_CABINET_HEIGHT)
+          .setVisible(true);
+      } else {
+        this.counterCabinetOverlay.setVisible(false);
+      }
     }
   }
 
-  private applyAnchorSprites(layout: RestaurantLayoutData): void {
+  private applyLegacyAnchorSprites(layout: RestaurantLayoutData): void {
     const ox = this.offsetX;
 
     for (const anchor of RESTAURANT_ANCHORS) {
@@ -670,7 +992,6 @@ export class RestaurantBackdrop {
         sprite.setTexture(texKey);
       }
 
-      // Special architectural fitting for window treatments per mount style
       if (isWindowBayAnchorId(anchor.id) && item.windowMountStyle) {
         this.fitWindowTreatmentSprite(sprite, anchor, item);
         sprite.setDepth(renderDepth).setVisible(true);
@@ -696,7 +1017,6 @@ export class RestaurantBackdrop {
         .setDepth(renderDepth)
         .setVisible(true);
 
-      // Cached watercolor contact + directional floor shadow
       const shadowKind = this.resolveShadowKind(anchor, item);
       if (shadowKind !== 'none') {
         const timeBand: ShadowTimeBand = resolveShadowTimeBand(
@@ -727,8 +1047,6 @@ export class RestaurantBackdrop {
         existingShadow?.setVisible(false);
       }
 
-      // Subtle warm glow pool beneath equipped ceiling pendants & wall sconces
-      // (calibrated softly for daylight and slightly warmer at dusk/night)
       const isLightFixture =
         anchor.category === 'ceiling_lights' || anchor.category === 'wall_lights';
       if (isLightFixture) {
@@ -760,12 +1078,6 @@ export class RestaurantBackdrop {
     this.refreshLightGlowTweens();
   }
 
-  /**
-   * Fits window treatments accurately inside their measured window bay opening:
-   * - `full_drapes`: rod sits cleanly at window head, parted panels hang to sill
-   * - `cafe_half`: lower half-curtains sit across lower ~56% of bay keeping transom & view clear
-   * - `roman_blind`: woven shade mounts at window head, hanging cleanly over upper ~46%
-   */
   private fitWindowTreatmentSprite(
     sprite: Phaser.GameObjects.Image,
     anchor: AnchorDef,
@@ -794,7 +1106,6 @@ export class RestaurantBackdrop {
       return;
     }
 
-    // roman_blind
     const blindH = Math.round(bay.height * 0.46);
     sprite
       .setOrigin(0.5, 0)
@@ -858,6 +1169,10 @@ export class RestaurantBackdrop {
       this.lampGlowTweens.push(tw);
     });
   }
+
+  // =========================================================================
+  // DECORATION MODE INTERACTIVE OVERLAY & POINTER HIT TESTING
+  // =========================================================================
 
   private buildDecorationOverlayGraphics(): void {
     this.decorHighlightGraphics = this.scene.add
@@ -927,9 +1242,7 @@ export class RestaurantBackdrop {
     this.scene.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.scene.input.off('pointermove', onMove);
       this.scene.input.off('pointerdown', onDown);
-      for (const tw of this.lampGlowTweens) {
-        tw.stop();
-      }
+      this.destroy();
     });
   }
 
@@ -941,7 +1254,6 @@ export class RestaurantBackdrop {
     hg.clear();
     mg.clear();
 
-    // 1. Calm, restrained anchor markers: only show pins for active category, selected, or hovered slot
     for (const anchor of RESTAURANT_ANCHORS) {
       if (!isAnchorActiveInLayout(anchor.id, this.currentLayout)) continue;
       const isOccupied = Boolean(this.currentLayout.anchors[anchor.id]);
@@ -989,7 +1301,6 @@ export class RestaurantBackdrop {
       }
     }
 
-    // 2. Restrained highlight outline on hovered & selected target
     if (
       this.hoveredTarget &&
       JSON.stringify(this.hoveredTarget) !== JSON.stringify(this.selectedTarget)

@@ -41,7 +41,7 @@ export function createGameConfig(
     parent,
     width: backingWidth,
     height: backingHeight,
-    backgroundColor: '#21150F',
+    transparent: true,
     antialias: true,
     roundPixels: false,
     fps: softwareGl ? { target: 15, limit: 15 } : undefined,
