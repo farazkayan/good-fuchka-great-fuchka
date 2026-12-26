@@ -26,7 +26,6 @@ import { getEquipmentNeedingRepair } from '../shop/equipmentManager';
 import { HELPER_CATALOG } from '../shop/helperCatalog';
 import { createInitialKitchenEquipmentLevels } from '../shop/kitchenEquipmentCatalog';
 import type {
-  DecorationId,
   EquipmentId,
   HelperId,
   KitchenEquipmentId,
@@ -79,7 +78,6 @@ import { SettingsOverlay } from '../ui/SettingsOverlay';
 import { MyPadOverlay } from '../ui/MyPadOverlay';
 import { RecipeBookOverlay } from '../ui/RecipeBookOverlay';
 import { KitchenGardenOverlay } from '../ui/KitchenGardenOverlay';
-import { DecorationModeOverlay } from '../ui/DecorationModeOverlay';
 import type { MyPadAppId } from '../mypad/mypadTypes';
 import { configureLogicalCamera } from '../utils/camera';
 import {
@@ -107,7 +105,6 @@ export class RestaurantScene extends Phaser.Scene {
   private mypadOverlay?: MyPadOverlay;
   private recipeBookOverlay?: RecipeBookOverlay;
   private kitchenGardenOverlay?: KitchenGardenOverlay;
-  private decorationOverlay?: DecorationModeOverlay;
   private userSettings: UserSettings = createDefaultUserSettings();
   private reactionLeaveTimer?: Phaser.Time.TimerEvent;
   private nextCustomerTimer?: Phaser.Time.TimerEvent;
@@ -120,8 +117,6 @@ export class RestaurantScene extends Phaser.Scene {
   private pausedByMyPad = false;
   private pausedByRecipeBook = false;
   private pausedByGarden = false;
-  private pausedByDecoration = false;
-  private decorationOpenedFromShop = false;
 
   public constructor() {
     super({ key: SCENE_KEYS.RESTAURANT });
@@ -137,8 +132,6 @@ export class RestaurantScene extends Phaser.Scene {
     this.pausedByMyPad = false;
     this.pausedByRecipeBook = false;
     this.pausedByGarden = false;
-    this.pausedByDecoration = false;
-    this.decorationOpenedFromShop = false;
 
     const saved = loadSavedProgress();
     this.userSettings = {
@@ -151,9 +144,7 @@ export class RestaurantScene extends Phaser.Scene {
     const shopQuery = getShopTestQueryParams();
     const skipSnapshotForTestSeed =
       shopQuery.openShop ||
-      shopQuery.testClockMinutes !== null ||
-      (shopQuery.openDecor &&
-        (shopQuery.bonusFunds > 0 || shopQuery.testDay !== null));
+      shopQuery.testClockMinutes !== null;
     const restoredState =
       !skipSnapshotForTestSeed && saved.activeShiftSnapshot
         ? restoreRestaurantStateFromSnapshot(saved)
@@ -297,7 +288,6 @@ export class RestaurantScene extends Phaser.Scene {
       onMyPadAction: () => this.toggleMyPad(),
       onRecipeBookAction: () => this.toggleRecipeBook(),
       onGardenAction: () => this.toggleGarden(),
-      onDecorateAction: () => this.openDecorationMode('counter'),
     });
 
     this.prepView = new PrepView(this, this.state, {
@@ -328,80 +318,11 @@ export class RestaurantScene extends Phaser.Scene {
       onPurchaseKitchenEquipment: (id) =>
         this.handleShopPurchaseKitchenEquipment(id),
       onPurchaseIngredient: (id) => this.handleShopPurchaseIngredient(id),
-      onPurchaseDecoration: (id) => this.handleShopPurchaseDecoration(id),
-      onEquipDecoration: (id) => this.handleShopEquipDecoration(id),
       onRepairEquipment: (id) => this.handleShopRepairEquipment(id),
       onStartNextDay: () => this.handleStartNextDay(),
       onOpenRecipeBook: () => this.openRecipeBook(),
       onOpenGarden: () => this.openGarden(),
-      onOpenLiveDecorate: () => this.openDecorationMode('shop'),
     });
-    this.decorationOverlay = new DecorationModeOverlay(
-      this.counterView.getBackdrop().getAssetLoader(),
-      {
-        getMoney: () => this.state.money,
-        getCustomizationState: () => this.state.restaurantCustomization,
-        onRenderLiveLayout: (layout) => {
-          this.counterView?.applyCustomizationLayout(
-            layout,
-            this.state.dayNumber,
-            this.state.clockMinutes,
-            this.state.dayPhase === 'day_end',
-          );
-        },
-        onSelectionChanged: (target, category) => {
-          this.counterView
-            ?.getBackdrop()
-            .setDecorationSelection(target, category);
-        },
-        onPurchaseCommitted: (nextMoney, nextCustomization) => {
-          this.state = {
-            ...this.state,
-            money: nextMoney,
-            restaurantCustomization: nextCustomization,
-          };
-          this.persistCurrentProgress(
-            this.state.dayPhase === 'day_end',
-            this.state.dayPhase === 'open',
-          );
-          this.afterHoursShopOverlay?.sync(this.state);
-          this.syncViewsAndDom();
-        },
-        onSavedLayoutCommitted: (nextCustomization) => {
-          this.state = {
-            ...this.state,
-            restaurantCustomization: nextCustomization,
-          };
-          this.persistCurrentProgress(
-            this.state.dayPhase === 'day_end',
-            this.state.dayPhase === 'open',
-          );
-          this.syncViewsAndDom();
-        },
-        onPresetsUpdated: (nextCustomization) => {
-          this.state = {
-            ...this.state,
-            restaurantCustomization: nextCustomization,
-          };
-          this.persistCurrentProgress(
-            this.state.dayPhase === 'day_end',
-            this.state.dayPhase === 'open',
-          );
-          this.syncViewsAndDom();
-        },
-        onLayoutMetricsChanged: () => {
-          const syncScale = (): void => {
-            if (!this.sys || !this.sys.isActive()) return;
-            this.scale.getParentBounds();
-            this.scale.refresh();
-            this.counterView?.syncRendererViewport(this.cameras.main.scrollX);
-          };
-          syncScale();
-          requestAnimationFrame(syncScale);
-        },
-        onExitDecorationMode: () => this.handleExitDecorationMode(),
-      },
-    );
     this.pauseMenuOverlay = new PauseMenuOverlay(this, {
       onResume: () => this.setPausedState(false, false),
       onOpenSettings: () => this.openSettingsFromPause(),
@@ -444,18 +365,11 @@ export class RestaurantScene extends Phaser.Scene {
         shopQuery.bonusFunds,
         shopQuery.testRepair,
       );
-    } else if (shopQuery.openDecor) {
-      if (this.state.dayPhase === 'opening') {
-        this.state = transitionRestaurantState(this.state, {
-          type: 'FINISH_DAY_OPENING',
-        });
-      }
-      this.syncViewsAndDom();
-      this.openDecorationMode('counter');
     } else if (restoredState) {
       // Directly resume the unfinished shift without re-running Day Opening
       this.closingBellPlayed = restoredState.isClosingTimeReached;
       this.syncViewsAndDom();
+      this.resumeInterruptedDeparture();
       if (shopQuery.openGarden && this.state.gardenProgress.unlocked) {
         this.openGarden();
       }
@@ -478,7 +392,6 @@ export class RestaurantScene extends Phaser.Scene {
       this.dayOpeningOverlay?.destroy();
       this.dayEndReceiptOverlay?.destroy();
       this.afterHoursShopOverlay?.destroy();
-      this.decorationOverlay?.destroy();
       this.pauseMenuOverlay?.destroy();
       this.settingsOverlay?.destroy();
       this.mypadOverlay?.destroy();
@@ -488,7 +401,6 @@ export class RestaurantScene extends Phaser.Scene {
   }
 
   public override update(_time: number, delta: number): void {
-    this.counterView?.syncRendererViewport(this.cameras.main.scrollX);
     this.counterView?.updateHud(delta);
     this.prepView?.updateHud(delta);
 
@@ -762,6 +674,26 @@ export class RestaurantScene extends Phaser.Scene {
     scheduleDeparture();
   }
 
+  /**
+   * Reacting, abandoned and leaving customers are moved along by timers that a reload
+   * loses. Restart the matching step so a resumed shift can always continue.
+   */
+  private resumeInterruptedDeparture(): void {
+    const { orderStatus } = this.state;
+    if (orderStatus === 'reacting' || orderStatus === 'abandoned') {
+      this.handledAbandonmentOrderId = this.state.activeOrder.id;
+      this.reactionLeaveTimer = this.time.delayedCall(
+        CUSTOMER_REACTION_HOLD_MS,
+        () => this.beginCustomerDeparture(),
+      );
+    } else if (orderStatus === 'leaving') {
+      this.nextCustomerTimer = this.time.delayedCall(
+        NEXT_CUSTOMER_DOORWAY_DELAY_MS,
+        () => this.spawnNextCustomerOrCloseDay(),
+      );
+    }
+  }
+
   private beginCustomerDeparture(): void {
     if (!canBeginCustomerLeave(this.state)) {
       return;
@@ -802,6 +734,8 @@ export class RestaurantScene extends Phaser.Scene {
       return;
     }
 
+    // Autosave between customers so a crash or closed tab never costs a whole shift
+    this.persistCurrentProgress(false, true);
     uiSound.playDoorChime();
     this.counterView?.playNextCustomerEntrance(
       this.state.activeOrder.customerId,
@@ -934,30 +868,6 @@ export class RestaurantScene extends Phaser.Scene {
     }
     this.afterHoursShopOverlay?.sync(this.state);
     this.recipeBookOverlay?.sync(this.state);
-    this.syncViewsAndDom();
-  }
-
-  private handleShopPurchaseDecoration(decorationId: DecorationId): void {
-    const prevMoney = this.state.money;
-    this.state = transitionRestaurantState(this.state, {
-      type: 'PURCHASE_DECORATION',
-      decorationId,
-    });
-    if (this.state.money < prevMoney) {
-      uiSound.playServeComplete(true);
-      this.persistCurrentProgress(true);
-    }
-    this.afterHoursShopOverlay?.sync(this.state);
-    this.syncViewsAndDom();
-  }
-
-  private handleShopEquipDecoration(decorationId: DecorationId): void {
-    this.state = transitionRestaurantState(this.state, {
-      type: 'EQUIP_DECORATION',
-      decorationId,
-    });
-    this.persistCurrentProgress(true);
-    this.afterHoursShopOverlay?.sync(this.state);
     this.syncViewsAndDom();
   }
 
@@ -1248,106 +1158,6 @@ export class RestaurantScene extends Phaser.Scene {
     }
   }
 
-  private openDecorationMode(source: 'counter' | 'shop'): void {
-    if (this.decorationOverlay?.isVisible()) {
-      return;
-    }
-    const canOpenInAfterHours =
-      this.state.dayPhase === 'day_end' && this.state.isShopOpen;
-    if (source === 'counter' && this.state.dayPhase !== 'open') {
-      return;
-    }
-    if (source === 'shop' && !canOpenInAfterHours) {
-      return;
-    }
-    if (
-      this.pauseMenuOverlay?.isVisible() ||
-      this.settingsOverlay?.isVisible() ||
-      this.state.isTransitioning
-    ) {
-      return;
-    }
-
-    // Dismiss secondary modals cleanly and inherit pause ownership if active
-    let inheritedPause = false;
-    if (this.mypadOverlay?.isVisible()) {
-      inheritedPause = this.pausedByMyPad;
-      this.pausedByMyPad = false;
-      this.mypadOverlay.hide();
-    }
-    if (this.recipeBookOverlay?.isVisible()) {
-      inheritedPause = inheritedPause || this.pausedByRecipeBook;
-      this.pausedByRecipeBook = false;
-      this.recipeBookOverlay.hide();
-    }
-    if (this.kitchenGardenOverlay?.isVisible()) {
-      inheritedPause = inheritedPause || this.pausedByGarden;
-      this.pausedByGarden = false;
-      this.kitchenGardenOverlay.hide();
-    }
-
-    this.decorationOpenedFromShop = source === 'shop';
-    if (this.decorationOpenedFromShop) {
-      this.afterHoursShopOverlay?.hide();
-    }
-
-    // Always center camera cleanly on the dining room / counter panel
-    this.tweens.killTweensOf(this.cameras.main);
-    this.cameras.main.setScroll(getCameraScrollXForView('counter'), 0);
-
-    if (this.state.dayPhase === 'open') {
-      if (inheritedPause) {
-        this.pausedByDecoration = true;
-      } else if (!this.state.isPaused) {
-        this.pausedByDecoration = true;
-        this.setPausedState(true, false);
-      } else {
-        this.pausedByDecoration = false;
-      }
-    } else {
-      this.pausedByDecoration = false;
-    }
-
-    uiSound.playTap();
-    this.counterView?.setDecorationMode(true, (target) => {
-      this.decorationOverlay?.handleSceneTargetSelected(target);
-    });
-    this.decorationOverlay?.open();
-    this.syncViewsAndDom();
-  }
-
-  private handleExitDecorationMode(): void {
-    this.counterView?.setDecorationMode(false);
-    this.counterView?.applyCustomizationLayout(
-      this.state.restaurantCustomization.savedLayout,
-      this.state.dayNumber,
-      this.state.clockMinutes,
-      this.state.dayPhase === 'day_end',
-    );
-
-    const reopenShop = this.decorationOpenedFromShop;
-    this.decorationOpenedFromShop = false;
-
-    if (reopenShop && this.state.dayPhase === 'day_end' && this.state.isShopOpen) {
-      this.afterHoursShopOverlay?.show(this.state);
-      this.syncViewsAndDom();
-      return;
-    }
-
-    // Restore camera to active gameplay view
-    this.cameras.main.setScroll(
-      getCameraScrollXForView(this.state.activeView),
-      0,
-    );
-
-    if (this.pausedByDecoration) {
-      this.pausedByDecoration = false;
-      this.setPausedState(false, false);
-    } else {
-      this.syncViewsAndDom();
-    }
-  }
-
   private handleDismissGardenIntro(): void {
     const next = transitionRestaurantState(this.state, {
       type: 'MARK_GARDEN_INTRO_SEEN',
@@ -1469,10 +1279,6 @@ export class RestaurantScene extends Phaser.Scene {
   }
 
   private togglePause(): void {
-    if (this.decorationOverlay?.isVisible()) {
-      this.decorationOverlay.requestExit();
-      return;
-    }
     if (this.state.dayPhase !== 'open') {
       return;
     }
@@ -1668,7 +1474,6 @@ export class RestaurantScene extends Phaser.Scene {
       mypadProgress: this.state.mypadProgress,
       gardenProgress: this.state.gardenProgress,
       neighbourhoodState: this.state.neighbourhoodState,
-      restaurantCustomization: this.state.restaurantCustomization,
       activeShiftSnapshot,
     });
   }
@@ -1782,10 +1587,6 @@ export class RestaurantScene extends Phaser.Scene {
       gardenCreditsTotal: getTotalGardenCredits(this.state.gardenProgress),
       dailyIngredientCosts: summary.ingredientCosts,
       dailyGardenSavings: summary.gardenSavings,
-      decorating: Boolean(this.decorationOverlay?.isVisible()),
-      savedWall: this.state.restaurantCustomization.savedLayout.surfaces.wall,
-      savedFloor: this.state.restaurantCustomization.savedLayout.surfaces.floor,
-      savedCounter: this.state.restaurantCustomization.savedLayout.surfaces.counter,
     });
   }
 
@@ -1828,7 +1629,7 @@ export class RestaurantScene extends Phaser.Scene {
 
   private bindKeyboardShortcuts(): void {
     const onConfirm = (): void => {
-      if (this.decorationOverlay?.isVisible() || this.state.isPaused) {
+      if (this.state.isPaused) {
         return;
       }
       if (this.dayOpeningOverlay?.isVisible()) {
@@ -1845,9 +1646,6 @@ export class RestaurantScene extends Phaser.Scene {
     };
 
     const onEscape = (): void => {
-      if (this.decorationOverlay?.isVisible()) {
-        return;
-      }
       if (this.kitchenGardenOverlay?.isVisible()) {
         this.closeGarden();
         return;
@@ -1862,22 +1660,18 @@ export class RestaurantScene extends Phaser.Scene {
     };
 
     const onPause = (): void => {
-      if (this.decorationOverlay?.isVisible()) return;
       this.togglePause();
     };
 
     const onMyPadKey = (): void => {
-      if (this.decorationOverlay?.isVisible()) return;
       this.toggleMyPad();
     };
 
     const onRecipeBookKey = (): void => {
-      if (this.decorationOverlay?.isVisible()) return;
       this.toggleRecipeBook();
     };
 
     const onGardenKey = (): void => {
-      if (this.decorationOverlay?.isVisible()) return;
       this.toggleGarden();
     };
 

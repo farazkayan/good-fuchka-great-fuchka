@@ -57,12 +57,8 @@ export interface DomStatePatch {
   gardenCreditsTotal?: number;
   dailyIngredientCosts?: number;
   dailyGardenSavings?: number;
-  decorating?: boolean;
-  savedWall?: string;
-  savedFloor?: string;
-  savedCounter?: string;
-  renderer?: 'threejs' | 'legacy_2d';
   rendererReady?: boolean;
+  roomBackground?: string;
 }
 
 export function syncDomGameState(patch: DomStatePatch): void {
@@ -220,20 +216,8 @@ export function syncDomGameState(patch: DomStatePatch): void {
   if (patch.dailyGardenSavings !== undefined) {
     dataset.dailyGardenSavings = patch.dailyGardenSavings.toFixed(2);
   }
-  if (patch.decorating !== undefined) {
-    dataset.decorating = patch.decorating ? 'true' : 'false';
-  }
-  if (patch.savedWall !== undefined) {
-    dataset.savedWall = patch.savedWall;
-  }
-  if (patch.savedFloor !== undefined) {
-    dataset.savedFloor = patch.savedFloor;
-  }
-  if (patch.savedCounter !== undefined) {
-    dataset.savedCounter = patch.savedCounter;
-  }
-  if (patch.renderer !== undefined) {
-    dataset.renderer = patch.renderer;
+  if (patch.roomBackground !== undefined) {
+    dataset.roomBackground = patch.roomBackground;
   }
   if (patch.rendererReady !== undefined) {
     dataset.rendererReady = patch.rendererReady ? 'true' : 'false';
@@ -262,8 +246,13 @@ export function shouldAutostartFromQuery(): boolean {
   return params.get('autostart') === '1';
 }
 
+/** Test shortcuts such as `?bonusFunds=` or `?clockScale=` must not work in released builds. */
+function areTestQueryParamsEnabled(): boolean {
+  return typeof window !== 'undefined' && Boolean(import.meta.env?.DEV);
+}
+
 export function getClockSpeedFromQuery(): number {
-  if (typeof window === 'undefined') {
+  if (!areTestQueryParamsEnabled()) {
     return 1;
   }
   const params = new URLSearchParams(window.location.search);
@@ -279,7 +268,7 @@ export function getClockSpeedFromQuery(): number {
 }
 
 export function getPatienceSpeedFromQuery(): number {
-  if (typeof window === 'undefined') {
+  if (!areTestQueryParamsEnabled()) {
     return 1;
   }
   const params = new URLSearchParams(window.location.search);
@@ -297,7 +286,6 @@ export function getPatienceSpeedFromQuery(): number {
 export interface ShopTestQueryParams {
   readonly openShop: boolean;
   readonly openGarden: boolean;
-  readonly openDecor: boolean;
   readonly testDay: number | null;
   readonly testClockMinutes: number | null;
   readonly bonusFunds: number;
@@ -308,11 +296,10 @@ export interface ShopTestQueryParams {
 }
 
 export function getShopTestQueryParams(): ShopTestQueryParams {
-  if (typeof window === 'undefined') {
+  if (!areTestQueryParamsEnabled()) {
     return {
       openShop: false,
       openGarden: false,
-      openDecor: false,
       testDay: null,
       testClockMinutes: null,
       bonusFunds: 0,
@@ -325,7 +312,6 @@ export function getShopTestQueryParams(): ShopTestQueryParams {
   const params = new URLSearchParams(window.location.search);
   const openShop = params.get('openShop') === '1';
   const openGarden = params.get('openGarden') === '1';
-  const openDecor = params.get('openDecor') === '1';
   const rawDay = Number(params.get('day') ?? '');
   const testDay =
     Number.isFinite(rawDay) && rawDay >= 1 ? Math.min(99, Math.floor(rawDay)) : null;
@@ -358,7 +344,6 @@ export function getShopTestQueryParams(): ShopTestQueryParams {
   return {
     openShop,
     openGarden,
-    openDecor,
     testDay,
     testClockMinutes,
     bonusFunds,

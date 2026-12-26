@@ -1,4 +1,3 @@
-import { resolve } from 'node:path';
 import { defineConfig } from 'vite';
 
 export default defineConfig({
@@ -14,12 +13,6 @@ export default defineConfig({
   build: {
     target: 'es2022',
     sourcemap: false,
-    rollupOptions: {
-      input: {
-        main: resolve(__dirname, 'index.html'),
-        prototype3d: resolve(__dirname, 'prototype-3d.html'),
-        prototype25d: resolve(__dirname, 'prototype-25d.html'),
-      },
-    },
+    // The prototype-*.html pages stay available in `dev` but are not shipped.
   },
 });

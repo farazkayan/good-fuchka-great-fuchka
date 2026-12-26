@@ -16,11 +16,6 @@ import { getDayReceiptSummary, type DayReceiptSummary } from '../day/dailyStats'
 import { formatTaka } from '../day/economy';
 import { getReadyHarvestCount } from '../garden/gardenManager';
 import {
-  DECORATION_CATEGORIES,
-  DECORATION_COLLECTIONS,
-  getDecorationsByCategory,
-} from '../shop/decorationCatalog';
-import {
   EQUIPMENT_CATALOG,
   getEquipmentNeedingRepair,
   isEquipmentNeedingRepair,
@@ -33,8 +28,6 @@ import {
   isUnlockRequirementMet,
 } from '../shop/shopManager';
 import type {
-  DecorationCategory,
-  DecorationId,
   EquipmentId,
   HelperDefinition,
   HelperId,
@@ -70,13 +63,10 @@ export interface AfterHoursShopCallbacks {
   readonly onToggleHelper: (helperId: HelperId) => void;
   readonly onPurchaseKitchenEquipment?: (equipmentId: KitchenEquipmentId) => void;
   readonly onPurchaseIngredient: (ingredientId: ShopIngredientId) => void;
-  readonly onPurchaseDecoration: (decorationId: DecorationId) => void;
-  readonly onEquipDecoration: (decorationId: DecorationId) => void;
   readonly onRepairEquipment: (equipmentId: EquipmentId) => void;
   readonly onStartNextDay: () => void;
   readonly onOpenRecipeBook?: () => void;
   readonly onOpenGarden?: () => void;
-  readonly onOpenLiveDecorate?: () => void;
 }
 
 // Cozy twilight & Bengali storybook palette aligned with Good Fuchka, Great Fuchka
@@ -112,22 +102,13 @@ const RAIL_TABS: readonly {
 }[] = [
   { id: 'upgrades', label: 'Upgrades' },
   { id: 'ingredients', label: 'Ingredients' },
-  { id: 'decorations', label: 'Decorations' },
   { id: 'repairs', label: 'Repairs' },
 ];
-
-const DECORATION_SPOT_LABELS: Readonly<Record<DecorationCategory, string>> = {
-  interior: 'Dining Wall',
-  counter: 'Front Counter',
-  kitchen: 'Prep Bench',
-  exterior: 'Storefront',
-  tabletop: 'Plates & Tables',
-};
 
 /**
  * Illustrated After-Hours Restaurant Management Hub inspired by Good Pizza, Great Pizza,
  * tailored to the hand-drawn Bengali storybook identity of Good Fuchka, Great Fuchka.
- * Supports all five management views: Results, Upgrades, Ingredients, Decorations, and Repairs.
+ * Supports all four management views: Results, Upgrades, Ingredients, and Repairs.
  * Strictly excludes any Garden / planting system.
  */
 export class AfterHoursManagementOverlay {
@@ -173,8 +154,6 @@ export class AfterHoursManagementOverlay {
   private upgradesPage = 0;
   private ingredientsFilter: PlayableIngredientFilterId = 'all';
   private ingredientsPage = 0;
-  private decorationsCategory: DecorationCategory = 'interior';
-  private decorationsPage = 0;
 
   public constructor(scene: Phaser.Scene, callbacks: AfterHoursShopCallbacks) {
     this.scene = scene;
@@ -475,8 +454,6 @@ export class AfterHoursManagementOverlay {
     this.upgradesPage = 0;
     this.ingredientsPage = 0;
     this.ingredientsFilter = 'all';
-    this.decorationsCategory = 'interior';
-    this.decorationsPage = 0;
 
     this.render(state);
 
@@ -722,16 +699,6 @@ export class AfterHoursManagementOverlay {
       g.lineStyle(2, COLORS.PLUM_INK, 1);
       g.strokeCircle(cx, cy + 1, 10);
       g.lineBetween(cx - 11, cy, cx + 11, cy);
-    } else if (tabId === 'decorations') {
-      // Cozy Bengali marigold lantern icon
-      g.fillStyle(isActive ? 0xe69538 : 0x8f564c, 1);
-      g.fillRoundedRect(cx - 9, cy - 8, 18, 17, 7);
-      g.lineStyle(2, COLORS.PLUM_INK, 1);
-      g.strokeRoundedRect(cx - 9, cy - 8, 18, 17, 7);
-      g.lineBetween(cx, cy - 13, cx, cy - 8);
-      g.lineBetween(cx, cy + 9, cx, cy + 13);
-      g.fillStyle(0xffe79b, 1);
-      g.fillCircle(cx, cy + 1, 3.5);
     } else {
       // Crisp mechanic wrench icon
       g.lineStyle(5, accent, 1);
@@ -758,9 +725,6 @@ export class AfterHoursManagementOverlay {
         break;
       case 'ingredients':
         this.renderIngredientsSection(state);
-        break;
-      case 'decorations':
-        this.renderDecorationsSection(state);
         break;
       case 'repairs':
         this.renderRepairsSection(state);
@@ -1086,7 +1050,6 @@ export class AfterHoursManagementOverlay {
     const ownedHelpersCount = getActiveOwnedHelpers(state).length;
     const enabledHelpersCount = getActiveEnabledHelpers(state).length;
     const unlockedSpices = state.shopProgress.unlockedIngredients.length;
-    const ownedDecor = state.shopProgress.ownedDecorations.length;
     const repairsNeeded = getEquipmentNeedingRepair(
       state.shopProgress.equipment,
     ).length;
@@ -1094,7 +1057,6 @@ export class AfterHoursManagementOverlay {
     const overviewLines = [
       `• Prep helpers: ${enabledHelpersCount}/${ownedHelpersCount} active · Upgrades: ${upgradesPurchased}`,
       `• Active kitchen ingredients: ${unlockedSpices}`,
-      `• Decorations owned: ${ownedDecor}`,
       repairsNeeded > 0
         ? `• Equipment alert: ${repairsNeeded} unit${repairsNeeded === 1 ? ' needs' : 's need'} repair!`
         : '• Equipment status: All units in great shape',
@@ -1806,251 +1768,7 @@ export class AfterHoursManagementOverlay {
   }
 
   // =========================================================================
-  // 4. DECORATIONS SECTION (Visual collectible previews + Collections + Live Buy/Equip)
-  // =========================================================================
-  private renderDecorationsSection(state: RestaurantState): void {
-    this.renderSubFilterStrip(
-      DECORATION_CATEGORIES,
-      this.decorationsCategory,
-      (nextCat) => {
-        this.decorationsCategory = nextCat;
-        this.decorationsPage = 0;
-        if (this.currentState) this.renderActiveSection(this.currentState);
-      },
-    );
-
-    if (this.callbacks.onOpenLiveDecorate) {
-      const btnW = 224;
-      const btnH = 36;
-      const btnX = SHELF_X + SHELF_WIDTH - btnW / 2 - 20;
-      const btnY = TRAY_TOP + 31;
-
-      const bg = this.scene.add.graphics();
-      bg.fillStyle(COLORS.PLUM_INK, 0.18);
-      bg.fillRoundedRect(-btnW / 2 + 1, -btnH / 2 + 3, btnW, btnH, 10);
-      bg.fillStyle(0x1a6b48, 1);
-      bg.fillRoundedRect(-btnW / 2, -btnH / 2, btnW, btnH, 10);
-      bg.fillStyle(0x2c8c61, 0.42);
-      bg.fillRoundedRect(-btnW / 2 + 3, -btnH / 2 + 3, btnW - 6, 10, 5);
-      bg.lineStyle(2.4, COLORS.PLUM_INK, 1);
-      bg.strokeRoundedRect(-btnW / 2, -btnH / 2, btnW, btnH, 10);
-
-      const label = this.scene.add
-        .text(0, 0, 'Decorate Room Live →', {
-          fontFamily: FONTS.TITLE,
-          fontSize: '14.5px',
-          fontStyle: 'bold',
-          color: '#FFFDF7',
-          resolution: TEXT_RESOLUTION,
-        })
-        .setOrigin(0.5);
-
-      const hit = this.scene.add
-        .zone(0, 0, btnW, btnH)
-        .setOrigin(0.5)
-        .setInteractive({ useHandCursor: true });
-      hit.on('pointerup', () => {
-        uiSound.playTap();
-        this.callbacks.onOpenLiveDecorate?.();
-      });
-
-      const cta = this.scene.add.container(btnX, btnY, [bg, label, hit]);
-      this.contentContainer.add(cta);
-    }
-
-    const allItems = getDecorationsByCategory(this.decorationsCategory);
-    const perPage = 3;
-    const totalPages = Math.max(1, Math.ceil(allItems.length / perPage));
-    this.decorationsPage = Math.max(
-      0,
-      Math.min(totalPages - 1, this.decorationsPage),
-    );
-    const items = allItems.slice(
-      this.decorationsPage * perPage,
-      this.decorationsPage * perPage + perPage,
-    );
-
-    const cardW = 306;
-    const cardH = totalPages > 1 ? 412 : 424;
-    const gap = 20;
-    const totalRowW = items.length * cardW + (items.length - 1) * gap;
-    const startX = SHELF_X + Math.round((SHELF_WIDTH - totalRowW) / 2);
-    const cardY = TRAY_TOP + 62;
-
-    items.forEach((def, idx) => {
-      const x = startX + idx * (cardW + gap);
-      const isOwned = state.shopProgress.ownedDecorations.includes(def.id);
-      const isEquipped =
-        state.shopProgress.equippedDecorations[def.category] === def.id;
-      const isLocked =
-        !isOwned && !isUnlockRequirementMet(def.unlockRequirement, state.dayNumber);
-      const canAfford = !isOwned && !isLocked && state.money >= def.cost;
-      const collectionMeta = DECORATION_COLLECTIONS[def.collection];
-
-      const artH = 186;
-      const ribbonH = 44;
-
-      const g = this.scene.add.graphics();
-      g.fillStyle(COLORS.PLUM_INK, 0.16);
-      g.fillRoundedRect(x + 3, cardY + 6, cardW, cardH, 12);
-      g.fillStyle(
-        isLocked ? 0xf3ece4 : isEquipped ? CARD_EQUIPPED_CREAM : CARD_CREAM,
-        1,
-      );
-      g.fillRoundedRect(x, cardY, cardW, cardH, 12);
-
-      // Soft warm showcase backdrop inside top preview area
-      g.fillStyle(0xf5e9d9, isLocked ? 0.5 : 0.72);
-      g.fillRoundedRect(x + 12, cardY + 12, cardW - 24, artH - 22, 10);
-      g.lineStyle(1.8, COLORS.PLUM_INK, 0.25);
-      g.strokeRoundedRect(x + 12, cardY + 12, cardW - 24, artH - 22, 10);
-
-      // Title banner ribbon across middle
-      const ribbonColor = isLocked
-        ? 0xe4d7cc
-        : isEquipped
-          ? RIBBON_EQUIPPED
-          : isOwned
-            ? RIBBON_OWNED
-            : RIBBON_TINT;
-      g.fillStyle(ribbonColor, 1);
-      g.fillRect(x + 2, cardY + artH, cardW - 4, ribbonH);
-      g.lineStyle(2.4, COLORS.PLUM_INK, isLocked ? 0.65 : 0.95);
-      g.lineBetween(x, cardY + artH, x + cardW, cardY + artH);
-      g.lineBetween(x, cardY + artH + ribbonH, x + cardW, cardY + artH + ribbonH);
-
-      // Card border (golden amber glow when equipped!)
-      g.lineStyle(
-        isEquipped ? 3.6 : 3,
-        isEquipped ? 0xc88224 : COLORS.PLUM_INK,
-        isLocked ? 0.65 : 1,
-      );
-      g.strokeRoundedRect(x, cardY, cardW, cardH, 12);
-      this.contentContainer.add(g);
-
-      // Illustrated decoration preview object (positioned with clean breathing room below corner pills)
-      if (def.previewKey) {
-        const preview = this.scene.add.image(
-          x + cardW / 2,
-          cardY + artH / 2 + 12,
-          def.previewKey,
-        );
-        const scale = Math.min(
-          (cardW - 60) / preview.width,
-          (artH - 58) / preview.height,
-        );
-        preview.setScale(scale).setAlpha(isLocked ? 0.55 : 1);
-        this.contentContainer.add(preview);
-      }
-
-      // Top-left collection badge (Maple Row / Dhaka Heritage / After Rain)
-      const collectionTag = this.createCornerTag(
-        x + 18,
-        cardY + 28,
-        collectionMeta.shortLabel,
-        collectionMeta.accentColor,
-        true,
-      );
-      this.contentContainer.add(collectionTag);
-
-      // Top-right status ribbon (LOCKED / EQUIPPED / OWNED)
-      if (isLocked || isEquipped || isOwned) {
-        const statusTag = this.createCornerTag(
-          x + cardW - 18,
-          cardY + 28,
-          isLocked ? 'LOCKED' : isEquipped ? 'EQUIPPED' : 'OWNED',
-          isLocked ? 0x8b7274 : isEquipped ? 0x62964a : 0xd69634,
-        );
-        this.contentContainer.add(statusTag);
-      }
-
-      // Centered Title inside ribbon
-      const title = this.scene.add
-        .text(x + cardW / 2, cardY + artH + ribbonH / 2, def.name, {
-          fontFamily: FONTS.TITLE,
-          fontSize: '17.5px',
-          fontStyle: 'bold',
-          color: COLORS.PLUM_INK_HEX,
-          align: 'center',
-          wordWrap: { width: cardW - 22 },
-          resolution: TEXT_RESOLUTION,
-        })
-        .setOrigin(0.5);
-
-      const spotNote = this.scene.add
-        .text(
-          x + cardW / 2,
-          cardY + artH + ribbonH + 14,
-          `${DECORATION_SPOT_LABELS[def.category]} · ${collectionMeta.name}`,
-          {
-            fontFamily: FONTS.UI,
-            fontSize: '11.5px',
-            fontStyle: '800',
-            color: ACCENT_AMBER,
-            resolution: TEXT_RESOLUTION,
-          },
-        )
-        .setOrigin(0.5, 0);
-
-      const desc = this.scene.add
-        .text(x + cardW / 2, cardY + artH + ribbonH + 34, def.description, {
-          fontFamily: FONTS.UI,
-          fontSize: '13px',
-          fontStyle: '600',
-          color: MUTED_INK,
-          align: 'center',
-          wordWrap: { width: cardW - 34 },
-          resolution: TEXT_RESOLUTION,
-        })
-        .setOrigin(0.5, 0);
-
-      this.contentContainer.add([title, spotNote, desc]);
-
-      const btn = this.createPriceActionButton({
-        x: x + cardW / 2,
-        y: cardY + cardH - 36,
-        w: Math.min(220, cardW - 44),
-        h: 46,
-        label: isLocked
-          ? def.unlockRequirement?.label ?? 'Locked'
-          : isEquipped
-            ? 'Equipped ✓'
-            : isOwned
-              ? 'Equip'
-              : formatTaka(def.cost),
-        showCashIcon: !isOwned && !isLocked,
-        variant: isLocked
-          ? 'disabled'
-          : isEquipped
-            ? 'owned'
-            : isOwned
-              ? 'equip'
-              : canAfford
-                ? 'buy'
-                : 'disabled',
-        onClick: () => {
-          if (isLocked || isEquipped) return;
-          uiSound.playTap();
-          if (isOwned) {
-            this.callbacks.onEquipDecoration(def.id);
-          } else {
-            this.callbacks.onPurchaseDecoration(def.id);
-          }
-        },
-      });
-      this.contentContainer.add(btn);
-    });
-
-    if (totalPages > 1) {
-      this.renderShelfPager(this.decorationsPage, totalPages, (nextPage) => {
-        this.decorationsPage = nextPage;
-        if (this.currentState) this.renderActiveSection(this.currentState);
-      });
-    }
-  }
-
-  // =========================================================================
-  // 5. REPAIRS SECTION (Illustrated healthy state + tall equipment cards)
+  // 4. REPAIRS SECTION (Illustrated healthy state + tall equipment cards)
   // =========================================================================
   private renderRepairsSection(state: RestaurantState): void {
     const needingRepair = getEquipmentNeedingRepair(
@@ -2486,7 +2204,7 @@ export class AfterHoursManagementOverlay {
     let cashImg: Phaser.GameObjects.Image | null = null;
     if (showCashIcon) {
       cashImg = this.scene.add
-        .image(-txt.width / 2 - 6, -2, ASSET_KEYS.HUD_ICON_CASH)
+        .image(-txt.width / 2 - 14, -2, ASSET_KEYS.HUD_ICON_CASH)
         .setScale(0.32)
         .setAngle(-6)
         .setAlpha(variant === 'disabled' ? 0.55 : 1);

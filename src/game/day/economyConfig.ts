@@ -302,7 +302,6 @@ export const ACHIEVEMENT_REWARDS: Readonly<Record<string, number>> = {
   ach_doi_perfect_5: 22,
   ach_revenue_100: 14,
   ach_upgrade_3: 18,
-  ach_decor_8: 20,
   ach_doi_served_15: 26,
   ach_regulars_10: 14,
 };

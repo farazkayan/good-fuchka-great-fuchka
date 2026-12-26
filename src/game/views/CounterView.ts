@@ -2,13 +2,10 @@ import Phaser from 'phaser';
 import {
   COLORS,
   FONTS,
-  GAME_HEIGHT,
-  GAME_WIDTH,
   TEXT_RESOLUTION,
 } from '../constants';
 import { getPersonalityProfile } from '../customers/customerPersonalities';
 import { getCustomerById } from '../customers/customerRoster';
-import { getDayProgressRatio } from '../day/dayClock';
 import { getSeasonForDay, type GameSeason } from '../day/seasonCalendar';
 import { getCharacterPortraitAssetManager } from '../customers/art/CharacterPortraitAssetManager';
 import {
@@ -34,11 +31,7 @@ import type { OrderEvaluationTier } from '../prep/recipeEvaluator';
 import { getActiveShopModifiers } from '../state/restaurantState';
 import type { UserSettings } from '../state/userSettings';
 import type { RestaurantState } from '../types';
-import type {
-  CustomizationTarget,
-  RestaurantLayoutData,
-} from '../customization/customizationTypes';
-import { resolveExteriorBackdrop } from '../customization/exteriorResolver';
+import { resolveSeasonalRoom } from '../day/seasonalRoomResolver';
 import { RestaurantBackdrop } from './RestaurantBackdrop';
 import { CustomerSprite } from './CustomerSprite';
 import { DialogueBubble } from '../ui/DialogueBubble';
@@ -54,7 +47,6 @@ export interface CounterViewCallbacks {
   onMyPadAction?: () => void;
   onRecipeBookAction?: () => void;
   onGardenAction?: () => void;
-  onDecorateAction?: () => void;
 }
 
 const PLATE_REST_X = 574;
@@ -88,7 +80,6 @@ export class CounterView {
   private readonly handoffZoneRing: Phaser.GameObjects.Graphics;
   private readonly handoffPillBg: Phaser.GameObjects.Graphics;
   private readonly handoffZoneLabel: Phaser.GameObjects.Text;
-  private readonly eveningTint: Phaser.GameObjects.Rectangle;
 
   private canDragPlate = false;
   private isDraggingPlate = false;
@@ -105,9 +96,7 @@ export class CounterView {
   private activeCustomerName = '';
   private renderedCustomerId = '';
   private renderedCustomerSeason: GameSeason = 'spring';
-  private isDecorating = false;
-  private lastAppliedLayoutRef?: RestaurantLayoutData;
-  private lastAppliedExteriorKey = '';
+  private shownRoomKey: string;
 
   public constructor(
     scene: Phaser.Scene,
@@ -117,35 +106,15 @@ export class CounterView {
     this.scene = scene;
     this.callbacks = callbacks;
 
-    const initialExterior = resolveExteriorBackdrop(
+    const initialRoom = resolveSeasonalRoom(
       initialState.dayNumber,
       initialState.clockMinutes,
-      initialState.dayPhase === 'day_end',
+      initialState.dayPhase,
     );
-    this.lastAppliedLayoutRef = initialState.restaurantCustomization.savedLayout;
-    this.lastAppliedExteriorKey = initialExterior.textureKey;
-
-    this.backdrop = new RestaurantBackdrop(
-      scene,
-      0,
-      () => this.callbacks.onMyPadAction?.(),
-      {
-        layout: initialState.restaurantCustomization.savedLayout,
-        exterior: initialExterior,
-        equippedInterior: initialState.shopProgress.equippedDecorations.interior,
-      },
+    this.shownRoomKey = initialRoom.key;
+    this.backdrop = new RestaurantBackdrop(scene, 0, initialRoom, () =>
+      this.callbacks.onMyPadAction?.(),
     );
-    // Subtle golden-hour to dusk ambient lighting overlay that deepens gently near 9:00 PM
-    this.eveningTint = scene.add
-      .rectangle(
-        GAME_WIDTH / 2,
-        GAME_HEIGHT / 2,
-        GAME_WIDTH,
-        GAME_HEIGHT,
-        0x3b234d,
-        0,
-      )
-      .setDepth(16);
     this.hud = new RestaurantHud(
       scene,
       initialState,
@@ -154,7 +123,6 @@ export class CounterView {
       () => this.callbacks.onMyPadAction?.(),
       () => this.callbacks.onRecipeBookAction?.(),
       () => this.callbacks.onGardenAction?.(),
-      () => this.callbacks.onDecorateAction?.(),
     );
 
     // Position customer naturally on the left third, lower torso tucked cleanly behind the y=492 counter slab
@@ -287,59 +255,12 @@ export class CounterView {
     this.hud.playClarificationDropFeedback(penaltyAmount);
   }
 
-  public getBackdrop(): RestaurantBackdrop {
-    return this.backdrop;
-  }
-
-  public syncRendererViewport(cameraScrollX: number): void {
-    this.backdrop.syncCameraViewport(cameraScrollX);
-  }
-
-  public setRendererPaused(paused: boolean): void {
-    this.backdrop.setRendererPaused(paused);
-  }
-
   public destroy(): void {
     this.backdrop.destroy();
   }
 
-  public applyCustomizationLayout(
-    layout: RestaurantLayoutData,
-    dayNumber: number,
-    clockMinutes: number,
-    isAfterHours: boolean,
-  ): void {
-    const exterior = resolveExteriorBackdrop(dayNumber, clockMinutes, isAfterHours);
-    this.lastAppliedLayoutRef = layout;
-    this.lastAppliedExteriorKey = exterior.textureKey;
-    void this.backdrop.applyCustomizationLayout(layout, exterior);
-  }
-
-  public setDecorationMode(
-    active: boolean,
-    onSelectTarget?: (target: CustomizationTarget) => void,
-  ): void {
-    this.isDecorating = active;
-    if (active && this.isDraggingPlate) {
-      this.cancelPlateDragToRest();
-    }
-    this.hud.setVisible(!active);
-    this.customer.setVisible(!active);
-    this.backdrop.setDecorationMode(active, onSelectTarget);
-
-    if (active) {
-      this.canDragPlate = false;
-      this.plateHitZone.setVisible(false);
-      this.dragPrompt.setVisible(false);
-      this.hideHandoffZone(false);
-      this.resetPlateVisibility(false);
-      this.dialogueBubble.setBubbleVisible(false, false);
-    }
-  }
-
   public syncWithState(state: RestaurantState): void {
     const isInteractive =
-      !this.isDecorating &&
       state.dayPhase === 'open' &&
       !state.isPaused &&
       !state.isTransitioning &&
@@ -369,7 +290,7 @@ export class CounterView {
       );
     }
 
-    // Apply equipped decorations visibly to the dining room, counter, and served plate
+    // Counter and plate pieces bought in earlier versions of the game stay visible
     const modifiers = getActiveShopModifiers(state);
     this.handoffZoneBonusPx = modifiers.counterHandoffBonusPx;
     this.backdrop.applyDecorations(state.shopProgress.equippedDecorations);
@@ -377,56 +298,21 @@ export class CounterView {
       state.shopProgress.equippedDecorations.tabletop,
     );
 
-    // Sync Task 017 restaurant customisation layout + Maple Row exterior when outside live draft editing
-    if (!this.isDecorating) {
-      const exterior = resolveExteriorBackdrop(
-        state.dayNumber,
-        state.clockMinutes,
-        state.dayPhase === 'day_end',
-      );
-      const savedLayout = state.restaurantCustomization.savedLayout;
-      if (
-        this.lastAppliedLayoutRef !== savedLayout ||
-        this.lastAppliedExteriorKey !== exterior.textureKey
-      ) {
-        this.lastAppliedLayoutRef = savedLayout;
-        this.lastAppliedExteriorKey = exterior.textureKey;
-        void this.backdrop.applyCustomizationLayout(savedLayout, exterior);
-      }
-    }
-
-    // Gentle golden-dusk ambiance as evening approaches (legacy 2D only —
-    // Three.js physical LightingRig handles golden_hour/blue_hour/night directly).
-    const dayProgress = getDayProgressRatio(
+    const room = resolveSeasonalRoom(
+      state.dayNumber,
       state.clockMinutes,
-      modifiers.extraShiftMinutes,
+      state.dayPhase,
     );
-    const duskAlpha =
-      this.isDecorating || this.backdrop.isThreeJsActive()
-        ? 0
-        : dayProgress > 0.72
-          ? Math.min(0.16, ((dayProgress - 0.72) / 0.28) * 0.16)
-          : 0;
-    this.eveningTint.setAlpha(duskAlpha);
+    if (this.shownRoomKey !== room.key) {
+      this.shownRoomKey = room.key;
+      void this.backdrop.setRoom(room);
+    }
 
     this.hud.syncWithState(state);
 
     // If game paused or transitioned mid-drag, cleanly cancel drag and settle plate
     if (!isInteractive && this.isDraggingPlate) {
       this.cancelPlateDragToRest();
-    }
-
-    // While live Decoration Mode is active, keep gameplay counter UI tucked cleanly out of view
-    if (this.isDecorating) {
-      this.customer.setVisible(false);
-      this.canDragPlate = false;
-      this.isDraggingPlate = false;
-      this.plateHitZone.setVisible(false);
-      this.dragPrompt.setVisible(false);
-      this.hideHandoffZone(false);
-      this.resetPlateVisibility(false);
-      this.dialogueBubble.setBubbleVisible(false, false);
-      return;
     }
 
     this.customer.setVisible(state.dayPhase !== 'opening');

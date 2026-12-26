@@ -141,9 +141,9 @@ export class DayEndReceiptOverlay {
     // Tiny top restaurant brand stamp + shift hours
     const topY = -paperH / 2;
     const miniEmblem = scene.add
-      .image(-124, topY + 26, ASSET_KEYS.TITLE_FUCHKA_EMBLEM)
+      .image(-152, topY + 28, ASSET_KEYS.TITLE_FUCHKA_EMBLEM)
       .setOrigin(0.5)
-      .setScale(0.115);
+      .setScale(0.1);
 
     const brandTitle = scene.add
       .text(14, topY + 20, 'GOOD FUCHKA, GREAT FUCHKA', {

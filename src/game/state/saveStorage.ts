@@ -74,11 +74,6 @@ import {
 } from '../mypad/mypadManager';
 import type { MyPadProgressState } from '../mypad/mypadTypes';
 import {
-  createInitialCustomizationState,
-  sanitizeCustomizationState,
-} from '../customization/customizationManager';
-import type { RestaurantCustomizationState } from '../customization/customizationTypes';
-import {
   createDefaultUserSettings,
   sanitizeUserSettings,
   type UserSettings,
@@ -133,7 +128,6 @@ export interface SaveGameData {
   readonly shopProgress?: ShopProgressState;
   readonly mypadProgress?: MyPadProgressState;
   readonly gardenProgress?: GardenProgressState;
-  readonly restaurantCustomization?: RestaurantCustomizationState;
   readonly neighbourhoodState?: NeighbourhoodPopulationState;
   /**
    * Complete serializable snapshot of an unfinished shift (Save & Return Home / auto-save on tab hide).
@@ -173,7 +167,6 @@ export function createDefaultSaveData(): SaveGameData {
     shopProgress: createInitialShopProgress(),
     mypadProgress: createInitialMyPadProgress(1, 0),
     gardenProgress: createInitialGardenState(1),
-    restaurantCustomization: createInitialCustomizationState(),
     neighbourhoodState: createInitialNeighbourhoodState(),
     activeShiftSnapshot: null,
   };
@@ -794,9 +787,6 @@ export function loadSavedProgress(
         totalOrdersCompleted,
       ),
       gardenProgress: resolvedGarden,
-      restaurantCustomization: sanitizeCustomizationState(
-        parsed.restaurantCustomization,
-      ),
       neighbourhoodState: sanitizeNeighbourhoodState(
         parsed.neighbourhoodState,
         partitioned.canonical,
@@ -848,9 +838,6 @@ export function saveGameProgress(
       gardenProgress: sanitizeGardenProgress(
         data.gardenProgress,
         Math.max(1, Math.floor(data.dayNumber)),
-      ),
-      restaurantCustomization: sanitizeCustomizationState(
-        data.restaurantCustomization,
       ),
       neighbourhoodState: sanitizeNeighbourhoodState(
         data.neighbourhoodState,
@@ -978,9 +965,6 @@ export function validateAndImportSaveJson(
     gardenProgress: sanitizeGardenProgress(
       candidate.gardenProgress,
       Math.max(1, Math.floor(candidate.dayNumber)),
-    ),
-    restaurantCustomization: sanitizeCustomizationState(
-      candidate.restaurantCustomization,
     ),
     neighbourhoodState: sanitizeNeighbourhoodState(
       candidate.neighbourhoodState,

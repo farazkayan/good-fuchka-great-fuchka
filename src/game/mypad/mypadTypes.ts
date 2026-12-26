@@ -51,7 +51,6 @@ export type AchievementMetric =
   | 'total_revenue_earned'
   | 'customers_met'
   | 'upgrades_installed'
-  | 'decorations_owned'
   | 'total_doi_fuchka_served'
   | 'total_doi_fuchka_perfect'
   | 'total_returning_orders';

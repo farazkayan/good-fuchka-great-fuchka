@@ -232,3 +232,72 @@ test('Save export & import validates JSON strictly and never overwrites a valid 
   assert.equal(loadedFresh.settings.masterVolume, 0.7);
   assert.equal(loadedFresh.settings.reducedMotion, true);
 });
+
+test('a reload while a customer is being served, reacting or leaving resumes at the counter', () => {
+  const open = createInitialRestaurantState({ initialDayPhase: 'open' });
+  for (const orderStatus of [
+    'ready_to_serve',
+    'reacting',
+    'abandoned',
+    'leaving',
+  ] as const) {
+    const storage = createMemoryStorage();
+    // The save can be written while the camera is still on the kitchen side
+    const snap = createActiveShiftSnapshot(
+      { ...open, activeView: 'prep', targetView: 'counter', orderStatus },
+      createEmptyPlateState(),
+    );
+    assert.ok(snap !== null, `${orderStatus} is saved`);
+    saveGameProgress(
+      {
+        dayNumber: open.dayNumber,
+        money: open.money,
+        customerHappiness: open.customerHappiness,
+        totalOrdersCompleted: open.totalOrdersCompleted,
+        customerRecords: open.customerRecords,
+        unlocks: open.unlocks,
+        settings: createDefaultUserSettings(),
+        pendingNextDay: false,
+        shopProgress: open.shopProgress,
+        activeShiftSnapshot: snap,
+      },
+      storage,
+    );
+
+    const restored = restoreRestaurantStateFromSnapshot(loadSavedProgress(storage));
+    assert.ok(restored !== null);
+    assert.equal(restored.orderStatus, orderStatus);
+    assert.equal(restored.activeView, 'counter');
+    assert.equal(restored.targetView, 'counter');
+    assert.equal(
+      restored.abandonmentDialogue !== null,
+      orderStatus === 'abandoned',
+      `${orderStatus} dialogue`,
+    );
+  }
+});
+
+test('saves holding a decorated room from earlier versions still load', () => {
+  const storage = createMemoryStorage();
+  const state = createInitialRestaurantState({ initialDayPhase: 'open' });
+  const exported = JSON.parse(exportSaveDataJson(storage));
+  const legacySave = exported.data;
+  legacySave.dayNumber = 9;
+  legacySave.money = 87.5;
+  legacySave.restaurantCustomization = { schemaVersion: 2, roomStyle: 'custom' };
+  legacySave.shopProgress = {
+    ...state.shopProgress,
+    ownedDecorations: [...state.shopProgress.ownedDecorations, 'counter_brass_tip_jar'],
+    equippedDecorations: {
+      ...state.shopProgress.equippedDecorations,
+      counter: 'counter_brass_tip_jar',
+    },
+  };
+  const imported = validateAndImportSaveJson(JSON.stringify(exported), storage);
+  assert.equal(imported.ok, true);
+
+  const loaded = loadSavedProgress(storage);
+  assert.equal(loaded.dayNumber, 9);
+  assert.equal(loaded.money, 87.5);
+  assert.equal(loaded.shopProgress?.equippedDecorations.counter, 'counter_brass_tip_jar');
+});

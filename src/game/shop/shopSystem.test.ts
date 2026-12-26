@@ -93,13 +93,12 @@ function buildPerfectClassicPlate(options?: {
   return plate;
 }
 
-test('after-hours hub exposes exactly five sections and strictly excludes any Garden section', () => {
+test('after-hours hub exposes exactly four sections and strictly excludes any Garden section', () => {
   const tabIds = SHOP_TABS.map((t) => t.id);
   assert.deepEqual(tabIds, [
     'results',
     'upgrades',
     'ingredients',
-    'decorations',
     'repairs',
   ]);
   assert.equal(

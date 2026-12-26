@@ -168,16 +168,6 @@ export const ACHIEVEMENT_CATALOG: readonly AchievementDefinition[] = [
     badgeColor: 0x547082,
   },
   {
-    id: 'ach_decor_8',
-    category: 'growth',
-    title: 'Interior Stylist',
-    description: 'Own 8 restaurant decorations (including starting defaults).',
-    metric: 'decorations_owned',
-    target: 8,
-    rewardTaka: ACHIEVEMENT_REWARDS.ach_decor_8 ?? 20,
-    badgeColor: 0x9b5a72,
-  },
-  {
     id: 'ach_doi_served_15',
     category: 'growth',
     title: 'Doi Fuchka House',
@@ -236,8 +226,6 @@ export function readAchievementMetric(
       ).reduce((sum, lvl) => sum + lvl, 0);
       return shopUpgrades + kitchenEquip;
     }
-    case 'decorations_owned':
-      return ctx.shopProgress.ownedDecorations.length;
     case 'total_doi_fuchka_served':
       return ctx.lifetimeStats.totalDoiFuchkaServed ?? 0;
     case 'total_doi_fuchka_perfect':

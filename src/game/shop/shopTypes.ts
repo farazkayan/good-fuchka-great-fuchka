@@ -2,14 +2,13 @@ import type { AssetKey } from '../assets/assetManifest';
 import type { DailyStats } from '../day/dailyStats';
 
 /**
- * The five After-Hours Restaurant Management sections.
+ * The four After-Hours Restaurant Management sections.
  * Note: Intentionally excludes any Garden system.
  */
 export type ShopTabId =
   | 'results'
   | 'upgrades'
   | 'ingredients'
-  | 'decorations'
   | 'repairs';
 
 export const SHOP_TABS: readonly {
@@ -20,7 +19,6 @@ export const SHOP_TABS: readonly {
   { id: 'results', label: 'Results', shortLabel: 'Results' },
   { id: 'upgrades', label: 'Upgrades', shortLabel: 'Upgrades' },
   { id: 'ingredients', label: 'Ingredients', shortLabel: 'Ingredients' },
-  { id: 'decorations', label: 'Decorations', shortLabel: 'Decor' },
   { id: 'repairs', label: 'Repairs', shortLabel: 'Repairs' },
 ];
 

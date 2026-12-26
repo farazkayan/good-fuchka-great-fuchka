@@ -90,8 +90,6 @@ import {
   recordCompletedOrderInMyPad,
   recordDaySettledInMyPad,
 } from '../mypad/mypadManager';
-import { sanitizeCustomizationState } from '../customization/customizationManager';
-import type { RestaurantCustomizationState } from '../customization/customizationTypes';
 import { DEFAULT_CUSTOMER_ORDER } from './customerOrders';
 import {
   sanitizeNeighbourhoodState,
@@ -201,7 +199,6 @@ export interface CreateStateOptions {
   readonly upgradePatienceDecayMultiplier?: number;
   readonly shopProgress?: ShopProgressState;
   readonly gardenProgress?: GardenProgressState;
-  readonly restaurantCustomization?: RestaurantCustomizationState;
   readonly random?: () => number;
 }
 
@@ -313,9 +310,6 @@ export function createInitialRestaurantState(
         createInitialGardenState(dayNumber),
       dayNumber,
     ),
-    restaurantCustomization: sanitizeCustomizationState(
-      opts.restaurantCustomization ?? saved?.restaurantCustomization,
-    ),
     recentPrepActionIds: [],
   };
 }
@@ -375,11 +369,20 @@ export function restoreRestaurantStateFromSnapshot(
     modifiers.extraShiftMinutes,
   );
 
+  // From here on the customer's visit plays out at the counter, even if the save was
+  // written while the camera was still sliding back from the kitchen.
+  const isCounterOnlyStage =
+    snap.orderStatus === 'ready_to_serve' ||
+    snap.orderStatus === 'reacting' ||
+    snap.orderStatus === 'abandoned' ||
+    snap.orderStatus === 'leaving';
+  const activeView = isCounterOnlyStage ? 'counter' : snap.activeView;
+
   return {
     dayPhase: 'open',
     isPaused: false,
-    activeView: snap.activeView,
-    targetView: snap.activeView,
+    activeView,
+    targetView: activeView,
     orderStatus: snap.orderStatus,
     dialogueStage: snap.dialogueStage,
     isTransitioning: false,
@@ -396,7 +399,10 @@ export function restoreRestaurantStateFromSnapshot(
     customerHappiness: savedData.customerHappiness,
     customerPatience: snap.customerPatience,
     upgradePatienceDecayMultiplier: modifiers.patienceDecayMultiplier,
-    abandonmentDialogue: null,
+    abandonmentDialogue:
+      snap.orderStatus === 'abandoned'
+        ? getAbandonmentDialogue(snap.activeOrder.customerId, snap.activeOrder.id)
+        : null,
     money: roundCurrency(savedData.money),
     completedOrderCount: snap.completedOrderCount,
     totalOrdersCompleted: savedData.totalOrdersCompleted,
@@ -431,9 +437,6 @@ export function restoreRestaurantStateFromSnapshot(
     gardenProgress: syncGardenUnlockForDay(
       savedData.gardenProgress ?? createInitialGardenState(snap.dayNumber),
       snap.dayNumber,
-    ),
-    restaurantCustomization: sanitizeCustomizationState(
-      savedData.restaurantCustomization,
     ),
     recentPrepActionIds: [],
   };

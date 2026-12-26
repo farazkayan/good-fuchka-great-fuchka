@@ -751,6 +751,7 @@ export class PreloadScene extends Phaser.Scene {
         ? Promise.race([
             Promise.all([
               document.fonts.load('700 64px "Fredoka"'),
+              document.fonts.load('700 64px "Baloo Da 2"', '৳'),
               document.fonts.ready,
             ]).then(() => undefined),
             new Promise<void>((resolve) => {

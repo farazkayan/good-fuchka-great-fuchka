@@ -25,6 +25,8 @@ import {
   type SaveGameData,
 } from '../state/saveStorage';
 import { loadStandaloneSettings, type UserSettings } from '../state/userSettings';
+import { resolveSeasonalRoom } from '../day/seasonalRoomResolver';
+import { COUNTER_CABINET_PANEL_URL, COUNTER_WORKTOP_URL } from '../views/counterLayout';
 import type { RestaurantState } from '../types';
 import { MyPadOverlay } from '../ui/MyPadOverlay';
 import { RecipeBookOverlay } from '../ui/RecipeBookOverlay';
@@ -105,6 +107,7 @@ export class MainMenuScene extends Phaser.Scene {
         initialDayPhase: 'opening',
       });
 
+    this.warmRestaurantRoom();
     this.buildStreetBackground();
     this.buildFloatingClouds();
     this.buildTopHomeHud();
@@ -286,6 +289,19 @@ export class MainMenuScene extends Phaser.Scene {
     this.mypadBadgeGroup?.setVisible(badgeTotal > 0);
     if (badgeTotal > 0) {
       this.mypadBadgeText?.setText(String(badgeTotal));
+    }
+  }
+
+  /** Fetches the room behind the Play button into the HTTP cache so it opens without a wait. */
+  private warmRestaurantRoom(): void {
+    const { dayNumber, clockMinutes, dayPhase } = this.homeState;
+    const room = resolveSeasonalRoom(dayNumber, clockMinutes, dayPhase);
+    for (const url of [
+      room.candidates[0]!.publicUrl,
+      COUNTER_WORKTOP_URL,
+      COUNTER_CABINET_PANEL_URL,
+    ]) {
+      new Image().src = url;
     }
   }
 

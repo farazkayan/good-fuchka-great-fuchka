@@ -18,9 +18,10 @@ export const REGISTRY_KEYS = {
 } as const;
 
 export const FONTS = {
-  TITLE: '"Fredoka", "Plus Jakarta Sans", system-ui, sans-serif',
+  // "Baloo Da 2" only supplies the ৳ sign, which the Latin faces lack
+  TITLE: '"Fredoka", "Baloo Da 2", "Plus Jakarta Sans", system-ui, sans-serif',
   DISPLAY: '"Fraunces", Georgia, "Times New Roman", serif',
-  UI: '"Plus Jakarta Sans", system-ui, -apple-system, sans-serif',
+  UI: '"Plus Jakarta Sans", "Baloo Da 2", system-ui, -apple-system, sans-serif',
 } as const;
 
 export const COLORS = {
