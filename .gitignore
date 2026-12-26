@@ -59,3 +59,10 @@ qa_output/**/raw_*.png
 qa_output/**/diag_*.png
 qa_output/contact_sheets/
 
+
+# Local work folders, not part of the game
+.claude/
+GFGF — Seasonal Restaurant Backgrounds/
+to upscale/
+upscaled/
+
