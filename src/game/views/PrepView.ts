@@ -423,6 +423,7 @@ export class PrepView {
   private activeDishMode: DishType = 'classic_fuchka';
   private activeTool: PrepToolId | null = null;
   private isViewInteractive = false;
+  private ticketOrderId = -1;
   private reducedMotion = false;
   private tutorialHintsEnabled = true;
   private emptyMatPulseTween?: Phaser.Tweens.Tween;
@@ -671,6 +672,13 @@ export class PrepView {
     this.restaurantState = state;
     this.hud.syncWithState(state);
     this.orderTicket.updateOrder(state.activeOrder);
+    if (this.ticketOrderId !== state.activeOrder.id) {
+      this.ticketOrderId = state.activeOrder.id;
+      // New players see the full recipe without having to discover the ticket first
+      if (this.tutorialHintsEnabled && state.dayNumber === 1) {
+        this.orderTicket.setExpanded(true, false);
+      }
+    }
 
     // Apply equipped kitchen & tabletop decorations visibly
     const equipped = state.shopProgress.equippedDecorations;
@@ -2216,6 +2224,18 @@ export class PrepView {
 
     if (this.activeTool === 'shells') {
       if (this.isHelperActive('shell_prep_helper')) {
+        const orderIsStaged =
+          getPlacedShellCount(this.plateState) >=
+          this.restaurantState.activeOrder.spec.pieceCount;
+        if (orderIsStaged) {
+          // A near-miss between shells must not add one the customer never ordered
+          if (this.plateState.slots.some((s) => s.stage === 'whole')) {
+            this.applyShellCrackHelper(0, _worldX, _worldY);
+          } else {
+            this.showHint('All the shells for this order are on the plate.', 'info');
+          }
+          return;
+        }
         this.applyShellStageHelper(true);
         return;
       }

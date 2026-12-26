@@ -13,6 +13,5 @@ export default defineConfig({
   build: {
     target: 'es2022',
     sourcemap: false,
-    // The prototype-*.html pages stay available in `dev` but are not shipped.
   },
 });

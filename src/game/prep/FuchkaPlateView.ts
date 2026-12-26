@@ -302,11 +302,6 @@ export class FuchkaPlateView extends Phaser.GameObjects.Container {
         .setOrigin(0.5)
         .setInteractive({ useHandCursor: true });
       this.katoriZone.on('pointerdown', () => {
-        if (this.activeDishType === 'doi_fuchka') {
-          const pos = this.getKatoriWorldPosition();
-          options.onPlateTap?.(pos.x, pos.y);
-          return;
-        }
         const pos = this.getKatoriWorldPosition();
         options.onKatoriTap?.(pos.x, pos.y);
       });
@@ -640,6 +635,10 @@ export class FuchkaPlateView extends Phaser.GameObjects.Container {
 
     if (this.activeDishType !== dishType) {
       this.activeDishType = dishType;
+      // The doi platter has no tok bowl; its tap zone would swallow taps on the middle shells
+      if (this.katoriZone?.input) {
+        this.katoriZone.input.enabled = dishType === 'classic_fuchka';
+      }
       this.plateShadow.setSize(
         dishType === 'doi_fuchka' ? 392 : 344,
         dishType === 'doi_fuchka' ? 248 : 248,
