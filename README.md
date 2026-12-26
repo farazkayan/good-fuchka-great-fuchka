@@ -71,7 +71,7 @@ public/assets/
 
 scripts/
   build_seasonal_backgrounds.py   Builds the seasonal room WebPs from the original JPGs
-  build_counter_assets.py         Builds the counter top and cabinet images
+  build_counter_assets.py         Draws the counter, centrepieces and seasonal garlands
   generate-restaurant-masks.mjs   Generates surface masks from interior_shell_master.png
   extract_character_sheets.py     Extracts canonical character portraits & manifest
   sheet_overrides.json            Auditable portrait sheet reconciliation overrides

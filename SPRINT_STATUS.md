@@ -36,6 +36,7 @@ There are fewer tests because the ones for the deleted 3D and decoration code we
 ## Added
 
 - Painted seasonal dining rooms with crossfades and fallbacks
+- Modern counter (terrazzo top, brass trim, teal ribbed front) with a garland and centrepiece for each season
 - Order ticket opens by itself on Day 1 while tutorial hints are on
 - "Turn your phone sideways" hint on upright phones
 

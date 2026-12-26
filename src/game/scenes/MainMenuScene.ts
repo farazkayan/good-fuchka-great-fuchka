@@ -26,7 +26,11 @@ import {
 } from '../state/saveStorage';
 import { loadStandaloneSettings, type UserSettings } from '../state/userSettings';
 import { resolveSeasonalRoom } from '../day/seasonalRoomResolver';
-import { COUNTER_CABINET_PANEL_URL, COUNTER_WORKTOP_URL } from '../views/counterLayout';
+import {
+  COUNTER_FRONT_URL,
+  COUNTER_WORKTOP_URL,
+  getCounterDecorUrls,
+} from '../views/counterLayout';
 import type { RestaurantState } from '../types';
 import { MyPadOverlay } from '../ui/MyPadOverlay';
 import { RecipeBookOverlay } from '../ui/RecipeBookOverlay';
@@ -299,7 +303,8 @@ export class MainMenuScene extends Phaser.Scene {
     for (const url of [
       room.candidates[0]!.publicUrl,
       COUNTER_WORKTOP_URL,
-      COUNTER_CABINET_PANEL_URL,
+      COUNTER_FRONT_URL,
+      ...Object.values(getCounterDecorUrls(room.season)),
     ]) {
       new Image().src = url;
     }

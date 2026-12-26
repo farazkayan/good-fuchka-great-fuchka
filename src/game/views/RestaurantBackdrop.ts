@@ -1,25 +1,29 @@
 import type Phaser from 'phaser';
 import { ASSET_KEYS } from '../assets/assetManifest';
 import { COLORS, GAME_HEIGHT, GAME_WIDTH } from '../constants';
+import type { GameSeason } from '../day/seasonCalendar';
 import type { SeasonalRoomSelection } from '../day/seasonalRoomResolver';
 import type { DecorationCategory, DecorationId } from '../shop/shopTypes';
 import { uiSound } from '../utils/audio';
 import { syncDomGameState } from '../utils/domState';
 import { ImageLoader } from '../utils/imageLoader';
 import {
-  COUNTER_CABINET_HEIGHT,
-  COUNTER_CABINET_PANEL_URL,
-  COUNTER_CABINET_TOP_Y,
+  COUNTER_CENTREPIECE,
+  COUNTER_FRONT_HEIGHT,
+  COUNTER_FRONT_TOP_Y,
+  COUNTER_FRONT_URL,
+  COUNTER_GARLAND_HEIGHT,
+  COUNTER_GARLAND_TOP_Y,
   COUNTER_WORKTOP_HEIGHT,
   COUNTER_WORKTOP_TOP_Y,
   COUNTER_WORKTOP_URL,
   ROOM_DEPTHS,
+  getCounterDecorUrls,
 } from './counterLayout';
 import { SeasonalRoomView } from './SeasonalRoomView';
 
 const WORKTOP_TEXTURE_KEY = 'counter_worktop';
-const CABINET_TEXTURE_KEY = 'counter_cabinet';
-const CABINET_BAY_COUNT = 4;
+const FRONT_TEXTURE_KEY = 'counter_front';
 const FALLBACK_WALL_COLOR = 0xa8664a;
 
 /** Cloth runners on the worktop: [cloth colour, stitched trim colour]. */
@@ -33,7 +37,8 @@ const RUNNER_COLORS: Partial<Record<DecorationId, readonly [number, number]>> = 
  * The dining room behind the customer and the service counter in front of them.
  *
  * The room is a painted background for the current season and time of day
- * (`SeasonalRoomView`). A cover hides the panel until the first images are ready.
+ * (`SeasonalRoomView`). The counter wears a garland and a centrepiece that change with
+ * the season. A cover hides the panel until the first images are ready.
  */
 export class RestaurantBackdrop {
   private readonly scene: Phaser.Scene;
@@ -45,6 +50,8 @@ export class RestaurantBackdrop {
   private loadingCover: Phaser.GameObjects.Rectangle | null;
   private tipJarSprite!: Phaser.GameObjects.Image;
   private tipJarBaseScale = 0.38;
+  private counterDecor: Phaser.GameObjects.Image[] = [];
+  private counterSeason: GameSeason | null = null;
   private equippedCounter: DecorationId | null = null;
   private reducedMotion = false;
   private destroyed = false;
@@ -74,14 +81,18 @@ export class RestaurantBackdrop {
   /** Shows the room for a season and time of day, crossfading from the current one. */
   public async setRoom(selection: SeasonalRoomSelection): Promise<void> {
     const request = ++this.roomRequest;
-    const [roomImage, worktop, cabinetPanel] = await Promise.all([
+    const decorUrls = getCounterDecorUrls(selection.season);
+    const [roomImage, worktop, front, garland, centrepiece] = await Promise.all([
       this.seasonalRoomView.prepare(selection),
       this.imageLoader.load(COUNTER_WORKTOP_URL),
-      this.imageLoader.load(COUNTER_CABINET_PANEL_URL),
+      this.imageLoader.load(COUNTER_FRONT_URL),
+      this.imageLoader.load(decorUrls.garland),
+      this.imageLoader.load(decorUrls.centrepiece),
     ]);
     if (this.destroyed || request !== this.roomRequest) return;
 
-    if (worktop && cabinetPanel) this.buildCounter(worktop, cabinetPanel);
+    if (worktop && front) this.buildCounter(worktop, front);
+    this.showCounterDecor(selection.season, garland, centrepiece);
     if (roomImage) {
       const isFirstRoom = this.loadingCover !== null;
       this.seasonalRoomView.show(roomImage, selection, this.reducedMotion || isFirstRoom);
@@ -89,6 +100,7 @@ export class RestaurantBackdrop {
     syncDomGameState({
       rendererReady: true,
       roomBackground: roomImage?.textureKey ?? 'none',
+      counterDecor: this.counterSeason ?? 'none',
     });
     this.revealRoom();
   }
@@ -211,25 +223,58 @@ export class RestaurantBackdrop {
     this.runner.strokeRoundedRect(x + 7, y + 6, width - 14, height - 12, 6);
   }
 
-  private buildCounter(worktop: HTMLImageElement, cabinetPanel: HTMLImageElement): void {
-    const { textures } = this.scene;
+  private buildCounter(worktop: HTMLImageElement, front: HTMLImageElement): void {
     if (this.scene.children.getByName(WORKTOP_TEXTURE_KEY)) return;
-    if (!textures.exists(WORKTOP_TEXTURE_KEY)) {
-      textures.addImage(WORKTOP_TEXTURE_KEY, worktop);
-    }
-    if (!textures.exists(CABINET_TEXTURE_KEY)) {
-      textures.addCanvas(CABINET_TEXTURE_KEY, paintCabinetFront(cabinetPanel));
-    }
-    this.scene.add
-      .image(this.offsetX, COUNTER_CABINET_TOP_Y, CABINET_TEXTURE_KEY)
-      .setOrigin(0, 0)
-      .setDepth(ROOM_DEPTHS.COUNTER_CABINET);
-    this.scene.add
-      .image(this.offsetX, COUNTER_WORKTOP_TOP_Y, WORKTOP_TEXTURE_KEY)
+    this.addCounterImage(FRONT_TEXTURE_KEY, front)
+      .setPosition(this.offsetX, COUNTER_FRONT_TOP_Y)
+      .setDisplaySize(GAME_WIDTH, COUNTER_FRONT_HEIGHT)
+      .setDepth(ROOM_DEPTHS.COUNTER_FRONT);
+    this.addCounterImage(WORKTOP_TEXTURE_KEY, worktop)
       .setName(WORKTOP_TEXTURE_KEY)
-      .setOrigin(0, 0)
+      .setPosition(this.offsetX, COUNTER_WORKTOP_TOP_Y)
       .setDisplaySize(GAME_WIDTH, COUNTER_WORKTOP_HEIGHT)
       .setDepth(ROOM_DEPTHS.COUNTER_WORKTOP);
+  }
+
+  /** Dresses the counter for a season. An image that failed to load is simply left out. */
+  private showCounterDecor(
+    season: GameSeason,
+    garland: HTMLImageElement | null,
+    centrepiece: HTMLImageElement | null,
+  ): void {
+    if (this.counterSeason === season) return;
+    for (const image of this.counterDecor) {
+      const { key } = image.texture;
+      image.destroy();
+      this.scene.textures.remove(key);
+    }
+    this.counterDecor = [];
+    // Leave the season unset after a failed load so the next room change tries again
+    this.counterSeason = garland && centrepiece ? season : null;
+
+    if (garland) {
+      this.counterDecor.push(
+        this.addCounterImage(`counter_garland_${season}`, garland)
+          .setPosition(this.offsetX, COUNTER_GARLAND_TOP_Y)
+          .setDisplaySize(GAME_WIDTH, COUNTER_GARLAND_HEIGHT)
+          .setDepth(ROOM_DEPTHS.COUNTER_GARLAND),
+      );
+    }
+    if (centrepiece) {
+      const { x, bottomY, width, height } = COUNTER_CENTREPIECE;
+      this.counterDecor.push(
+        this.addCounterImage(`counter_decor_${season}`, centrepiece)
+          .setOrigin(0.5, 1)
+          .setPosition(this.offsetX + x, bottomY)
+          .setDisplaySize(width, height)
+          .setDepth(ROOM_DEPTHS.COUNTER_PROPS),
+      );
+    }
+  }
+
+  private addCounterImage(key: string, source: HTMLImageElement): Phaser.GameObjects.Image {
+    if (!this.scene.textures.exists(key)) this.scene.textures.addImage(key, source);
+    return this.scene.add.image(0, 0, key).setOrigin(0, 0);
   }
 
   private buildCounterProps(): void {
@@ -331,43 +376,6 @@ export class RestaurantBackdrop {
       }
     }
   }
-}
-
-/** Tiles one painted panel into a full-width cabinet front with a shadow under the worktop. */
-function paintCabinetFront(panel: HTMLImageElement): HTMLCanvasElement {
-  const canvas = document.createElement('canvas');
-  canvas.width = GAME_WIDTH;
-  canvas.height = COUNTER_CABINET_HEIGHT;
-  const ctx = canvas.getContext('2d')!;
-  const bayWidth = GAME_WIDTH / CABINET_BAY_COUNT;
-
-  for (let i = 0; i < CABINET_BAY_COUNT; i += 1) {
-    ctx.save();
-    ctx.translate(i * bayWidth, 0);
-    if (i % 2 === 1) {
-      // Mirror every other bay so the wood grain does not visibly repeat
-      ctx.translate(bayWidth, 0);
-      ctx.scale(-1, 1);
-    }
-    ctx.drawImage(panel, 0, 0, bayWidth + 1, COUNTER_CABINET_HEIGHT);
-    ctx.restore();
-  }
-
-  const shadow = ctx.createLinearGradient(0, 0, 0, 18);
-  shadow.addColorStop(0, 'rgba(42, 22, 16, 0.56)');
-  shadow.addColorStop(0.55, 'rgba(42, 22, 16, 0.18)');
-  shadow.addColorStop(1, 'rgba(42, 22, 16, 0)');
-  ctx.fillStyle = shadow;
-  ctx.fillRect(0, 0, GAME_WIDTH, 18);
-
-  for (let i = 1; i < CABINET_BAY_COUNT; i += 1) {
-    const seamX = Math.round(i * bayWidth);
-    ctx.fillStyle = 'rgba(54, 29, 20, 0.36)';
-    ctx.fillRect(seamX - 1, 0, 3, COUNTER_CABINET_HEIGHT);
-    ctx.fillStyle = 'rgba(235, 196, 148, 0.16)';
-    ctx.fillRect(seamX + 2, 4, 2, COUNTER_CABINET_HEIGHT - 8);
-  }
-  return canvas;
 }
 
 function paintContactShadow(width: number): HTMLCanvasElement {

@@ -59,6 +59,7 @@ export interface DomStatePatch {
   dailyGardenSavings?: number;
   rendererReady?: boolean;
   roomBackground?: string;
+  counterDecor?: string;
 }
 
 export function syncDomGameState(patch: DomStatePatch): void {
@@ -215,6 +216,9 @@ export function syncDomGameState(patch: DomStatePatch): void {
   }
   if (patch.dailyGardenSavings !== undefined) {
     dataset.dailyGardenSavings = patch.dailyGardenSavings.toFixed(2);
+  }
+  if (patch.counterDecor !== undefined) {
+    dataset.counterDecor = patch.counterDecor;
   }
   if (patch.roomBackground !== undefined) {
     dataset.roomBackground = patch.roomBackground;

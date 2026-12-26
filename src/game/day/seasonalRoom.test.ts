@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, statSync } from 'node:fs';
 import { GAME_SEASONS } from './seasonCalendar';
-import { COUNTER_CABINET_PANEL_URL, COUNTER_WORKTOP_URL } from '../views/counterLayout';
+import { COUNTER_FRONT_URL, COUNTER_WORKTOP_URL, getCounterDecorUrls } from '../views/counterLayout';
 import {
   DEFAULT_ROOM_IMAGE,
   ROOM_TIMES_OF_DAY,
@@ -66,8 +66,11 @@ test('every seasonal room image exists and stays light enough for mobile', () =>
   }
 });
 
-test('the service counter images exist', () => {
-  for (const url of [COUNTER_WORKTOP_URL, COUNTER_CABINET_PANEL_URL]) {
+test('the counter and its decorations for every season exist and stay light', () => {
+  const decor = GAME_SEASONS.flatMap((season) => Object.values(getCounterDecorUrls(season)));
+  assert.equal(new Set(decor).size, GAME_SEASONS.length * 2);
+  for (const url of [COUNTER_WORKTOP_URL, COUNTER_FRONT_URL, ...decor]) {
     assert.ok(existsSync(publicFile(url)), `${url} is missing`);
+    assert.ok(statSync(publicFile(url)).size < 300_000, `${url} is too large`);
   }
 });
